@@ -1,0 +1,9 @@
+.DS_Store
+.cache/
+.tests
+*.app/
+.build/
+DerivedData/
+*.xcuserstate
+.env
+.env.*
