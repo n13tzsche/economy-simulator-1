@@ -1,11 +1,33 @@
-# Symulator taksówkarza 0.1 PREVIEW
+# Economy Simulator #1 — Taxi 0.11 PREVIEW
 
-Otwórz Taxi PREVIEW.app. Wybierz 5 zmian w ciągu 7 dni. Możesz pominąć do 2 dni. Po piątej zmianie zobaczysz wynik i przycisk nowej gry. Zamknięcie aplikacji usuwa postęp.
+A small, macOS-native economic simulation. You own a car and work taxi shifts across a week, choosing morning or evening work and taking days off. One click completes an offered ride. The challenge is balancing income, costs and energy.
 
-Jeden klik realizuje pokazany kurs wraz z oczekiwaniem. Rano (7–15) jazda trwa 10–23 min, oczekiwanie 2–6 min, średnia prędkość 26 km/h. Wieczorem (16–24) odpowiednio 24–44 min, 4–10 min i 35 km/h. Jeśli następny kurs się nie mieści, zakończ zmianę. Zawsze możesz zakończyć wcześniej. Pozostałe minuty do 8 godzin liczą się jako oczekiwanie bez kosztów.
+## Gameplay
 
-Energia spada liniowo o 42 lub 65 punktów na zmianę, również przy oczekiwaniu. Od drugiej zmiany wraca 48 punktów na jej początku, dzień wolny daje dodatkowe 80. Zakres 0–100. Energia służy do obserwacji i nie wpływa na kursy.
+Morning shifts offer shorter rides; evening shifts are more tiring. Fares vary with the day of the week and shift. The corporation charges a fee on every ride, and fuel is deducted from revenue. The ride log and weekly summary show actual results, including net profit. Energy is tracked but does not yet constrain gameplay.
 
-Dystans zaokrąglamy do 0,1 km. Przychód to 7 zł + 2,60 zł/km. Paliwo naliczamy automatycznie po kursie (8 l/100 km przy 6,50 zł/l). Obie kwoty zaokrąglamy do groszy za kurs. Zysk netto to przychód minus paliwo. Wszystkie wartości są fikcyjne.
+All economic parameters are fictional and subject to change as the simulation evolves.
 
-Parametry są na początku Model.swift w Shift i Rules. Po zmianie wartości zaktualizuj również opisy w Taxi.swift i oczekiwania testów. Budowanie w katalogu gry przez sh build.sh. Testy przez swiftc -module-cache-path .cache Model.swift Tests.swift -o .tests && ./.tests
+## Changelog
+
+### 0.11
+- Introduced day-of-week and shift-dependent fares.
+- Added corporation fees to each ride and the profit calculation.
+- Updated the interface and ride log to English.
+- Added calendar and accounting regression tests.
+
+### 0.1
+- First playable weekly taxi simulation with morning and evening shifts.
+- Ride offers, fuel costs, energy tracking and weekly results.
+
+## Local build and tests
+
+Source preview for macOS; no prebuilt download is included. With Swift and the macOS Command Line Tools installed, run from this directory:
+
+~~~sh
+sh build.sh
+open "Taxi 0.11 PREVIEW.app"
+swiftc -module-cache-path .cache Model.swift Tests.swift -o .tests && ./.tests
+~~~
+
+The build leaves the original Taxi PREVIEW.app (0.1) untouched. Progress is currently held in memory and is lost when the app quits.
