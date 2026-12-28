@@ -1,6 +1,6 @@
 import Foundation
 
-struct Shift {
+struct Shift:Equatable {
     let name:String, start:Int, duration:ClosedRange<Int>, wait:ClosedRange<Int>, speed:Int, fatigue:Double
     func farePercent(day:Int) -> Int {
         if day == 4 || day == 5 { return 100 } // Friday and Saturday
@@ -13,7 +13,7 @@ enum Rules {
     static let limit=480, recovery=48.0, rest=80.0
     static let price=6.50, consumption=8.0, base=7.0, rate=2.60
 }
-struct Ride {
+struct Ride:Equatable {
     let minutes:Int, wait:Int, tenths:Int, farePercent:Int
     var km:Double { Double(tenths)/10 }
     var fullFare:Int { Int(((Rules.base + km*Rules.rate)*100).rounded()) }
@@ -23,10 +23,18 @@ struct Ride {
     var fuel:Int { Int((km*Rules.consumption*Rules.price).rounded()) }
     var time:Int { minutes+wait }
 }
-struct Entry:Identifiable {
-    let id:Int, day:Int, end:Int, ride:Ride
+struct Entry:Identifiable, Equatable {
+    let id:Int, week:Int, day:Int, end:Int, ride:Ride
 }
-struct Game {
+struct Game:Equatable {
+    let id=UUID()
+    var weeks=[Summary]()
+    var week:Int { min(weeks.count+1,4) }
+    var finishedShifts:Int { weeks.count*5 + worked }
+    var month:Summary { Summary(log, minutes:totalMinutes, energy:energy) }
+    var current:Summary {
+        Summary(log.filter{$0.week==week}, minutes:worked*Rules.limit+elapsed, energy:energy)
+    }
     static let days=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"]
     var worked=0, off=0, elapsed=0, idle=0
     var energy=100.0
@@ -34,9 +42,9 @@ struct Game {
     var log=[Entry]()
     var seed=UInt64.random(in:1...UInt64.max)
     var day:Int { worked+off }
-    var done:Bool { worked==5 }
+    var done:Bool { weeks.count==4 }
     var clock:Int { (shift?.start ?? 0)*60+elapsed }
-    var totalMinutes:Int { worked*Rules.limit+elapsed }
+    var totalMinutes:Int { finishedShifts*Rules.limit+elapsed }
     var revenue:Int { log.reduce(0){$0+$1.ride.fare} }
     var cost:Int { log.reduce(0){$0+$1.ride.fuel} }
     var fees:Int { log.reduce(0){$0+$1.ride.fee} }
@@ -54,7 +62,7 @@ struct Game {
     }
     mutating func start(_ s:Shift){
         guard !done, shift==nil else{return}
-        if worked>0 { energy=min(100,energy+Rules.recovery) }
+        if finishedShifts>0 { energy=min(100,energy+Rules.recovery) }
         shift=s
         offer()
     }
@@ -70,7 +78,7 @@ struct Game {
     mutating func drive(){
         guard let r=next, let s=shift else{return}
         advance(r.time,s)
-        log.append(Entry(id:log.count+1,day:day,end:clock,ride:r))
+        log.append(Entry(id:log.count+1,week:week,day:day,end:clock,ride:r))
         offer()
     }
     mutating func finish(){
@@ -82,6 +90,19 @@ struct Game {
         shift=nil
         next=nil
         elapsed=0
+        if worked==5 {
+            // Complete the calendar before taking the Sunday energy snapshot.
+            while off<2 { skip() }
+            let summary=current
+            weeks.append(summary)
+            worked=0
+            off=0
+        }
+    }
+    mutating func simulate(){
+        guard shift != nil else { return }
+        while next != nil { drive() }
+        finish()
     }
     mutating func reset(){self=Game()}
 }

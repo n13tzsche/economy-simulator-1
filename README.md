@@ -1,33 +1,31 @@
-# Economy Simulator #1 — Taxi 0.11 PREVIEW
+# Economy Simulator #1 — Taxi 0.12 PREVIEW
 
-A small, macOS-native economic simulation. You own a car and work taxi shifts across a week, choosing morning or evening work and taking days off. One click completes an offered ride. The challenge is balancing income, costs and energy.
+Open **Taxi 0.12 PREVIEW.app** on macOS. Play four Monday-to-Sunday weeks. Choose a morning shift, an evening shift or a day off. Each week has five shifts and up to two days off. After the fifth shift, any remaining days through Sunday are rest days. The next week starts on Monday.
 
-## Gameplay
+## Driving
 
-Morning shifts offer shorter rides; evening shifts are more tiring. Fares vary with the day of the week and shift. The corporation charges a fee on every ride, and fuel is deducted from revenue. The ride log and weekly summary show actual results, including net profit. Energy is tracked but does not yet constrain gameplay.
+**Take ride** completes the displayed offer, including its wait. **Simulate whole day** takes that same offer and all remaining rides that fit in the shift. You can use it after driving manually. It stops at the end of the current shift. **End shift** spends the remaining time waiting.
 
-All economic parameters are fictional and subject to change as the simulation evolves.
+The ride log shows completed fares and costs. Net profit is revenue less fuel and corporation fees. All parameters are fictional. Energy tracks fatigue and recovery without restricting rides.
 
-## Changelog
+## Reports and local files
 
-### 0.11
-- Introduced day-of-week and shift-dependent fares.
-- Added corporation fees to each ride and the profit calculation.
-- Updated the interface and ride log to English.
-- Added calendar and accounting regression tests.
+The table shows each week and the month to date. Hours include waiting. Energy is the current reading for an unfinished period and the Sunday closing reading for a completed week. The month ends with the final week's energy.
 
-### 0.1
-- First playable weekly taxi simulation with morning and evening shifts.
-- Ride offers, fuel costs, energy tracking and weekly results.
+After the twentieth shift the app writes one JSON file per game under
+`~/Library/Application Support/Economy Simulator 1/Results/`.
+The report shows the file path and confirms that the saved data matches the result. If verification fails, check the message and retry before leaving the report.
 
-## Local build and tests
+Each file contains a game ID, four weekly summaries in calendar order and the monthly summary. Money is in grosz, distance in tenths of a kilometre and time in minutes. Restarting starts a fresh game. In-progress games are not saved.
 
-Source preview for macOS; no prebuilt download is included. With Swift and the macOS Command Line Tools installed, run from this directory:
+## Build and test
+
+Use the macOS Command Line Tools from the project directory.
 
 ~~~sh
 sh build.sh
-open "Taxi 0.11 PREVIEW.app"
-swiftc -module-cache-path .cache Model.swift Tests.swift -o .tests && ./.tests
+open "Taxi 0.12 PREVIEW.app"
+swiftc -module-cache-path .cache Model.swift Results.swift Tests.swift -o .tests && ./.tests
 ~~~
 
-The build leaves the original Taxi PREVIEW.app (0.1) untouched. Progress is currently held in memory and is lost when the app quits.
+Tests use temporary files inside the project. The build leaves earlier app bundles in place.

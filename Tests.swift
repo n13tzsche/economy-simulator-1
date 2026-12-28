@@ -1,5 +1,6 @@
+import Foundation
 @main struct Tests {
- static func main(){
+ static func main() throws {
     let r=Ride(minutes:20,wait:4,tenths:100,farePercent:100)
     precondition(r.fare==3300 && r.fuel==520 && r.time==24)
     precondition(r.fee==330)
@@ -54,11 +55,12 @@
             if n==0 {morning=g.log.count}
             if n==1 {precondition(g.log.count-count<morning)}
             g.finish()
-            precondition(abs(g.energy-max(0,energy-(n%2==0 ? 42:65)))<0.001)
-            precondition(g.done==(n==4) && g.totalMinutes==480*(n+1))
+            let after=max(0,energy-(n%2==0 ? 42:65))
+            let expectedEnergy=n==4 ? min(100,after+Double(2-i%3)*80) : after
+            precondition(abs(g.energy-expectedEnergy)<0.001)
+            precondition(!g.done && g.weeks.count==(n==4 ? 1 : 0) && g.totalMinutes==480*(n+1))
         }
-        g.start(.morning);g.skip()
-        precondition(g.shift==nil && g.day==5+i%3)
+        precondition(g.shift==nil && g.day==0 && g.week==2 && g.off==0)
         precondition(g.log.reduce(g.idle){$0+$1.ride.time}==2400)
         precondition(g.net==g.log.reduce(0){$0+$1.ride.fare-$1.ride.fuel-$1.ride.fee})
         g.reset()
@@ -68,6 +70,75 @@
         precondition(g.idle==480 && g.cost==0 && g.energy==58)
         g.skip();precondition(g.energy==100)
     }
-    print("OK – 14 calendar cases, rounding, 100 weeks, 500 shifts, totals, rest, reset and idle time")
+    let folder=URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
+        .appendingPathComponent(".build/tests-"+UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at:folder) }
+    for i in 1...12 {
+        var g=Game(seed:UInt64(i))
+        precondition(Result(g)==nil)
+        var energy=100.0
+        for w in 1...4 {
+            precondition(g.week==w && g.day==0 && g.off==0 && g.worked==0)
+            let daysOff=(i+w)%3
+            for _ in 0..<daysOff {
+                g.skip()
+                energy=min(100,energy+80)
+            }
+            if daysOff==2 {g.skip();precondition(g.off==2)}
+            for n in 0..<5 {
+                precondition(g.day==n+daysOff)
+                let evening=i<=3 || (i+n)%2==0
+                g.start(evening ? .evening : .morning)
+                energy=min(100,energy+48)
+                precondition(abs(g.energy-energy)<0.00001)
+                var simulated=g
+                simulated.simulate()
+                for _ in 0..<3 {g.drive()}
+                var partial=g
+                partial.simulate()
+                while g.next != nil {g.drive()}
+                g.finish()
+                precondition(g==simulated && g==partial)
+                precondition(g.month==simulated.month && g.net==partial.net && g.distance==partial.distance)
+                energy=max(0,energy-(evening ? 65 : 42))
+                if n==4 { energy=min(100,energy+Double(2-daysOff)*80) }
+                precondition(abs(g.energy-energy)<0.00001)
+                precondition(g.finishedShifts==(w-1)*5+n+1 && g.done==(w==4 && n==4))
+                precondition((Result(g) != nil)==g.done)
+            }
+            let entries=g.log.filter{$0.week==w}
+            let summary=g.weeks[w-1]
+            precondition(summary==Summary(entries,minutes:2400,energy:g.energy))
+            precondition(entries.first!.day==daysOff && entries.last!.day==4+daysOff)
+            precondition(summary.endEnergyPercent==g.energy && g.day==0)
+        }
+        let closed=g
+        g.start(.morning);g.drive();g.skip();g.simulate();g.finish()
+        precondition(g==closed && g.totalMinutes==9600 && g.weeks.count==4)
+        precondition(g.log.reduce(g.idle){$0+$1.ride.time}==9600)
+        let m=g.month
+        precondition(m.endEnergyPercent==g.weeks.last!.endEnergyPercent)
+        for key:KeyPath<Summary,Int> in [\.rides,\.minutes,\.distanceTenthsKm,\.revenueGrosz,\.fuelGrosz,\.feesGrosz,\.netGrosz] {
+            precondition(m[keyPath:key]==g.weeks.reduce(0){$0+$1[keyPath:key]})
+        }
+        precondition(m.netGrosz==g.net && m.netGrosz==m.revenueGrosz-m.feesGrosz-m.fuelGrosz)
+        let result=Result(g)!
+        try result.save(in:folder)
+        let url=result.file(in:folder)
+        let data=try Data(contentsOf:url)
+        let read=try JSONDecoder().decode(Result.self,from:data)
+        precondition(read==result)
+        try read.save(in:folder)
+        let files=try FileManager.default.contentsOfDirectory(atPath:folder.path)
+        precondition(files.count==i)
+        if i==12 {
+            do { try result.save(in:url); preconditionFailure("Expected a write failure") } catch {}
+            try Data("invalid".utf8).write(to:url)
+            do { try result.save(in:folder); preconditionFailure("Expected a read failure") } catch {}
+        }
+        g.reset()
+        precondition(g.id != closed.id && g.weeks.isEmpty && g.log.isEmpty && g.energy==100 && g.week==1 && g.net==0 && g.idle==0)
+    }
+    print("OK: 14 rates, 100 regression weeks, 12 months, 240 full and 240 partial simulations, Sunday energy, totals, reset, JSON, duplicates and errors")
  }
 }
