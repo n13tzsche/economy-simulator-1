@@ -1,6 +1,7 @@
 import Foundation
 @main struct Tests {
  static func main() throws {
+    try lifestyleTests()
     offerTests()
     try livingTests()
     try energyTests()
@@ -117,7 +118,7 @@ import Foundation
             let summary=g.weeks[w-1]
             let records=g.traces.filter{$0.week==w}
             let minutes=records.reduce(0){$0+$1.minutes}
-            precondition(summary==Summary(entries,minutes:minutes,energy:g.energy,fatigue:g.fatigue,traces:records,closedDays:7))
+            precondition(summary==Summary(entries,minutes:minutes,energy:g.energy,fatigue:g.fatigue,traces:records,closedDays:7,plans:[Lifestyle()]))
             precondition(entries.first!.day==daysOff && entries.last!.day==4+daysOff)
             precondition(summary.endEnergyPercent==g.energy && g.day==0)
         }
@@ -273,7 +274,7 @@ extension Tests {
             try result.save(in:folder)
             try result.save(in:folder)
             let stored=try JSONDecoder().decode(Result.self,from:Data(contentsOf:result.file(in:folder)))
-            precondition(stored.version=="0.19" && stored.season==season && stored==result)
+            precondition(stored.version=="0.20" && stored.season==season && stored==result)
             game.reset()
             precondition(game.id != result.id && game.day==0 && game.season.days.count==28 && game.log.isEmpty)
         }
@@ -621,7 +622,7 @@ extension Tests {
             let restored=try JSONDecoder().decode(Result.self,from:data)
             precondition(restored==Result(game))
             game.reset()
-            precondition(game.month.living==LivingCosts(days:0,operatingNet:0))
+            precondition(game.month.living==LivingCosts(days:0,operatingNet:0,plans:[Lifestyle()]))
         }
         print("OK: 168 daily accruals, 24 weeks, manual/day/week, no-work month, JSON and reset")
     }
@@ -680,5 +681,86 @@ extension Tests {
         }
         precondition(seen==[1,2,3])
         print("OK: 450 selections, stable batches, stale clicks, blocked offers, automatic close")
+    }
+}
+
+extension Tests {
+    static func lifestyleTests() throws {
+        func check(_ a:Double,_ b:Double) { precondition(abs(a-b)<1e-10) }
+        let levels=Tier.allCases
+        let initial=Game(seed:2020,season:Season(seed:11),forecastSeed:7)
+        for (i,food) in levels.enumerated() {
+            for (j,ent) in levels.enumerated() {
+                let plan=Lifestyle(food:food,entertainment:ent)
+                let base=[40.0,50,60][i], factor=[0.8,1,1.2][j]
+                let foodCost=[6000,8000,10000][i], funCost=[0,2000,4000][j]
+                for (e,v) in [(0.0,1.25),(25.0.nextDown,1.25),(25,2.5),(50.0.nextDown,2.5),(50,5),(100,5)] {
+                    check(Rules.nightRelief(e,entertainment:ent),v*factor)
+                }
+                for f in [0.0,20,100] {check(Rules.sleepRecovery(f,food:food),base*(1-f/100))}
+                var g=initial
+                g.setLifestyle(plan)
+                precondition(g.plannedCosts==300000+28*(foodCost+funCost))
+                for w in 0..<4 {
+                    precondition(g.canSetLifestyle && g.lifestyle==plan)
+                    for day in 0..<5 {g.setPlan(.evening,on:day)}
+                    var week=g
+                    week.simulateWeek()
+                    for day in 0..<7 {
+                        var auto=g
+                        auto.simulateDay()
+                        if day<5 {
+                            g.startToday()
+                            precondition(!g.canSetLifestyle)
+                            let locked=g
+                            g.setLifestyle(Lifestyle(food:levels[(i+1)%3],entertainment:levels[(j+1)%3]))
+                            precondition(g==locked)
+                            g.drive()
+                            var partial=g
+                            partial.simulateDay()
+                            precondition(partial==auto)
+                            while g.next != nil {g.drive()}
+                            let t=g.traces.last!
+                            check(g.energy,min(100,t.endEnergy+base*(1-t.fatigueBeforeSleep/100)))
+                            let relief:Double=t.endEnergy>=50 ? 5 : t.endEnergy>=25 ? 2.5 : 1.25
+                            check(g.fatigue,max(0,t.fatigueBeforeSleep-relief*factor))
+                        } else {
+                            let old=g.fatigue
+                            g.simulateDay()
+                            check(g.energy,100)
+                            check(g.fatigue,max(0,old-10*factor))
+                        }
+                        precondition(g==auto)
+                        let c=g.month.living!,n=7*w+day+1
+                        precondition(c.closedDays==n && c.foodGrosz==foodCost*n && c.entertainmentGrosz==funCost*n)
+                        precondition(c.housingGrosz==(300000*n+14)/28 && c.disposableBalanceGrosz==g.net-c.totalLivingCostsGrosz)
+                    }
+                    precondition(week==g && g.weeks[w].living!.totalLivingCostsGrosz==75000+7*(foodCost+funCost))
+                }
+                precondition(g.done && !g.canSetLifestyle && g.plannedCosts==g.month.living!.totalLivingCostsGrosz)
+                let data=try JSONEncoder().encode(Result(g)!)
+                let decoded=try JSONDecoder().decode(Result.self,from:data)
+                precondition(decoded==Result(g) && decoded.weeklyLifestyles==g.lifestyles)
+                g.reset()
+                precondition(g.lifestyles==initial.lifestyles && g.canSetLifestyle && g.plannedCosts==580000)
+            }
+        }
+        var rest=initial
+        for w in 0..<4 {
+            let old=rest.month, history=rest.weeks
+            let plan=Lifestyle(food:levels[w%3],entertainment:levels[(w+1)%3])
+            rest.setLifestyle(plan)
+            precondition(rest.month==old && rest.weeks==history)
+            for day in 0..<7 {rest.setPlan(.off,on:day)}
+            rest.simulateDay()
+            let locked=rest
+            rest.setLifestyle(Lifestyle())
+            precondition(!rest.canSetLifestyle && rest==locked)
+            rest.simulateWeek()
+        }
+        precondition(rest.net==0 && rest.month.living!.foodGrosz==7*(6000+8000+10000+6000))
+        precondition(rest.month.living!.entertainmentGrosz==7*(2000+4000+0+2000))
+        precondition(rest.month.living!.totalLivingCostsGrosz==rest.weeks.reduce(0){$0+$1.living!.totalLivingCostsGrosz})
+        print("OK: 9 lifestyles, 252 daily checks, thresholds, weekly locks, carry, mixed costs, reset, JSON")
     }
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.20 PREVIEW — Weekly living standards
+
+- Choose daily food and entertainment costs independently at the start of each week.
+- Food sets base energy recovery after work. Entertainment scales fatigue relief after work and on days off.
+- Apply selected charges to every completed day. Keep earlier weeks fixed and show the projected monthly total.
+- Record weekly choices in new reports. Standard retains the 0.19 rules.
+
 ## 0.19 PREVIEW — Ride choice
 
 - Choose from three stable offers. See total time, wait, distance and fare before driving.

@@ -5,7 +5,7 @@ func time(_ x:Int)->String { String(format:"%02d:%02d",x/60,x%60) }
 let gold=Color(red:1,green:0.76,blue:0.16)
 @main struct Taxi:App {
     var body: some Scene {
-        Window("Taxi Simulator • 0.19 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }.defaultSize(width:1080,height:765)
+        Window("Taxi Simulator • 0.20 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }.defaultSize(width:1080,height:765)
     }
 }
 private struct PrimaryAction:ButtonStyle {
@@ -101,9 +101,54 @@ struct Dashboard:View {
         }
     }
 
+    func tierButton(_ title:String, _ field:WritableKeyPath<Lifestyle,Tier>, _ tier:Tier) -> some View {
+        let food=field == \Lifestyle.food
+        let selected=g.lifestyle[keyPath:field]
+        let price=food ? tier.foodPlan.grosz : tier.entertainmentPlan.grosz
+        let active = selected == tier
+        let amount = String(price/100)
+        let background:Color = active ? gold : Color.white.opacity(0.10)
+        return Button {
+            var choice=g.lifestyle
+            choice[keyPath:field]=tier
+            g.setLifestyle(choice)
+        } label: {
+            Text(amount).bold().frame(maxWidth:.infinity,minHeight:19)
+                .foregroundStyle(active ? Color.black : Color.white)
+                .background(background,in:RoundedRectangle(cornerRadius:4))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(!g.canSetLifestyle)
+         .accessibilityLabel("\(title) \(tier.rawValue) \(amount) PLN per day")
+         .accessibilityValue(active ? "Selected":"")
+         .help(tier.rawValue + (food ? " · Base energy restored after work" : " · Fatigue relief after work and on days off"))
+    }
+
+    func tierRow(_ title:String, _ field:WritableKeyPath<Lifestyle,Tier>) -> some View {
+        let food=field == \Lifestyle.food
+        let selected=g.lifestyle[keyPath:field]
+        return VStack(spacing:2) {
+            HStack {
+                Text(title).bold()
+                Spacer()
+                Text(food ? "+\(Int(selected.foodPlan.energy)) base sleep" :
+                        "\(Int(selected.entertainmentPlan.relief*100))% relief")
+                    .foregroundStyle(.mint)
+            }.font(.caption)
+            HStack(spacing:4) {
+                ForEach(Tier.allCases,id:\.self) { tier in
+                    tierButton(title,field,tier)
+                }
+            }.font(.callout)
+        }
+    }
+
     var player:some View {
-        VStack(alignment:.leading,spacing:7) {
-            Label("Player",systemImage:"person.fill").font(.headline)
+        VStack(alignment:.leading,spacing:4) {
+            HStack {
+                Label("Player",systemImage:"person.fill").font(.headline)
+                Spacer()
+                if !g.done { Text(g.canSetLifestyle ? "Week \(g.week) · Edit" : "Week \(g.week) · Locked").font(.caption) }
+            }
             meter("Energy",g.energy,gold)
             meter("Long-term fatigue",g.fatigue,.orange)
             Divider()
@@ -111,10 +156,11 @@ struct Dashboard:View {
                 HStack {
                     Text("Est. sleep recovery").font(.callout)
                     Spacer()
-                    Text("+"+number(Rules.sleepRecovery(g.fatigue))).bold().foregroundStyle(.mint)
+                    Text("+"+number(Rules.sleepRecovery(g.fatigue,food:g.lifestyle.food))).bold().foregroundStyle(.mint)
                 }
-                Text("Based on current fatigue. Energy caps at 100%. Days off refill it.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                Text("Daily budget · PLN").font(.caption.bold()).foregroundStyle(.secondary)
+                tierRow("Food", \.food)
+                tierRow("Entertainment", \.entertainment)
             } else {
                 Text("Month complete").font(.headline)
                 Text("\(g.finishedShifts) shifts   ·   "+time(g.totalMinutes)+" h")
@@ -123,14 +169,14 @@ struct Dashboard:View {
             if let costs=g.month.living {
                 Divider()
                 Text("Living costs · \(costs.closedDays)/28 days").font(.callout.bold())
-                Text(money(costs.totalLivingCostsGrosz)+" of 5800 PLN planned").font(.caption)
+                Text(money(costs.totalLivingCostsGrosz)+" of "+String(g.plannedCosts/100)+" PLN planned").font(.caption)
                 HStack {
                     Text("Disposable").font(.callout)
                     Spacer()
                     Text(money(costs.disposableBalanceGrosz)).bold().foregroundStyle(gold)
                 }
             }
-        }.padding(14).frame(width:216,alignment:.topLeading)
+        }.padding(.horizontal,12).padding(.vertical,8).frame(width:216,alignment:.topLeading)
          .background(.white.opacity(0.055),in:RoundedRectangle(cornerRadius:12))
     }
 

@@ -12,19 +12,24 @@ struct ShiftTrace: Codable, Equatable {
 
 struct LivingCosts: Codable, Equatable {
     static let monthlyHousingGrosz = 300_000
-    static let dailyFoodGrosz = 8_000
-    static let dailyEntertainmentGrosz = 2_000
 
     let closedDays: Int
     let housingGrosz, foodGrosz, entertainmentGrosz: Int
     let totalLivingCostsGrosz, disposableBalanceGrosz: Int
 
-    init(days: Int, operatingNet: Int) {
+    init(days: Int, operatingNet: Int, plans: [Lifestyle]) {
         closedDays = days
         // Every seven-day boundary is exact, so weekly accrual can restart at zero.
         housingGrosz = (Self.monthlyHousingGrosz * days + 14) / 28
-        foodGrosz = days * Self.dailyFoodGrosz
-        entertainmentGrosz = days * Self.dailyEntertainmentGrosz
+        precondition((0...plans.count*7).contains(days))
+        var food=0, entertainment=0
+        for (index,plan) in plans.enumerated() {
+            let count=min(7,max(0,days-index*7))
+            food += count * plan.food.foodPlan.grosz
+            entertainment += count * plan.entertainment.entertainmentPlan.grosz
+        }
+        foodGrosz=food
+        entertainmentGrosz=entertainment
         totalLivingCostsGrosz = housingGrosz + foodGrosz + entertainmentGrosz
         disposableBalanceGrosz = operatingNet - totalLivingCostsGrosz
     }
@@ -36,7 +41,7 @@ struct Summary: Codable, Equatable {
     let revenueGrosz, fuelGrosz, feesGrosz, netGrosz: Int
     let endEnergyPercent, minimumEnergyPercent, endFatigue: Double
 
-    init(_ entries: [Entry], minutes: Int, energy: Double, fatigue: Double, traces: [ShiftTrace], closedDays: Int) {
+    init(_ entries: [Entry], minutes: Int, energy: Double, fatigue: Double, traces: [ShiftTrace], closedDays: Int, plans: [Lifestyle]) {
         endFatigue = fatigue
         minimumEnergyPercent = traces.reduce(energy) { min($0, $1.endEnergy) }
         rides = entries.count
@@ -46,13 +51,14 @@ struct Summary: Codable, Equatable {
         fuelGrosz = entries.reduce(0) { $0 + $1.ride.fuel }
         feesGrosz = entries.reduce(0) { $0 + $1.ride.fee }
         netGrosz = revenueGrosz - fuelGrosz - feesGrosz
-        living = LivingCosts(days: closedDays, operatingNet: netGrosz)
+        living = LivingCosts(days: closedDays, operatingNet: netGrosz, plans: plans)
         endEnergyPercent = energy
     }
 }
 
 struct Result: Codable, Equatable {
     let version: String
+    let weeklyLifestyles: [Lifestyle]? // Absent before 0.20
     let shifts: [ShiftTrace]
     let forecast: [Weather]
     let completedSchedule: [Choice]
@@ -63,7 +69,8 @@ struct Result: Codable, Equatable {
 
     init?(_ game: Game) {
         guard game.done else { return nil }
-        version = "0.19"
+        version = "0.20"
+        weeklyLifestyles = game.lifestyles
         shifts = game.traces
         forecast = game.forecast
         completedSchedule = game.completed

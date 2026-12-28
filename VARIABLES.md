@@ -1,4 +1,4 @@
-# Rejestr zmiennych • Taxi 0.19
+# Rejestr zmiennych • Taxi 0.20
 
 Jeden wiersz oznacza pole, profil albo regułę, także wpisaną wprost w funkcję. Typ przy funkcji oznacza wynik lub typ zmienianego stanu. Nazwy argumentów po init wskazują wejścia. Parametry obejmują fikcyjne ustawienia gry i syntetyczne rozkłady. Jedynymi pomiarami są wagi IMGW. RNG opisuje mechanizm losowania. Wartości po ukośniku dla Shift oznaczają rano / wieczór. Zakresy obustronnie domknięte poza zapisem ..<. Div oznacza dzielenie całkowite. Punkty energii i zmęczenia mają zakres 0…100.
 
@@ -23,18 +23,25 @@ Pomijamy lokalne liczniki, kolory, Weather.symbol, formatowanie, stan okien, kom
 
 ## Koszty życia
 
-Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. Źródłem jest istniejący stan Game.completed oraz Game.day w Model.swift. Nie ma dodatkowego licznika ani salda przenoszonego na kolejną grę. Wszystkie kwoty naliczone zaczynają się od zera. W trakcie zmiany saldo uwzględnia bieżące kursy.
+Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. Źródłem są Game.completed, Game.day oraz Game.lifestyles w Model.swift. Wartości w kolejności Basic / Standard / Premium. Nie ma dodatkowego licznika ani salda przenoszonego na kolejną grę. Wszystkie kwoty naliczone zaczynają się od zera. W trakcie zmiany saldo uwzględnia bieżące kursy.
 
 | Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
 |---|---|---|---|---|---|
 | Results.swift | `LivingCosts.monthlyHousingGrosz` | PARAMETR | `Int` | gr/28 dni | 300000 → koszt mieszkania |
-| Results.swift | `LivingCosts.dailyFoodGrosz` | PARAMETR | `Int` | gr/dzień | 8000 → wyżywienie |
-| Results.swift | `LivingCosts.dailyEntertainmentGrosz` | PARAMETR | `Int` | gr/dzień | 2000 → rozrywka |
+| Model.swift | `Tier` | SYSTEMOWE | `String` | poziom | Basic, Standard lub Premium, niezależnie dla każdej kategorii |
+| Model.swift | `Tier.foodPlan` | PARAMETR | `(grosz:Int, energy:Double)` | gr/dzień, pkt/noc | (6000,40) / (8000,50) / (10000,60), baza snu po pracy |
+| Model.swift | `Tier.entertainmentPlan` | PARAMETR | `(grosz:Int, relief:Double)` | gr/dzień, mnożnik | (0,0.8) / (2000,1) / (4000,1.2), ulga po pracy i w wolne |
+| Model.swift | `Lifestyle.food` | STAN | `Tier` | poziom | domyślnie Standard, wybór tygodniowy → foodPlan |
+| Model.swift | `Lifestyle.entertainment` | STAN | `Tier` | poziom | domyślnie Standard, wybór tygodniowy → entertainmentPlan |
+| Model.swift | `Game.lifestyles` | STAN | `[Lifestyle]` | 4 tygodnie | start i reset Standard, setLifestyle aktualizuje bieżący tydzień i kolejne, wcześniejsze bez zmian |
+| Model.swift | `Game.lifestyle` | POCHODNA | `Lifestyle` | tydzień | lifestyles[week − 1], do naliczania kosztów i odpoczynku |
+| Model.swift | `Game.canSetLifestyle` | POCHODNA | `Bool` | blokada | gra trwa, poniedziałek przed rozpoczęciem zmiany lub rozliczeniem wolnego |
+| Model.swift | `Game.plannedCosts` | POCHODNA | `Int` | gr | suma kosztów dla 28 dni wg lifestyles, 468000…692000, domyślnie 580000 |
 | Results.swift | `LivingCosts.closedDays` | POCHODNA | `Int` | dni | miesiąc 0…28 z completed.count, tydzień 0…7 z day, po finale 7 dla ostatniego tygodnia |
 | Results.swift | `LivingCosts.housingGrosz` | POCHODNA | `Int` | gr | (monthlyHousingGrosz × closedDays + 14) div 28, zaokrąglenie skumulowane, dokładnie 75000 gr na tydzień |
-| Results.swift | `LivingCosts.foodGrosz` | POCHODNA | `Int` | gr | dailyFoodGrosz × closedDays |
-| Results.swift | `LivingCosts.entertainmentGrosz` | POCHODNA | `Int` | gr | dailyEntertainmentGrosz × closedDays |
-| Results.swift | `LivingCosts.totalLivingCostsGrosz` | POCHODNA | `Int` | gr | suma trzech kategorii, 0…145000 za tydzień, 0…580000 za miesiąc |
+| Results.swift | `LivingCosts.foodGrosz` | POCHODNA | `Int` | gr | suma foodPlan.grosz × liczba zamkniętych dni danego tygodnia |
+| Results.swift | `LivingCosts.entertainmentGrosz` | POCHODNA | `Int` | gr | suma entertainmentPlan.grosz × liczba zamkniętych dni danego tygodnia |
+| Results.swift | `LivingCosts.totalLivingCostsGrosz` | POCHODNA | `Int` | gr | suma trzech kategorii, 0…173000 za tydzień, 0…692000 za miesiąc |
 | Results.swift | `LivingCosts.disposableBalanceGrosz` | POCHODNA | `Int` | gr | Summary.netGrosz − totalLivingCostsGrosz, może być ujemne, bez wpływu na pracę i sen |
 | Results.swift | `Summary.living` | POCHODNA | `LivingCosts?` | okres | zestawienie tygodnia lub miesiąca przy odczycie i zapisie, nil w starszym JSON 0.17 |
 
@@ -98,9 +105,9 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Model.swift | `Game.fatigue` | STAN | `Double` | pkt | 0, po pracy max(0, beforeSleep − nightRelief), stałe podczas jazdy |
 | Model.swift | `Rules.fatigueGain(_:)` | PARAMETR | `Double` | pkt | koniec pracy, (startEnergy − endEnergy) / 10 → przyrost |
 | Model.swift | `Rules.beforeSleep(fatigue:spent:)` | POCHODNA | `Double` | pkt | koniec pracy, ogranicz fatigue + fatigueGain do 0…100 → podstawa snu |
-| Model.swift | `Rules.sleepRecovery(_:)` | PARAMETR | `Double` | pkt | raz po pracy, ogranicz 50 × (1 − fatigueBeforeSleep / 100) do 0…50. Szacunek używa Game.fatigue |
-| Model.swift | `Rules.nightRelief(_:)` | PARAMETR | `Double` | pkt | raz po pracy, endEnergy ≥50 daje 5, ≥25 i <50 daje 2,5, niżej 1,25 |
-| Model.swift | `Game.simulateDay()` | PARAMETR | `Double` | pkt | wolne → energy = 100 i fatigue = max(0, fatigue − 10), bez snu |
+| Model.swift | `Rules.sleepRecovery(_:food:)` | PARAMETR | `Double` | pkt | raz po pracy, ogranicz foodPlan.energy × (1 − fatigueBeforeSleep / 100) do 0…foodPlan.energy. Szacunek używa Game.fatigue |
+| Model.swift | `Rules.nightRelief(_:entertainment:)` | PARAMETR | `Double` | pkt | raz po pracy, endEnergy ≥50 daje 5, ≥25 i <50 daje 2,5, niżej 1,25. Wynik × entertainmentPlan.relief |
+| Model.swift | `Game.simulateDay()` | PARAMETR | `Double` | pkt | wolne → energy = 100 i fatigue = max(0, fatigue − 10 × entertainmentPlan.relief), bez snu |
 
 ## Plan pracy
 
@@ -186,7 +193,8 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Results.swift | `Summary.endEnergyPercent` | POCHODNA | `Double` | pkt | bieżąca energia na moment zestawienia |
 | Results.swift | `Summary.minimumEnergyPercent` | POCHODNA | `Double` | pkt | minimum z bieżącej energii i endEnergy zmian okresu |
 | Results.swift | `Summary.endFatigue` | POCHODNA | `Double` | pkt | bieżące zmęczenie na moment zestawienia |
-| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.19, schemat jak 0.18 |
+| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.20, dodano weeklyLifestyles |
+| Results.swift | `Result.weeklyLifestyles` | STAN | `[Lifestyle]?` | tygodnie | kopia Game.lifestyles po zakończeniu miesiąca, nil dla starszych zapisów |
 | Results.swift | `Result.shifts` | STAN | `[ShiftTrace]` | zmiany | Game.traces |
 | Results.swift | `Result.forecast` | STAN | `[Weather]` | dni | Game.forecast |
 | Results.swift | `Result.completedSchedule` | STAN | `[Choice]` | dni | Game.completed |
@@ -219,6 +227,6 @@ Klasyfikacja i źródło w README. Liczebności obserwacji, łącznie 3651 dni.
 | 11 | 177 | 105 | 18 |
 | 12 | 146 | 115 | 49 |
 
-Ekonomia — 9, Koszty życia — 10, Czas i kalendarz — 13, Pogoda i prognoza — 16, Losowość i RNG — 6, Gracz i regeneracja — 9, Plan pracy — 15, Kursy i księgowość — 27, Wyniki i zapis — 38.
+Ekonomia — 9, Koszty życia — 17, Czas i kalendarz — 13, Pogoda i prognoza — 16, Losowość i RNG — 6, Gracz i regeneracja — 9, Plan pracy — 15, Kursy i księgowość — 27, Wyniki i zapis — 39.
 
-PARAMETR — 30, POCHODNA — 52, SYSTEMOWE — 12, STAN — 38, DANE ZEWNĘTRZNE — 1, ROZKŁAD / RNG — 10.
+PARAMETR — 30, POCHODNA — 55, SYSTEMOWE — 13, STAN — 42, DANE ZEWNĘTRZNE — 1, ROZKŁAD / RNG — 10.

@@ -12,17 +12,42 @@ struct Shift:Equatable {
     static let morning = Shift(name:"Morning", start:7, duration:10...23, wait:2...6, speed:26, fatigue:42)
     static let evening = Shift(name:"Evening", start:16, duration:24...44, wait:4...10, speed:35, fatigue:65)
 }
+enum Tier:String, Codable, CaseIterable {
+    case basic = "Basic", standard = "Standard", premium = "Premium"
+
+    var foodPlan:(grosz:Int, energy:Double) {
+        switch self {
+        case .basic: return (6000,40)
+        case .standard: return (8000,50)
+        case .premium: return (10000,60)
+        }
+    }
+    var entertainmentPlan:(grosz:Int, relief:Double) {
+        switch self {
+        case .basic: return (0,0.8)
+        case .standard: return (2000,1)
+        case .premium: return (4000,1.2)
+        }
+    }
+}
+
+struct Lifestyle:Codable, Equatable {
+    var food:Tier = .standard
+    var entertainment:Tier = .standard
+}
+
 enum Rules {
     static let limit=480
     static func fatigueGain(_ spent:Double) -> Double { spent/10 }
     static func beforeSleep(fatigue:Double, spent:Double) -> Double {
         min(100,max(0,fatigue+fatigueGain(spent)))
     }
-    static func sleepRecovery(_ fatigueBeforeSleep:Double) -> Double {
-        min(50,max(0,50*(1-fatigueBeforeSleep/100)))
+    static func sleepRecovery(_ fatigueBeforeSleep:Double, food:Tier = .standard) -> Double {
+        let base=food.foodPlan.energy
+        return min(base,max(0,base*(1-fatigueBeforeSleep/100)))
     }
-    static func nightRelief(_ endEnergy:Double) -> Double {
-        endEnergy >= 50 ? 5 : endEnergy >= 25 ? 2.5 : 1.25
+    static func nightRelief(_ endEnergy:Double, entertainment:Tier = .standard) -> Double {
+        (endEnergy >= 50 ? 5 : endEnergy >= 25 ? 2.5 : 1.25) * entertainment.entertainmentPlan.relief
     }
     static let price=6.50, consumption=8.0, base=7.0, rate=2.60
 }
@@ -57,6 +82,17 @@ struct Game:Equatable {
     static let defaultPlan:[Choice]=[.morning,.morning,.morning,.morning,.morning,.off,.off]
     private(set) var plan=Game.defaultPlan
     private(set) var completed=[Choice]()
+    private(set) var lifestyles=Array(repeating:Lifestyle(),count:4)
+    var lifestyle:Lifestyle { lifestyles[week-1] }
+    var canSetLifestyle:Bool { !done && day==0 && shift==nil }
+    mutating func setLifestyle(_ choice:Lifestyle) {
+        guard canSetLifestyle else {return}
+        // Carry the current choice forward until the next weekly edit.
+        for i in (week-1)..<lifestyles.count { lifestyles[i]=choice }
+    }
+    var plannedCosts:Int {
+        LivingCosts(days:28,operatingNet:0,plans:lifestyles).totalLivingCostsGrosz
+    }
     let forecast:[Weather]
     var planned:Int { plan.filter{$0 != .off}.count }
     func shownWeather(_ index:Int) -> Weather {
@@ -81,12 +117,12 @@ struct Game:Equatable {
     private(set) var fatigue=0.0
     private var startEnergy=100.0
     var month:Summary {
-        Summary(log, minutes:totalMinutes, energy:energy, fatigue:fatigue, traces:traces, closedDays:completed.count)
+        Summary(log, minutes:totalMinutes, energy:energy, fatigue:fatigue, traces:traces, closedDays:completed.count, plans:lifestyles)
     }
     var current:Summary {
         let shifts=traces.filter{$0.week==week}
         return Summary(log.filter{$0.week==week}, minutes:shifts.reduce(elapsed){$0+$1.minutes},
-                       energy:energy, fatigue:fatigue, traces:shifts, closedDays:done ? 7 : day)
+                       energy:energy, fatigue:fatigue, traces:shifts, closedDays:done ? 7 : day, plans:[lifestyle])
     }
     static let days=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"]
     var worked=0, off=0, elapsed=0, idle=0
@@ -151,7 +187,7 @@ struct Game:Equatable {
         guard !done else {return}
         if shift==nil && plan[day] == .off {
             energy=100
-            fatigue=max(0,fatigue-10)
+            fatigue=max(0,fatigue-10*lifestyle.entertainment.entertainmentPlan.relief)
             closeDay()
             return
         }
@@ -185,8 +221,8 @@ struct Game:Equatable {
         let endEnergy=energy
         let startFatigue=fatigue
         let beforeSleep=Rules.beforeSleep(fatigue:startFatigue,spent:startEnergy-endEnergy)
-        fatigue=max(0,beforeSleep-Rules.nightRelief(endEnergy))
-        energy=min(100,endEnergy+Rules.sleepRecovery(beforeSleep))
+        fatigue=max(0,beforeSleep-Rules.nightRelief(endEnergy,entertainment:lifestyle.entertainment))
+        energy=min(100,endEnergy+Rules.sleepRecovery(beforeSleep,food:lifestyle.food))
         traces.append(ShiftTrace(week:week, day:day, shift:plan[day], minutes:elapsed,
             rides:log.reversed().prefix{$0.week==week && $0.day==day}.count, startEnergy:startEnergy,
             endEnergy:endEnergy, energyAfterSleep:energy, startFatigue:startFatigue,
