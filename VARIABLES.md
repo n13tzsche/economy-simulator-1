@@ -1,0 +1,203 @@
+# Rejestr zmiennych • Taxi 0.16
+
+Jeden wiersz oznacza pole, profil albo regułę, także wpisaną wprost w funkcję. Typ przy funkcji oznacza wynik lub typ zmienianego stanu. Nazwy argumentów po init wskazują wejścia. Parametry obejmują fikcyjne ustawienia gry i syntetyczne rozkłady. Jedynymi pomiarami są wagi IMGW. RNG opisuje mechanizm losowania. Wartości po ukośniku dla Shift oznaczają rano / wieczór. Zakresy obustronnie domknięte poza zapisem ..<. Div oznacza dzielenie całkowite. Punkty energii i zmęczenia mają zakres 0…100.
+
+Stałe obowiązują od uruchomienia do zmiany kodu. Pochodne są obliczane przy odczycie. Reset tworzy nową grę. Ride powstaje przy ofercie, Entry przy wykonaniu, ShiftTrace przy zamknięciu zmiany, Summary przy zestawieniu okresu, Result po ostatniej niedzieli. Pola kopii dziedziczą zakres źródła. Sumy pustych zbiorów wynoszą zero.
+
+Pomijamy lokalne liczniki, kolory, Weather.symbol, formatowanie, stan okien, komunikaty i dane testowe, bo nie sterują modelem. Po zmianie deklaracji, literału, wzoru lub zapisu popraw odpowiedni wiersz, wersję, liczniki i testy w tej samej iteracji.
+
+
+## Ekonomia
+
+| Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
+|---|---|---|---|---|---|
+| Model.swift | `Rules.price` | PARAMETR | `Double` | PLN/l | 6,50 → paliwo |
+| Model.swift | `Rules.consumption` | PARAMETR | `Double` | l/100km | 8 → koszt dystansu |
+| Model.swift | `Rules.base` | PARAMETR | `Double` | PLN | 7 → opłata początkowa |
+| Model.swift | `Rules.rate` | PARAMETR | `Double` | PLN/km | 2,60 → składnik dystansowy |
+| Model.swift | `Shift.farePercent(day:)` | PARAMETR | `Int` | % | pt/sob (4,5) 100, poza nimi start poranny 95, inny 90 → oferta |
+| Model.swift | `Ride.fullFare` | POCHODNA | `Int` | gr | round((base + km × rate) × 100) |
+| Model.swift | `Ride.fare` | POCHODNA | `Int` | gr | fullFare × farePercent dnia, potem × conditions.farePercent. Każdy etap (kwota × procent + 50) div 100 |
+| Model.swift | `Ride.fee` | PARAMETR | `Int` | gr | prowizja 10% ceny końcowej, (fare + 5) div 10 |
+| Model.swift | `Ride.fuel` | POCHODNA | `Int` | gr | round(km × consumption × price), przeliczenia na grosze i na 100 km znoszą się |
+
+## Czas i kalendarz
+
+| Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
+|---|---|---|---|---|---|
+| Model.swift | `Rules.limit` | PARAMETR | `Int` | min | 480 → sufit pracy łącznie z oczekiwaniem |
+| Model.swift | `Shift.start` | PARAMETR | `Int` | h | 7 / 16 → początek zegara i identyfikacja taryfy |
+| Model.swift | `Game.days` | SYSTEMOWE | `[String]` | dni | Monday…Sunday, indeks 0…6 |
+| Model.swift | `Game.closeDay()` | PARAMETR | `Int` | dni | 7 → zamknięcie po niedzieli, zerowanie worked i off, nowy plan gdy gra trwa |
+| Model.swift | `Game.done` | PARAMETR | `Bool` | — | false → true po 4 wpisach weeks, blokada dalszej gry |
+| Model.swift | `Game.week` | POCHODNA | `Int` | tydz. | min(weeks.count + 1, 4) |
+| Model.swift | `Game.day` | POCHODNA | `Int` | dzień | worked + off, chwilowo 7 przy zamykaniu, po finale 0 |
+| Model.swift | `Game.elapsed` | STAN | `Int` | min | 0 → czas jazdy i czekania do shiftLimit, reset przy końcu zmiany |
+| Model.swift | `Game.idle` | STAN | `Int` | min | 0 → suma pozostałych minut dopisanych przez finish bez kursu |
+| Model.swift | `Game.clock` | POCHODNA | `Int` | min | start × 60 + elapsed od północy, bez zmiany 0 |
+| Model.swift | `Game.totalMinutes` | POCHODNA | `Int` | min | suma traces.minutes + elapsed, 0…9600 |
+| Model.swift | `Shift.availableMinutes(energy:)` | POCHODNA | `Int` | min | min(limit, ceil(energia × limit / fatigue zmiany)) |
+| Model.swift | `Game.shiftLimit` | POCHODNA | `Int` | min | bez zmiany 0, inaczej availableMinutes dla startEnergy |
+
+## Pogoda i prognoza
+
+| Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
+|---|---|---|---|---|---|
+| Weather.swift | `Weather.counts` | DANE ZEWNĘTRZNE | `[(dry:Int,rain:Int,snow:Int)]` | dni | wagi od stycznia do grudnia, patrz tabela IMGW |
+| Weather.swift | `Weather.credits` | SYSTEMOWE | `String` | tekst | dwie formuły źródłowe IMGW w informacji o pogodzie |
+| Weather.swift | `Weather` | SYSTEMOWE | `String` | klasa | dry/rain/snow → Dry/Rain/Snow |
+| Weather.swift | `Season.monthNumber` | ROZKŁAD / RNG | `Int` | miesiąc | start gry, równomiernie 1…12 lub wskazany month → wybór wag |
+| Weather.swift | `Season.name` | POCHODNA | `String` | tekst | angielska nazwa pod indeksem monthNumber − 1 |
+| Weather.swift | `Season.days` | STAN | `[Conditions]` | dni | 28 niezależnych losowań ze zwracaniem przy starcie, stałe przez grę |
+| Weather.swift | `Conditions.weather` | ROZKŁAD / RNG | `Weather` | klasa | start, los 0..<suma wag, kolejno przedziały dry, rain, snow |
+| Weather.swift | `Conditions.farePercent` | PARAMETR | `Int` | % | start, dry wg Conditions.dry, rain 105…115, snow 115…130 jednostajnie na dzień → fare |
+| Weather.swift | `Conditions.dry` | PARAMETR | `Conditions` | % | Dry i 100 → neutralny wariant |
+| Weather.swift | `Conditions.drivingMinutes(_:)` | PARAMETR | `Int` | min | przy ofercie Dry/Rain/Snow odpowiednio 100/110/120%, (bazowe min × procent + 99) div 100 |
+| Weather.swift | `Forecast.accuracy` | PARAMETR | `[Int]` | % | pon.–niedz. 100/90/85/80/75/70/65, indeks dnia modulo 7 |
+| Weather.swift | `Forecast.generate(for:seed:)` | ROZKŁAD / RNG | `[Weather]` | dni | start, los 0…99 poniżej accuracy daje trafienie, inaczej wagi bez klasy faktycznej, przy zerowej sumie wynik faktyczny |
+| Model.swift | `Game.season` | STAN | `Season` | miesiąc | nowa Season przy starcie, źródło warunków |
+| Model.swift | `Game.forecast` | STAN | `[Weather]` | dni | wynik Forecast.generate dla sezonu, stały przez 28 dni |
+| Model.swift | `Game.today` | POCHODNA | `Conditions` | dzień | season.days[weeks.count × 7 + day], po finale indeks 27 |
+| Model.swift | `Game.shownWeather(_:)` | POCHODNA | `Weather` | klasa | (week − 1) × 7 + indeks, do dziś i po finale faktyczna, później prognoza |
+
+## Losowość i RNG
+
+| Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
+|---|---|---|---|---|---|
+| Model.swift | `Game.seed` | ROZKŁAD / RNG | `UInt64` | ziarno | start 1…UInt64.max losowo lub podane, zmienia się przy draw |
+| Model.swift | `Game.draw(_:)` | ROZKŁAD / RNG | `Int` | los | przy ofercie czas bazowy potem czekanie, seed ← seed × 6364136223846793005 + 1 modulo 2⁶⁴, dolny kraniec + (seed >> 32) modulo liczebność |
+| Model.swift | `Game.init.forecastSeed` | ROZKŁAD / RNG | `UInt64` | ziarno | start, pełny zakres losowo lub podane → osobny generator prognozy |
+| Weather.swift | `Season.init.seed` | ROZKŁAD / RNG | `UInt64` | ziarno | start, pełny zakres losowo lub podane → generator miesiąca i pogody |
+| Weather.swift | `WeatherRandom.state` | ROZKŁAD / RNG | `UInt64` | stan | początkowo ziarno danego strumienia, każdy next dodaje 0x9E3779B97F4A7C15 modulo 2⁶⁴ |
+| Weather.swift | `WeatherRandom.next()` | ROZKŁAD / RNG | `UInt64` | los | SplitMix64, kolejne XOR z przesunięciem w prawo 30/27/31, po pierwszych dwóch mnożenie modulo 2⁶⁴ przez 0xBF58476D1CE4E5B9 i 0x94D049BB133111EB |
+
+## Gracz i regeneracja
+
+| Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
+|---|---|---|---|---|---|
+| Model.swift | `Shift.fatigue` | PARAMETR | `Double` | pkt/zmianę | 42 / 65 → zużycie energii, także za czekanie |
+| Model.swift | `Game.startEnergy` | STAN | `Double` | pkt | 100, kopia energy przy starcie zmiany → limit i zużycie |
+| Model.swift | `Game.energy` | STAN | `Double` | pkt | 100, po advance max(0, startEnergy − Shift.fatigue × elapsed / limit), po śnie min(100, endEnergy + sleepRecovery) |
+| Model.swift | `Game.fatigue` | STAN | `Double` | pkt | 0, po pracy max(0, beforeSleep − nightRelief), stałe podczas jazdy |
+| Model.swift | `Rules.fatigueGain(_:)` | PARAMETR | `Double` | pkt | koniec pracy, (startEnergy − endEnergy) / 10 → przyrost |
+| Model.swift | `Rules.beforeSleep(fatigue:spent:)` | POCHODNA | `Double` | pkt | koniec pracy, ogranicz fatigue + fatigueGain do 0…100 → podstawa snu |
+| Model.swift | `Rules.sleepRecovery(_:)` | PARAMETR | `Double` | pkt | raz po pracy, ogranicz 50 × (1 − fatigueBeforeSleep / 100) do 0…50. Szacunek używa Game.fatigue |
+| Model.swift | `Rules.nightRelief(_:)` | PARAMETR | `Double` | pkt | raz po pracy, endEnergy ≥50 daje 5, ≥25 i <50 daje 2,5, niżej 1,25 |
+| Model.swift | `Game.simulateDay()` | PARAMETR | `Double` | pkt | wolne → energy = 100 i fatigue = max(0, fatigue − 10), bez snu |
+
+## Plan pracy
+
+| Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
+|---|---|---|---|---|---|
+| Model.swift | `Choice` | SYSTEMOWE | `String` | opcja | morning/ evening/ off → Morning, Evening, Day off |
+| Model.swift | `Choice.shift` | POCHODNA | `Shift?` | profil | odpowiedni Shift lub nil dla wolnego |
+| Model.swift | `Shift.name` | SYSTEMOWE | `String` | tekst | Morning / Evening → nazwa zmiany |
+| Model.swift | `Shift.morning` | PARAMETR | `Shift` | profil | stały zestaw pierwszych wartości pól Shift |
+| Model.swift | `Shift.evening` | PARAMETR | `Shift` | profil | stały zestaw drugich wartości pól Shift |
+| Model.swift | `Game.defaultPlan` | PARAMETR | `[Choice]` | tydzień | pięć poranków i dwa dni wolne → początek tygodnia |
+| Model.swift | `Game.plan` | STAN | `[Choice]` | dni | defaultPlan → zmiana przez setPlan, siedem pozycji |
+| Model.swift | `Game.completed` | STAN | `[Choice]` | dni | puste → dopisz rzeczywistą decyzję przy closeDay, do 28 |
+| Model.swift | `Game.planned` | POCHODNA | `Int` | zmiany | liczba pozycji plan poza off, 0…5, obejmuje minione |
+| Model.swift | `Game.editable(_:)` | POCHODNA | `Bool` | — | w trakcie gry poprawny indeks przyszły albo dziś przed startem |
+| Model.swift | `Game.canPlan(_:on:)` | PARAMETR | `Bool` | — | editable i (wolne lub już praca lub planned < 5), startToday także wymaga worked < 5 |
+| Model.swift | `Game.shift` | STAN | `Shift?` | profil | nil → plan[day].shift przy starcie → nil po finish |
+| Model.swift | `Game.worked` | STAN | `Int` | zmiany | 0…5, +1 po pracy, reset tygodniowy |
+| Model.swift | `Game.off` | STAN | `Int` | dni | 0…7, +1 po odpoczynku, reset tygodniowy |
+| Model.swift | `Game.finishedShifts` | POCHODNA | `Int` | zmiany | completed bez off, 0…20 |
+
+## Kursy i księgowość
+
+| Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
+|---|---|---|---|---|---|
+| Model.swift | `Shift.duration` | PARAMETR | `ClosedRange<Int>` | min | 10…23 / 24…44 → draw przed pogodą |
+| Model.swift | `Shift.wait` | PARAMETR | `ClosedRange<Int>` | min | 2…6 / 4…10 → draw niezależnie od pogody |
+| Model.swift | `Shift.speed` | PARAMETR | `Int` | km/h | 26 / 35 → dystans |
+| Model.swift | `Game.next` | STAN | `Ride?` | oferta | nil → offer przy starcie i po kursie, nil po finish albo braku dopasowania |
+| Model.swift | `Game.offer()` | POCHODNA | `Void` | warunek | end = elapsed + ride.time, wymaga end ≤ limit i end × Shift.fatigue ≤ startEnergy × limit, bez zaokrąglenia budżetu |
+| Model.swift | `Ride.minutes` | POCHODNA | `Int` | min | drivingMinutes dla losu duration |
+| Model.swift | `Ride.wait` | ROZKŁAD / RNG | `Int` | min | los z Shift.wait |
+| Model.swift | `Ride.tenths` | POCHODNA | `Int` | 0,1km | round(bazowe min × speed / 6), niezależne od pogody |
+| Model.swift | `Ride.farePercent` | POCHODNA | `Int` | % | Shift.farePercent dla dnia kursu |
+| Model.swift | `Ride.conditions` | STAN | `Conditions` | dzień | domyślnie .dry, w ofercie kopia today |
+| Model.swift | `Ride.km` | POCHODNA | `Double` | km | tenths / 10 |
+| Model.swift | `Ride.time` | POCHODNA | `Int` | min | minutes + wait → zegar i energia |
+| Model.swift | `Game.log` | STAN | `[Entry]` | kursy | puste → dopisz po drive, bez niezrealizowanych ofert |
+| Model.swift | `Entry.id` | SYSTEMOWE | `Int` | numer | log.count + 1 przed dopisaniem |
+| Model.swift | `Entry.week` | STAN | `Int` | tydz. | Game.week |
+| Model.swift | `Entry.day` | STAN | `Int` | dzień | Game.day |
+| Model.swift | `Entry.end` | STAN | `Int` | min | Game.clock po advance |
+| Model.swift | `Entry.ride` | STAN | `Ride` | kurs | kopia ukończonego next |
+| Model.swift | `Game.revenue` | POCHODNA | `Int` | gr | suma fare z log |
+| Model.swift | `Game.cost` | POCHODNA | `Int` | gr | suma fuel z log |
+| Model.swift | `Game.fees` | POCHODNA | `Int` | gr | suma fee z log |
+| Model.swift | `Game.net` | POCHODNA | `Int` | gr | revenue − cost − fees |
+| Model.swift | `Game.distance` | POCHODNA | `Double` | km | suma tenths z log / 10 |
+
+## Wyniki i zapis
+
+| Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
+|---|---|---|---|---|---|
+| Model.swift | `Game.id` | SYSTEMOWE | `UUID` | klucz | nowy UUID przy starcie i resecie → nazwa pliku |
+| Model.swift | `Game.weeks` | STAN | `[Summary]` | tygodnie | puste → dopisz current po niedzieli, do 4 |
+| Model.swift | `Game.traces` | STAN | `[ShiftTrace]` | zmiany | puste → dopisz po finish, do 20 |
+| Model.swift | `Game.current` | POCHODNA | `Summary` | tydzień | log i traces bieżącego tygodnia, minuty zmian + elapsed, aktualne wskaźniki |
+| Model.swift | `Game.month` | POCHODNA | `Summary` | miesiąc | cały log, traces, totalMinutes i bieżące wskaźniki |
+| Results.swift | `ShiftTrace.Reason` | SYSTEMOWE | `String` | kod | limit lub exhausted |
+| Results.swift | `ShiftTrace.week` | STAN | `Int` | tydz. | Game.week |
+| Results.swift | `ShiftTrace.day` | STAN | `Int` | dzień | Game.day |
+| Results.swift | `ShiftTrace.shift` | STAN | `Choice` | profil | plan[day] poza off |
+| Results.swift | `ShiftTrace.minutes` | STAN | `Int` | min | elapsed przed resetem |
+| Results.swift | `ShiftTrace.rides` | POCHODNA | `Int` | kursy | liczba ostatnich wpisów log z tego tygodnia i dnia |
+| Results.swift | `ShiftTrace.startEnergy` | STAN | `Double` | pkt | Game.startEnergy |
+| Results.swift | `ShiftTrace.endEnergy` | STAN | `Double` | pkt | energy przed snem |
+| Results.swift | `ShiftTrace.energyAfterSleep` | STAN | `Double` | pkt | energy po śnie |
+| Results.swift | `ShiftTrace.startFatigue` | STAN | `Double` | pkt | Game.fatigue przed przyrostem |
+| Results.swift | `ShiftTrace.fatigueBeforeSleep` | STAN | `Double` | pkt | wynik Rules.beforeSleep |
+| Results.swift | `ShiftTrace.fatigueAfterSleep` | STAN | `Double` | pkt | Game.fatigue po uldze |
+| Results.swift | `ShiftTrace.reason` | POCHODNA | `Reason` | kod | exhausted dla endEnergy = 0, inaczej limit |
+| Results.swift | `Summary.rides` | POCHODNA | `Int` | kursy | liczba wpisów okresu |
+| Results.swift | `Summary.minutes` | POCHODNA | `Int` | min | czas z current lub month |
+| Results.swift | `Summary.distanceTenthsKm` | POCHODNA | `Int` | 0,1km | suma tenths |
+| Results.swift | `Summary.revenueGrosz` | POCHODNA | `Int` | gr | suma fare |
+| Results.swift | `Summary.fuelGrosz` | POCHODNA | `Int` | gr | suma fuel |
+| Results.swift | `Summary.feesGrosz` | POCHODNA | `Int` | gr | suma fee |
+| Results.swift | `Summary.netGrosz` | POCHODNA | `Int` | gr | revenueGrosz − fuelGrosz − feesGrosz |
+| Results.swift | `Summary.endEnergyPercent` | POCHODNA | `Double` | pkt | bieżąca energia na moment zestawienia |
+| Results.swift | `Summary.minimumEnergyPercent` | POCHODNA | `Double` | pkt | minimum z bieżącej energii i endEnergy zmian okresu |
+| Results.swift | `Summary.endFatigue` | POCHODNA | `Double` | pkt | bieżące zmęczenie na moment zestawienia |
+| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.16, struktura jak 0.15 |
+| Results.swift | `Result.shifts` | STAN | `[ShiftTrace]` | zmiany | Game.traces |
+| Results.swift | `Result.forecast` | STAN | `[Weather]` | dni | Game.forecast |
+| Results.swift | `Result.completedSchedule` | STAN | `[Choice]` | dni | Game.completed |
+| Results.swift | `Result.season` | STAN | `Season` | miesiąc | Game.season |
+| Results.swift | `Result.id` | SYSTEMOWE | `UUID` | klucz | Game.id |
+| Results.swift | `Result.weeks` | STAN | `[Summary]` | tygodnie | Game.weeks |
+| Results.swift | `Result.month` | STAN | `Summary` | miesiąc | Game.month |
+| Results.swift | `Result.folder` | SYSTEMOWE | `URL` | katalog | Application Support/Economy Simulator 1/Results w profilu użytkownika |
+| Results.swift | `Result.file(in:)` | SYSTEMOWE | `URL` | plik | folder + id.uuidString + .json, przy zapisie bez nadpisania, odczyt i sprawdzenie równości |
+
+## Weather.counts • Gdańsk-Świbno 2016–2025
+
+Źródłem pochodzenia danych jest Instytut Meteorologii i Gospodarki Wodnej – Państwowy Instytut Badawczy
+    Dane Instytutu Meteorologii i Gospodarki Wodnej – Państwowego Instytutu Badawczego zostały przetworzone
+
+Klasyfikacja i źródło w README. Liczebności obserwacji, łącznie 3651 dni.
+
+| Miesiąc | Dry | Rain | Snow |
+|---|---|---|---|
+| 1 | 160 | 73 | 77 |
+| 2 | 146 | 88 | 49 |
+| 3 | 197 | 78 | 35 |
+| 4 | 211 | 74 | 15 |
+| 5 | 205 | 103 | 2 |
+| 6 | 189 | 111 | 0 |
+| 7 | 164 | 146 | 0 |
+| 8 | 179 | 131 | 0 |
+| 9 | 183 | 117 | 0 |
+| 10 | 156 | 149 | 3 |
+| 11 | 177 | 105 | 18 |
+| 12 | 146 | 115 | 49 |
+
+Ekonomia — 9, Czas i kalendarz — 13, Pogoda i prognoza — 16, Losowość i RNG — 6, Gracz i regeneracja — 9, Plan pracy — 15, Kursy i księgowość — 23, Wyniki i zapis — 38.
+
+PARAMETR — 26, POCHODNA — 42, SYSTEMOWE — 12, STAN — 38, DANE ZEWNĘTRZNE — 1, ROZKŁAD / RNG — 10.

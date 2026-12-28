@@ -1,6 +1,6 @@
-# Economy Simulator #1 — Taxi 0.15 PREVIEW
+# Economy Simulator #1 — Taxi 0.16 PREVIEW
 
-Open **Taxi 0.15 PREVIEW.app** on macOS. Play four Monday-to-Sunday weeks. Each week starts with morning shifts on weekdays and a free weekend.
+Open **Taxi 0.16 PREVIEW.app** on macOS. Play four Monday-to-Sunday weeks. Each week starts with morning shifts on weekdays and a free weekend.
 
 ## Plan your week
 
@@ -10,17 +10,19 @@ The panel shows actual conditions for today and past days. Future days show a si
 
 ## Driving
 
-**Start today's shift** starts the selected shift. **Take ride** completes the displayed offer, including its wait. **End shift** waits until the shift limit or energy depletion, whichever comes first.
+**Start today's shift** starts the selected shift. **Drive** completes the displayed offer, including its wait. **End shift** waits until the shift limit or energy depletion, whichever comes first.
 
 **Simulate day** follows today's plan, finishing an active shift or resting on a day off. **Simulate week** uses the same steps through Sunday, including any remaining part of today. Every day counts, even when the work limit has been reached. The following Monday starts a fresh plan.
 
 The ride log shows completed fares and costs. Net profit is revenue less fuel and corporation fees. All parameters are fictional.
 
+Command–Return starts the shift or drives. On Saturday with a free weekend, **Simulate week** processes both rest days and advances to Monday.
+
 ## Energy and long-term fatigue
 
 A new game starts with full energy and no long-term fatigue. Both readings stay between 0 and 100. Driving and waiting use energy at a constant rate within a shift, with evenings using more. An offer must fit both the time and energy budgets, including the wait. Only completed rides enter the ledger. The clock counts the minute in which energy runs out, then stops immediately. A ride ending exactly at zero counts. No time, income or cost is added after depletion.
 
-At shift close, before sleep, long-term fatigue increases by one tenth of the energy actually used. Sleep restores 50 energy once. Fatigue relief uses the energy just before sleep: 5 points at 50 or more, 2.5 at 25 to below 50, and 1.25 below 25. A day off restores full energy and removes 10 fatigue instead of applying another night. Starting a shift adds nothing. Long-term fatigue is informational only.
+At shift close, before sleep, long-term fatigue increases by one tenth of the energy actually used. Sleep adds 50 × (1 − pre-sleep fatigue / 100) once, capped at full energy. The Player estimate uses current fatigue. The actual gain uses fatigue after charging the shift and before overnight relief. Fatigue relief uses the energy just before sleep: 5 points at 50 or more, 2.5 at 25 to below 50, and 1.25 below 25. A day off restores full energy and removes 10 fatigue instead of applying another night. Starting a shift adds nothing.
 
 ## Weather
 
@@ -58,7 +60,7 @@ Use the macOS Command Line Tools from the project directory.
 
 ~~~sh
 sh build.sh
-open "Taxi 0.15 PREVIEW.app"
+open "Taxi 0.16 PREVIEW.app"
 swiftc -O -module-cache-path .cache Weather.swift Model.swift Results.swift Tests.swift -o .tests && ./.tests
 ~~~
 

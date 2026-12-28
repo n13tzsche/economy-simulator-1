@@ -5,13 +5,13 @@ func time(_ x:Int)->String { String(format:"%02d:%02d",x/60,x%60) }
 let gold=Color(red:1,green:0.76,blue:0.16)
 @main struct Taxi:App {
     var body: some Scene {
-        Window("Taxi Simulator • 0.15 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }
+        Window("Taxi Simulator • 0.16 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }.defaultSize(width:1080,height:765)
     }
 }
 private struct PrimaryAction:ButtonStyle {
     func makeBody(configuration:Configuration) -> some View {
         configuration.label.fontWeight(.semibold).foregroundStyle(.black)
-            .padding(.horizontal,12).padding(.vertical,5)
+            .padding(.horizontal,18).padding(.vertical,8)
             .background(gold.opacity(configuration.isPressed ? 0.8 : 1),in:RoundedRectangle(cornerRadius:7))
     }
 }
@@ -55,9 +55,9 @@ struct Dashboard:View {
         }
     }
     var report:some View {
-        VStack(alignment:.leading,spacing:10){
+        VStack(alignment:.leading,spacing:4){
             Text("WEEKLY RESULTS   /   PLN").font(.caption.bold()).foregroundStyle(.secondary)
-            Grid(alignment:.trailing,horizontalSpacing:22,verticalSpacing:8){
+            Grid(alignment:.trailing,horizontalSpacing:25,verticalSpacing:4){
                 GridRow {
                     Text("Period").gridColumnAlignment(.leading)
                     Text("Rides")
@@ -75,78 +75,163 @@ struct Dashboard:View {
                 if !g.done { row("Week \(g.week) so far",g.current).bold() }
                 Divider().gridCellUnsizedAxes(.horizontal)
                 row(g.done ? "Month" : "Month so far",g.month).bold()
-            }.font(.system(size:14))
+            }.font(.system(size:13))
         }
     }
-    func dayCard(_ index:Int) -> some View {
-        let weather=g.shownWeather(index)
-        let current=index==g.day
-        return VStack(spacing:4) {
-            Text(Game.days[index]).bold().foregroundColor(current ? gold : .white)
-            Text(current ? "Today" : index<g.day ? "Past" : "Forecast")
-                .font(.caption).foregroundStyle(.secondary)
-            Label(weather.rawValue,systemImage:weather.symbol).font(.callout)
-                .padding(.bottom,3)
-            ForEach(Choice.allCases,id:\.self){ choice in
-                let selected=g.plan[index]==choice
-                Button { g.setPlan(choice,on:index) } label:{
-                    Text(choice.rawValue).font(.callout).fontWeight(selected ? .semibold : .regular)
-                        .frame(maxWidth:.infinity).padding(.vertical,3)
-                        .foregroundColor(selected ? .black : .white)
-                        .background(selected ? (current ? gold : Color.white.opacity(0.82)) : Color.white.opacity(0.055),
-                                    in:RoundedRectangle(cornerRadius:5))
-                }.buttonStyle(.plain)
-                 .accessibilityLabel(Game.days[index]+" "+choice.rawValue)
-                 .accessibilityValue(selected ? "Selected" : "")
-                 .disabled(!g.canPlan(choice,on:index))
-                 .opacity(selected || g.canPlan(choice,on:index) ? 1 : 0.35)
+    func meter(_ name:String,_ value:Double,_ tint:Color) -> some View {
+        VStack(spacing:5) {
+            HStack {
+                Text(name)
+                Spacer()
+                Text(number(value)+"%").bold().foregroundStyle(tint)
             }
-        }.padding(6).frame(maxWidth:.infinity)
-         .background(current ? gold.opacity(0.09) : .clear,in:RoundedRectangle(cornerRadius:8))
-         .opacity(index<g.day ? 0.66 : 1)
+            ProgressView(value:value,total:100).tint(tint)
+        }
     }
-    var planner:some View {
-        VStack(spacing:9) {
+
+    var player:some View {
+        VStack(alignment:.leading,spacing:12) {
+            Label("Player",systemImage:"person.fill").font(.headline)
+            meter("Energy",g.energy,gold)
+            meter("Long-term fatigue",g.fatigue,.orange)
+            Divider()
+            if !g.done {
+                HStack {
+                    Text("Est. sleep recovery").font(.callout)
+                    Spacer()
+                    Text("+"+number(Rules.sleepRecovery(g.fatigue))).bold().foregroundStyle(.mint)
+                }
+                Text("Based on current fatigue. Energy used today can lower the gain. Energy caps at 100%.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            } else {
+                Text("Month complete").font(.headline)
+                Text("\(g.finishedShifts) shifts   ·   "+time(g.totalMinutes)+" h")
+            }
+            Spacer(minLength:0)
+            Text("A day off restores full energy.").font(.caption).foregroundStyle(.secondary)
+        }.padding(14).frame(width:250,alignment:.topLeading)
+         .background(.white.opacity(0.055),in:RoundedRectangle(cornerRadius:12))
+    }
+
+    func slot(_ index:Int,_ choice:Choice) -> some View {
+        let selected=g.plan[index]==choice
+        let enabled=g.canPlan(choice,on:index)
+        return Button {g.setPlan(choice,on:index)} label:{
+            Image(systemName:selected ? "checkmark.circle.fill":"circle")
+                .font(.system(size:14,weight:.medium))
+                .foregroundColor(selected ? gold : .white.opacity(enabled ? 0.53 : 0.16))
+                .frame(maxWidth:.infinity,minHeight:21)
+                .background(selected ? gold.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:5))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+         .accessibilityLabel(Game.days[index]+" "+choice.rawValue)
+         .accessibilityValue(selected ? "Selected" : "")
+         .disabled(!enabled)
+    }
+
+    func dayRow(_ i:Int) -> some View {
+        let weather=g.shownWeather(i)
+        let current=i==g.day
+        return GridRow {
+            HStack(spacing:4) {
+                Text(Game.days[i]).fontWeight(current ? .bold : .regular)
+                if current { Text("Today").font(.caption2.bold()) }
+                if !g.editable(i) { Image(systemName:"lock.fill").font(.caption2) }
+            }.foregroundColor(current ? gold : .white).gridColumnAlignment(.leading)
+            slot(i,.morning)
+            slot(i,.evening)
+            slot(i,.off)
             HStack(spacing:5) {
-                ForEach(0..<7,id:\.self){ index in dayCard(index) }
+                Image(systemName:weather.symbol).frame(width:18)
+                Text(weather.rawValue)
+                Text(i>g.day ? "Forecast":"Actual").font(.caption2).foregroundStyle(.secondary)
+            }.gridColumnAlignment(.leading)
+        }.opacity(i<g.day ? 0.72 : 1)
+    }
+
+    var planner:some View {
+        VStack(spacing:6){
+            HStack {
+                Label("Work",systemImage:"calendar").font(.headline)
+                Spacer()
+                Text("Planned  \(g.planned) / 5    ·    Worked  \(g.worked)").foregroundStyle(.secondary)
+            }
+            Grid(horizontalSpacing:9,verticalSpacing:2) {
+                GridRow {
+                    Text("Day")
+                    Text("Morning")
+                    Text("Evening")
+                    Text("Day off")
+                    Text("Weather")
+                }.font(.callout.bold()).foregroundStyle(.secondary)
+                ForEach(0..<7,id:\.self){i in dayRow(i)}
             }
             Divider()
-            if let s=g.shift {
-                HStack {
-                    Text(s.name+"   "+time(g.clock)).bold()
-                    Spacer()
-                    Text("Shift  "+time(g.elapsed)+" / "+time(g.shiftLimit)+"    •    Rides today: \(g.log.filter{$0.week==g.week && $0.day==g.day}.count)")
-                }
-                HStack {
-                    if let r=g.next {
-                        Button("Take ride  •  "+money(r.fare)){run{$0.drive()}}
-                            .buttonStyle(PrimaryAction())
-                        Text("\(number(r.km,1)) km   •   \(r.wait) min waiting + \(r.minutes) min driving")
-                    } else { Text(g.shiftLimit<Rules.limit ? "Not enough energy for another ride." : "There is not enough time for another ride.").foregroundColor(gold) }
-                    Spacer()
-                    Button("End shift  •  Wait \(g.shiftLimit-g.elapsed) min"){run{$0.finish()}}
-                }
-            }
             HStack {
-                if g.shift==nil {
-                    if let s=g.plan[g.day].shift {
-                        Button("Start today's shift"){run{$0.startToday()}}
-                            .buttonStyle(PrimaryAction())
-                        Text(time(s.start*60)+" – "+time(s.start*60+s.availableMinutes(energy:g.energy)))
-                    } else { Text("Today is a day off. Simulate day to rest.") }
-                }
                 Spacer()
                 Button("Simulate day"){run{$0.simulateDay()}}
                 Button("Simulate week"){run{$0.simulateWeek()}}
+            }.controlSize(.small)
+        }.padding(.horizontal,14).padding(.vertical,10)
+         .background(.white.opacity(0.055),in:RoundedRectangle(cornerRadius:12))
+    }
+
+    @ViewBuilder var manual:some View {
+        if g.shift != nil {
+            VStack(spacing:5) {
+                HStack(spacing:12) {
+                    if let r=g.next {
+                        Button("Drive  ·  "+money(r.fare)){run{$0.drive()}}
+                            .buttonStyle(PrimaryAction()).keyboardShortcut(.return,modifiers:.command)
+                            .help("Drive (⌘ Return)")
+                    } else { Text(g.shiftLimit<Rules.limit ? "Not enough energy for another ride." : "No time for another ride.").foregroundStyle(gold) }
+                    Button("End shift  ·  Wait \(g.shiftLimit-g.elapsed) min"){run{$0.finish()}}
+                }
+                if let r=g.next {
+                    Text("\(number(r.km,1)) km   ·   \(r.wait) min waiting   ·   \(r.minutes) min driving").font(.callout)
+                }
             }
+        } else if let s=g.plan[g.day].shift {
+            Button("Start today's shift"){run{$0.startToday()}}
+                .buttonStyle(PrimaryAction()).keyboardShortcut(.return,modifiers:.command)
+                .help("Start today's shift (⌘ Return)")
+            Text(s.name+"   "+time(s.start*60)+" – "+time(s.start*60+s.availableMinutes(energy:g.energy))).font(.callout)
+        } else {
+            Text("Day off").font(.headline).foregroundStyle(gold)
+            Text("Simulate day to rest.").font(.callout)
         }
+    }
+
+    var header:some View {
+        HStack {
+            HStack(spacing:9) {
+                Text("TAXI").font(.title2.bold().italic()).foregroundColor(.black).padding(6).background(gold,in:RoundedRectangle(cornerRadius:6))
+                VStack(alignment:.leading,spacing:2) {
+                    Text(g.done ? "Monthly summary" : Game.days[g.day]).font(.title3.bold())
+                    Text(g.season.name+(g.done ? "" : "   ·   Week \(g.week) of 4")).foregroundStyle(.secondary).font(.callout)
+                }
+            }.frame(width:225,alignment:.leading)
+            VStack(spacing:4) {
+                if g.done {Text("Net profit   "+money(g.net)).font(.title2.bold()).foregroundStyle(gold)}
+                else {manual}
+            }.frame(maxWidth:.infinity)
+            VStack(alignment:.trailing,spacing:3) {
+                if let s=g.shift {
+                    Text(s.name+"   "+time(g.clock)).bold()
+                    Text(time(g.elapsed)+" / "+time(g.shiftLimit)+"   ·   Rides today: \(g.log.filter{$0.week==g.week && $0.day==g.day}.count)").font(.callout)
+                } else if !g.done {
+                    Text("Today's weather").foregroundStyle(.secondary).font(.callout)
+                    Label(g.today.weather.rawValue,systemImage:g.today.weather.symbol).bold()
+                }
+            }.frame(width:225,alignment:.trailing)
+        }.frame(minHeight:56)
     }
     @ViewBuilder var actions:some View {
         if g.done {
             HStack {
                 Text("Month complete").font(.title2.bold())
                 Spacer()
-                Text("Net profit  "+money(g.net)).foregroundColor(gold).bold()
+
                 if saved {
                     Button("New game"){g.reset();notice="";saved=false;saveError=nil}
                 } else {
@@ -161,37 +246,34 @@ struct Dashboard:View {
                 Text(saved ? "Result saved and verified" : "Result file").font(.headline)
                 Text(result.file(in:Result.folder).path).font(.callout).textSelection(.enabled)
             }
-        } else { planner }
+        }
     }
     var body:some View {
-        VStack(alignment:.leading,spacing:10){
-            HStack {
-                Text("TAXI").font(.title.bold().italic()).foregroundColor(.black).padding(7).background(gold,in:RoundedRectangle(cornerRadius:6))
-                Text(g.done ? "Monthly summary" : "Week \(g.week) of 4  ·  "+Game.days[g.day]).font(.title.bold())
-                Spacer()
-                Text(g.season.name).font(.headline)
-                Text(g.done ? "\(g.finishedShifts) shifts" : "Planned  \(g.planned) / 5    ·    Worked  \(g.worked)")
-                Divider().frame(height:22)
-                Text("Energy  \(Int(ceil(g.energy)))%")
-                ProgressView(value:g.energy,total:100).frame(width:48).tint(gold)
-                Text("Long-term fatigue  "+number(g.fatigue,2))
-            }
-            VStack(alignment:.leading,spacing:12){actions}.frame(maxWidth:.infinity,minHeight:104,alignment:.leading).padding(10).background(.white.opacity(0.06),in:RoundedRectangle(cornerRadius:12))
+        VStack(alignment:.leading,spacing:7){
+            header
+            HStack(alignment:.top,spacing:10) {
+                player
+                if g.done {
+                    VStack(alignment:.leading,spacing:10){actions}
+                        .frame(maxWidth:.infinity,alignment:.leading).padding(14)
+                        .background(.white.opacity(0.055),in:RoundedRectangle(cornerRadius:12))
+                } else { planner }
+            }.fixedSize(horizontal:false,vertical:true)
             if !notice.isEmpty { Text(notice).foregroundColor(gold).font(.callout) }
             report
             Divider()
             Text("Ride log").font(.headline)
             Table(Array(g.log.reversed())){
                 TableColumn("#"){e in Text(String(e.id))}.width(40)
-                TableColumn("Day"){e in Text("W\(e.week) · "+Game.days[e.day].prefix(3))}
-                TableColumn("End"){e in Text(time(e.end))}
-                TableColumn("Wait"){e in Text("\(e.ride.wait) min")}
-                TableColumn("Drive"){e in Text("\(e.ride.minutes) min")}
-                TableColumn("Distance"){e in Text(number(e.ride.km,1)+" km")}
-                TableColumn("Fare"){e in Text(money(e.ride.fare))}
-                TableColumn("Corp. fee"){e in Text(money(e.ride.fee))}
-                TableColumn("Fuel"){e in Text(money(e.ride.fuel))}
-            }.frame(minHeight:78)
+                TableColumn("Day"){e in Text("W\(e.week) · "+Game.days[e.day].prefix(3))}.width(64)
+                TableColumn("End"){e in Text(time(e.end))}.width(64)
+                TableColumn("Wait"){e in Text("\(e.ride.wait) min")}.width(64)
+                TableColumn("Drive"){e in Text("\(e.ride.minutes) min")}.width(64)
+                TableColumn("Distance"){e in Text(number(e.ride.km,1)+" km")}.width(min:78,ideal:96)
+                TableColumn("Fare"){e in Text(money(e.ride.fare))}.width(min:78,ideal:96)
+                TableColumn("Corp. fee"){e in Text(money(e.ride.fee))}.width(min:78,ideal:96)
+                TableColumn("Fuel"){e in Text(money(e.ride.fuel))}.width(min:78,ideal:96)
+            }.frame(minHeight:76)
             HStack {
                 Text("Own car   •   8 L/100 km at 6.50 PLN/L   •   Corporation fee: 10%   •   Fictional rates").foregroundStyle(.secondary)
                 Spacer()
@@ -204,6 +286,6 @@ struct Dashboard:View {
                         }.fixedSize(horizontal:false,vertical:true).frame(width:380).padding()
                     }
             }
-        }.monospacedDigit().padding(16).frame(minWidth:960,idealWidth:1020,minHeight:660,idealHeight:760).background(Color(red:0.075,green:0.095,blue:0.13))
+        }.monospacedDigit().padding(.horizontal,16).padding(.vertical,10).frame(minWidth:960,idealWidth:1080,minHeight:660,idealHeight:765).background(Color(red:0.075,green:0.095,blue:0.13))
     }
 }

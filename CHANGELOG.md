@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16 PREVIEW — Work layout and sleep
+
+- Place Player beside Work, highlight driving above the planner and move simulation controls below it.
+- Reduce sleep recovery in proportion to fatigue before overnight relief. Show an estimate based on current fatigue.
+- Keep the 0.15 JSON structure with an updated version field.
+
 ## 0.15 PREVIEW — Energy and fatigue
 
 - Stop at energy depletion and count only actual work time and completed rides.

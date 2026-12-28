@@ -18,6 +18,9 @@ enum Rules {
     static func beforeSleep(fatigue:Double, spent:Double) -> Double {
         min(100,max(0,fatigue+fatigueGain(spent)))
     }
+    static func sleepRecovery(_ fatigueBeforeSleep:Double) -> Double {
+        min(50,max(0,50*(1-fatigueBeforeSleep/100)))
+    }
     static func nightRelief(_ endEnergy:Double) -> Double {
         endEnergy >= 50 ? 5 : endEnergy >= 25 ? 2.5 : 1.25
     }
@@ -165,7 +168,7 @@ struct Game:Equatable {
         let startFatigue=fatigue
         let beforeSleep=Rules.beforeSleep(fatigue:startFatigue,spent:startEnergy-endEnergy)
         fatigue=max(0,beforeSleep-Rules.nightRelief(endEnergy))
-        energy=min(100,endEnergy+50)
+        energy=min(100,endEnergy+Rules.sleepRecovery(beforeSleep))
         traces.append(ShiftTrace(week:week, day:day, shift:plan[day], minutes:elapsed,
             rides:log.reversed().prefix{$0.week==week && $0.day==day}.count, startEnergy:startEnergy,
             endEnergy:endEnergy, energyAfterSleep:energy, startFatigue:startFatigue,
