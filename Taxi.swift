@@ -5,11 +5,12 @@ func time(_ x:Int)->String { String(format:"%02d:%02d",x/60,x%60) }
 let gold=Color(red:1,green:0.76,blue:0.16)
 @main struct Taxi:App {
     var body: some Scene {
-        Window("Taxi Simulator • 0.12 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }
+        Window("Taxi Simulator • 0.13 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }
     }
 }
 struct Dashboard:View {
     @State var g=Game()
+    @State private var showSource=false
     @State private var saveError:String?
     @State private var saved=false
 
@@ -124,6 +125,10 @@ struct Dashboard:View {
                 Text("TAXI").font(.title.bold().italic()).foregroundColor(.black).padding(7).background(gold,in:RoundedRectangle(cornerRadius:6))
                 Text(g.done ? "Monthly summary" : "Week \(g.week) of 4  ·  "+Game.days[g.day]).font(.title.bold())
                 Spacer()
+                Text(g.season.name).font(.headline)
+                if !g.done {
+                    Label(g.today.weather.rawValue,systemImage:g.today.weather.symbol).foregroundStyle(.secondary)
+                }
                 Text(g.done ? "20 shifts" : "Shifts this week  \(g.worked) / 5")
                 Divider().frame(height:22)
                 Text("Energy  \(Int(g.energy.rounded()))%")
@@ -144,7 +149,18 @@ struct Dashboard:View {
                 TableColumn("Corp. fee"){e in Text(money(e.ride.fee))}
                 TableColumn("Fuel"){e in Text(money(e.ride.fuel))}
             }.frame(minHeight:110)
-            Text("Own car   •   8 L/100 km at 6.50 PLN/L   •   Corporation fee: 10%   •   Fictional rates").foregroundStyle(.secondary)
-        }.monospacedDigit().padding(24).frame(minWidth:960,idealWidth:1020,minHeight:640,idealHeight:750).background(Color(red:0.075,green:0.095,blue:0.12))
+            HStack {
+                Text("Own car   •   8 L/100 km at 6.50 PLN/L   •   Corporation fee: 10%   •   Fictional rates").foregroundStyle(.secondary)
+                Spacer()
+                Button("Weather info"){showSource.toggle()}
+                    .popover(isPresented:$showSource){
+                        VStack(alignment:.leading,spacing:10){
+                            Text("Weather data").font(.headline)
+                            Text("Gdańsk-Świbno, 2016–2025. Historical observations, not a forecast. Game prices and travel times are fictional.")
+                            Text(Weather.credits).font(.callout).foregroundStyle(.secondary)
+                        }.fixedSize(horizontal:false,vertical:true).frame(width:380).padding()
+                    }
+            }
+        }.monospacedDigit().padding(24).frame(minWidth:960,idealWidth:1020,minHeight:640,idealHeight:750).background(Color(red:0.075,green:0.095,blue:0.13))
     }
 }

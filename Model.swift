@@ -15,10 +15,14 @@ enum Rules {
 }
 struct Ride:Equatable {
     let minutes:Int, wait:Int, tenths:Int, farePercent:Int
+    var conditions:Conditions = .dry
     var km:Double { Double(tenths)/10 }
     var fullFare:Int { Int(((Rules.base + km*Rules.rate)*100).rounded()) }
     // Amounts in grosz. Round each charge half up before computing the next.
-    var fare:Int { (fullFare * farePercent + 50) / 100 }
+    var fare:Int {
+        let weekdayFare = (fullFare * farePercent + 50) / 100
+        return (weekdayFare * conditions.farePercent + 50) / 100
+    }
     var fee:Int { (fare + 5) / 10 }
     var fuel:Int { Int((km*Rules.consumption*Rules.price).rounded()) }
     var time:Int { minutes+wait }
@@ -40,7 +44,13 @@ struct Game:Equatable {
     var energy=100.0
     var shift:Shift?, next:Ride?
     var log=[Entry]()
-    var seed=UInt64.random(in:1...UInt64.max)
+    var seed:UInt64
+    let season:Season
+    init(seed:UInt64 = .random(in:1...UInt64.max), season:Season = Season()) {
+        self.seed=seed
+        self.season=season
+    }
+    var today:Conditions { season.days[done ? 27 : weeks.count*7+day] }
     var day:Int { worked+off }
     var done:Bool { weeks.count==4 }
     var clock:Int { (shift?.start ?? 0)*60+elapsed }
@@ -57,7 +67,8 @@ struct Game:Equatable {
     mutating func offer(){
         guard let s=shift else{return}
         let minutes=draw(s.duration)
-        let ride=Ride(minutes:minutes, wait:draw(s.wait), tenths:Int((Double(minutes*s.speed)/6).rounded()), farePercent:s.farePercent(day:day))
+        let conditions=today
+        let ride=Ride(minutes:conditions.drivingMinutes(minutes), wait:draw(s.wait), tenths:Int((Double(minutes*s.speed)/6).rounded()), farePercent:s.farePercent(day:day), conditions:conditions)
         next = ride.time+elapsed <= Rules.limit ? ride : nil
     }
     mutating func start(_ s:Shift){

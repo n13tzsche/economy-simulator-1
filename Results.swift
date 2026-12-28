@@ -18,12 +18,16 @@ struct Summary: Codable, Equatable {
 }
 
 struct Result: Codable, Equatable {
+    let version: String
+    let season: Season
     let id: UUID
     let weeks: [Summary]
     let month: Summary
 
     init?(_ game: Game) {
         guard game.done else { return nil }
+        version = "0.13"
+        season = game.season
         id = game.id
         weeks = game.weeks
         month = game.month

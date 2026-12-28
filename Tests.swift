@@ -1,6 +1,8 @@
 import Foundation
 @main struct Tests {
  static func main() throws {
+    try weatherTests()
+    let dry=Season(month:1,days:Array(repeating:.dry,count:28))
     let r=Ride(minutes:20,wait:4,tenths:100,farePercent:100)
     precondition(r.fare==3300 && r.fuel==520 && r.time==24)
     precondition(r.fee==330)
@@ -10,7 +12,7 @@ import Foundation
     let calendar=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"]
     for day in calendar.indices {
         for morning in [true,false] {
-            var g=Game(seed:42)
+            var g=Game(seed:42,season:dry)
             for _ in 0..<min(day,2) { g.skip() }
             while g.day<day { g.start(.evening);g.finish() }
             precondition(Game.days[g.day]==calendar[day])
@@ -30,7 +32,7 @@ import Foundation
     }
     for i in 1...100 {
         var gross=0, fees=0, fuel=0
-        var g=Game(seed:UInt64(i))
+        var g=Game(seed:UInt64(i),season:dry)
         for _ in 0..<(i%3){g.skip()}
         if g.off==2 {g.skip();precondition(g.off==2)}
         var morning=0
@@ -74,7 +76,7 @@ import Foundation
         .appendingPathComponent(".build/tests-"+UUID().uuidString)
     defer { try? FileManager.default.removeItem(at:folder) }
     for i in 1...12 {
-        var g=Game(seed:UInt64(i))
+        var g=Game(seed:UInt64(i),season:dry)
         precondition(Result(g)==nil)
         var energy=100.0
         for w in 1...4 {
@@ -141,4 +143,132 @@ import Foundation
     }
     print("OK: 14 rates, 100 regression weeks, 12 months, 240 full and 240 partial simulations, Sunday energy, totals, reset, JSON, duplicates and errors")
  }
+}
+
+extension Tests {
+    static func weatherTests() throws {
+        let expected = [[160,73,77],[146,88,49],[197,78,35],[211,74,15],
+                        [205,103,2],[189,111,0],[164,146,0],[179,131,0],
+                        [183,117,0],[156,149,3],[177,105,18],[146,115,49]]
+        precondition(Weather.counts.count==12)
+        let totals=(0..<3).map { i in expected.reduce(0){$0+$1[i]} }
+        precondition(totals==[2113,1290,248] && totals.reduce(0,+)==3651)
+        var frequencies=Array(repeating:[0,0,0],count:12)
+        var months=Array(repeating:0,count:12)
+        var rain=Array(repeating:0,count:11), snow=Array(repeating:0,count:16)
+        for i in 1...120000 {
+            let season=Season(seed:UInt64(i))
+            let m=season.monthNumber-1
+            months[m]+=1
+            precondition(season.days.count==28)
+            for d in season.days {
+                switch d.weather {
+                case .dry:
+                    precondition(d.farePercent==100)
+                    frequencies[m][0]+=1
+                case .rain:
+                    frequencies[m][1]+=1
+                    rain[d.farePercent-105]+=1
+                case .snow:
+                    precondition(!(5...8).contains(m))
+                    frequencies[m][2]+=1
+                    snow[d.farePercent-115]+=1
+                }
+            }
+        }
+        func check(_ actual:[Int], _ weights:[Int]){
+            let n=Double(actual.reduce(0,+))
+            for i in weights.indices {
+                let p=Double(weights[i])/Double(weights.reduce(0,+))
+                precondition(abs(Double(actual[i])-n*p)<=6*sqrt(n*p*(1-p)))
+            }
+        }
+        for i in 0..<12 {
+            let w=Weather.counts[i]
+            precondition([w.dry,w.rain,w.snow]==expected[i])
+            check(frequencies[i],expected[i])
+        }
+        for a in [months,rain,snow] { check(a,Array(repeating:1,count:a.count)) }
+        print("120000 seasons, 3360000 days, all frequencies within six standard deviations")
+        let wet=Conditions(weather:.rain,farePercent:105)
+        let cold=Conditions(weather:.snow,farePercent:130)
+        let dry=Season(month:1,days:Array(repeating:.dry,count:28))
+        for condition in [wet,cold] {
+            let season=Season(month:1,days:Array(repeating:condition,count:28))
+            for i in 1...100 {
+                let shift:Shift=i%2==0 ? .morning : .evening
+                var a=Game(seed:UInt64(i),season:dry)
+                var b=Game(seed:UInt64(i),season:season)
+                a.start(shift);b.start(shift)
+                let x=a.next!, y=b.next!
+                precondition(x.tenths==y.tenths && x.wait==y.wait && x.fuel==y.fuel && a.seed==b.seed)
+                let extra=condition==wet ? 10 : 20
+                precondition(y.minutes==x.minutes+Int(ceil(Double(x.minutes*extra)/100)))
+                precondition(y.fare==(x.fare*condition.farePercent+50)/100 && y.fee==(y.fare+5)/10)
+                var boundary=Game(seed:UInt64(i),season:season)
+                boundary.elapsed=480-y.time
+                boundary.start(shift)
+                precondition(boundary.next==y)
+                boundary.drive()
+                precondition(boundary.elapsed==480 && boundary.next==nil)
+                var over=Game(seed:UInt64(i),season:season)
+                over.elapsed=480-x.time
+                over.start(shift)
+                precondition(over.next==nil)
+            }
+        }
+        let tie=Ride(minutes:15,wait:2,tenths:65,farePercent:100,conditions:wet)
+        precondition(tie.fare==2510 && tie.fee==251)
+        let folder=URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
+            .appendingPathComponent(".build/weather-"+UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:folder) }
+        for m in 1...12 {
+            let season=Season(seed:UInt64(m),month:m)
+            precondition(season==Season(seed:UInt64(m),month:m))
+            var game=Game(seed:UInt64(m),season:season)
+            for week in 0..<4 {
+                for _ in 0..<(week%3) {
+                    let before=game.seed
+                    game.skip()
+                    precondition(game.seed==before && game.season==season)
+                }
+                for n in 0..<5 {
+                    let index=7*week+n+week%3
+                    let conditions=season.days[index]
+                    precondition(game.today==conditions && game.today==game.today)
+                    game.start(n%2==0 ? .morning : .evening)
+                    var full=game
+                    full.simulate()
+                    game.drive()
+                    var partial=game
+                    partial.simulate()
+                    while let ride=game.next {
+                        precondition(ride.conditions==conditions && game.elapsed+ride.time<=480)
+                        game.drive()
+                    }
+                    game.finish()
+                    precondition(game==full && game==partial && game.season==season)
+                }
+            }
+            precondition(game.done && game.totalMinutes==9600 && game.today==season.days[27])
+            for entry in game.log {
+                let d=season.days[(entry.week-1)*7+entry.day]
+                let ride=entry.ride
+                let base=((700+26*ride.tenths)*ride.farePercent+50)/100
+                precondition(ride.conditions==d && ride.fare==(base*d.farePercent+50)/100)
+                precondition(ride.fee==(ride.fare+5)/10 && ride.fuel==(ride.tenths*52+5)/10)
+            }
+            for key:KeyPath<Summary,Int> in [\.netGrosz,\.feesGrosz,\.revenueGrosz,\.fuelGrosz,\.rides,\.minutes,\.distanceTenthsKm] {
+                precondition(game.month[keyPath:key]==game.weeks.reduce(0){$0+$1[keyPath:key]})
+            }
+            let result=Result(game)!
+            try result.save(in:folder)
+            try result.save(in:folder)
+            let stored=try JSONDecoder().decode(Result.self,from:Data(contentsOf:result.file(in:folder)))
+            precondition(stored.version=="0.13" && stored.season==season && stored==result)
+            game.reset()
+            precondition(game.id != result.id && game.day==0 && game.season.days.count==28 && game.log.isEmpty)
+        }
+        print("OK: weather fixtures, calendar, rounding, time, manual/partial, ledger, JSON, reset")
+    }
 }
