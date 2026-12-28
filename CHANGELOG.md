@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15 PREVIEW — Energy and fatigue
+
+- Stop at energy depletion and count only actual work time and completed rides.
+- Apply recovery at the end of a workday or a day off.
+- Show long-term fatigue and record each shift's energy and recovery in local reports.
+
 ## 0.14 PREVIEW — Weekly planning and forecasts
 
 - Plan up to five shifts per week and edit future days while driving.

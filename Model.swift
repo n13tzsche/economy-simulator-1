@@ -2,6 +2,9 @@ import Foundation
 
 struct Shift:Equatable {
     let name:String, start:Int, duration:ClosedRange<Int>, wait:ClosedRange<Int>, speed:Int, fatigue:Double
+    func availableMinutes(energy:Double) -> Int {
+        min(Rules.limit,Int(ceil(energy*Double(Rules.limit)/fatigue)))
+    }
     func farePercent(day:Int) -> Int {
         if day == 4 || day == 5 { return 100 } // Friday and Saturday
         return start == Shift.morning.start ? 95 : 90
@@ -10,7 +13,14 @@ struct Shift:Equatable {
     static let evening = Shift(name:"Evening", start:16, duration:24...44, wait:4...10, speed:35, fatigue:65)
 }
 enum Rules {
-    static let limit=480, recovery=48.0, rest=80.0
+    static let limit=480
+    static func fatigueGain(_ spent:Double) -> Double { spent/10 }
+    static func beforeSleep(fatigue:Double, spent:Double) -> Double {
+        min(100,max(0,fatigue+fatigueGain(spent)))
+    }
+    static func nightRelief(_ endEnergy:Double) -> Double {
+        endEnergy >= 50 ? 5 : endEnergy >= 25 ? 2.5 : 1.25
+    }
     static let price=6.50, consumption=8.0, base=7.0, rate=2.60
 }
 struct Ride:Equatable {
@@ -64,9 +74,16 @@ struct Game:Equatable {
     var weeks=[Summary]()
     var week:Int { min(weeks.count+1,4) }
     var finishedShifts:Int { completed.filter{$0 != .off}.count }
-    var month:Summary { Summary(log, minutes:totalMinutes, energy:energy) }
+    private(set) var traces=[ShiftTrace]()
+    private(set) var fatigue=0.0
+    private var startEnergy=100.0
+    var month:Summary {
+        Summary(log, minutes:totalMinutes, energy:energy, fatigue:fatigue, traces:traces)
+    }
     var current:Summary {
-        Summary(log.filter{$0.week==week}, minutes:worked*Rules.limit+elapsed, energy:energy)
+        let shifts=traces.filter{$0.week==week}
+        return Summary(log.filter{$0.week==week}, minutes:shifts.reduce(elapsed){$0+$1.minutes},
+                       energy:energy, fatigue:fatigue, traces:shifts)
     }
     static let days=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"]
     var worked=0, off=0, elapsed=0, idle=0
@@ -84,7 +101,7 @@ struct Game:Equatable {
     var day:Int { worked+off }
     var done:Bool { weeks.count==4 }
     var clock:Int { (shift?.start ?? 0)*60+elapsed }
-    var totalMinutes:Int { finishedShifts*Rules.limit+elapsed }
+    var totalMinutes:Int { traces.reduce(elapsed){$0+$1.minutes} }
     var revenue:Int { log.reduce(0){$0+$1.ride.fare} }
     var cost:Int { log.reduce(0){$0+$1.ride.fuel} }
     var fees:Int { log.reduce(0){$0+$1.ride.fee} }
@@ -94,23 +111,31 @@ struct Game:Equatable {
         seed=seed &* 6364136223846793005 &+ 1
         return range.lowerBound + Int(seed >> 32)%range.count
     }
-    mutating func offer(){
+    // The clock ticks in whole minutes. Never sell a ride extending past depletion.
+    var shiftLimit:Int {
+        guard let s=shift else {return 0}
+        return s.availableMinutes(energy:startEnergy)
+    }
+    private mutating func offer(){
         guard let s=shift else{return}
         let minutes=draw(s.duration)
         let conditions=today
         let ride=Ride(minutes:conditions.drivingMinutes(minutes), wait:draw(s.wait), tenths:Int((Double(minutes*s.speed)/6).rounded()), farePercent:s.farePercent(day:day), conditions:conditions)
-        next = ride.time+elapsed <= Rules.limit ? ride : nil
+        let end=ride.time+elapsed
+        next = end <= Rules.limit && Double(end)*s.fatigue <= startEnergy*Double(Rules.limit) ? ride : nil
     }
     mutating func startToday(){
         guard !done, shift==nil, worked<5, let s=plan[day].shift else{return}
-        if finishedShifts>0 { energy=min(100,energy+Rules.recovery) }
+        startEnergy=energy
         shift=s
+        if energy<=0 { finish(); return }
         offer()
     }
     mutating func simulateDay(){
         guard !done else {return}
         if shift==nil && plan[day] == .off {
-            energy=min(100,energy+Rules.rest)
+            energy=100
+            fatigue=max(0,fatigue-10)
             closeDay()
             return
         }
@@ -121,21 +146,31 @@ struct Game:Equatable {
         guard !done else {return}
         for _ in day..<7 { simulateDay() }
     }
-    mutating func advance(_ minutes:Int, _ s:Shift){
+    private mutating func advance(_ minutes:Int, _ s:Shift){
         elapsed+=minutes
-        energy=max(0,energy-s.fatigue*Double(minutes)/Double(Rules.limit))
+        energy=max(0,startEnergy-s.fatigue*Double(elapsed)/Double(Rules.limit))
     }
     mutating func drive(){
         guard let r=next, let s=shift else{return}
         advance(r.time,s)
         log.append(Entry(id:log.count+1,week:week,day:day,end:clock,ride:r))
-        offer()
+        if energy==0 { finish() } else { offer() }
     }
     mutating func finish(){
         guard let s=shift else{return}
-        let remaining=Rules.limit-elapsed
+        let remaining=max(0,shiftLimit-elapsed)
         idle+=remaining
         advance(remaining,s)
+        let endEnergy=energy
+        let startFatigue=fatigue
+        let beforeSleep=Rules.beforeSleep(fatigue:startFatigue,spent:startEnergy-endEnergy)
+        fatigue=max(0,beforeSleep-Rules.nightRelief(endEnergy))
+        energy=min(100,endEnergy+50)
+        traces.append(ShiftTrace(week:week, day:day, shift:plan[day], minutes:elapsed,
+            rides:log.reversed().prefix{$0.week==week && $0.day==day}.count, startEnergy:startEnergy,
+            endEnergy:endEnergy, energyAfterSleep:energy, startFatigue:startFatigue,
+            fatigueBeforeSleep:beforeSleep, fatigueAfterSleep:fatigue,
+            reason:endEnergy==0 ? .exhausted : .limit))
         shift=nil
         next=nil
         elapsed=0

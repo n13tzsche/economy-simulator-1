@@ -5,7 +5,7 @@ func time(_ x:Int)->String { String(format:"%02d:%02d",x/60,x%60) }
 let gold=Color(red:1,green:0.76,blue:0.16)
 @main struct Taxi:App {
     var body: some Scene {
-        Window("Taxi Simulator • 0.14 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }
+        Window("Taxi Simulator • 0.15 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }
     }
 }
 private struct PrimaryAction:ButtonStyle {
@@ -20,6 +20,7 @@ struct Dashboard:View {
     @State private var showSource=false
     @State private var saveError:String?
     @State private var saved=false
+    @State private var notice=""
 
     func saveResult(){
         guard let result=Result(g) else { return }
@@ -32,7 +33,11 @@ struct Dashboard:View {
         }
     }
     func run(_ action:(inout Game)->Void){
+        let count=g.traces.count
         action(&g)
+        let exhausted=g.traces.dropFirst(count).filter{$0.reason == .exhausted}
+        notice=exhausted.isEmpty ? "" : "Energy depleted. Shift ended: " +
+            exhausted.map{Game.days[$0.day]+" after "+time($0.minutes)}.joined(separator:", ")
         if g.done { saveResult() }
     }
 
@@ -46,7 +51,7 @@ struct Dashboard:View {
             Text(number(Double(value.fuelGrosz)/100))
             Text(number(Double(value.feesGrosz)/100))
             Text(number(Double(value.netGrosz)/100)).foregroundColor(gold)
-            Text("\(Int(value.endEnergyPercent.rounded()))%")
+            Text("\(Int(ceil(value.endEnergyPercent)))%")
         }
     }
     var report:some View {
@@ -110,24 +115,24 @@ struct Dashboard:View {
                 HStack {
                     Text(s.name+"   "+time(g.clock)).bold()
                     Spacer()
-                    Text("Shift  "+time(g.elapsed)+" / 08:00    •    Rides today: \(g.log.filter{$0.week==g.week && $0.day==g.day}.count)")
+                    Text("Shift  "+time(g.elapsed)+" / "+time(g.shiftLimit)+"    •    Rides today: \(g.log.filter{$0.week==g.week && $0.day==g.day}.count)")
                 }
                 HStack {
                     if let r=g.next {
-                        Button("Take ride  •  "+money(r.fare)){g.drive()}
+                        Button("Take ride  •  "+money(r.fare)){run{$0.drive()}}
                             .buttonStyle(PrimaryAction())
                         Text("\(number(r.km,1)) km   •   \(r.wait) min waiting + \(r.minutes) min driving")
-                    } else { Text("There is not enough time for another ride.").foregroundColor(gold) }
+                    } else { Text(g.shiftLimit<Rules.limit ? "Not enough energy for another ride." : "There is not enough time for another ride.").foregroundColor(gold) }
                     Spacer()
-                    Button("End shift  •  Wait \(480-g.elapsed) min"){run{$0.finish()}}
+                    Button("End shift  •  Wait \(g.shiftLimit-g.elapsed) min"){run{$0.finish()}}
                 }
             }
             HStack {
                 if g.shift==nil {
                     if let s=g.plan[g.day].shift {
-                        Button("Start today's shift"){g.startToday()}
+                        Button("Start today's shift"){run{$0.startToday()}}
                             .buttonStyle(PrimaryAction())
-                        Text(time(s.start*60)+" – "+time(s.start*60+Rules.limit))
+                        Text(time(s.start*60)+" – "+time(s.start*60+s.availableMinutes(energy:g.energy)))
                     } else { Text("Today is a day off. Simulate day to rest.") }
                 }
                 Spacer()
@@ -143,10 +148,10 @@ struct Dashboard:View {
                 Spacer()
                 Text("Net profit  "+money(g.net)).foregroundColor(gold).bold()
                 if saved {
-                    Button("New game"){g.reset();saved=false;saveError=nil}
+                    Button("New game"){g.reset();notice="";saved=false;saveError=nil}
                 } else {
                     Button("Retry save"){saveResult()}
-                    Button("New game without saving"){g.reset();saveError=nil}
+                    Button("New game without saving"){g.reset();notice="";saveError=nil}
                 }
             }
             if let error=saveError {
@@ -167,10 +172,12 @@ struct Dashboard:View {
                 Text(g.season.name).font(.headline)
                 Text(g.done ? "\(g.finishedShifts) shifts" : "Planned  \(g.planned) / 5    ·    Worked  \(g.worked)")
                 Divider().frame(height:22)
-                Text("Energy  \(Int(g.energy.rounded()))%")
-                ProgressView(value:g.energy,total:100).frame(width:80).tint(gold)
+                Text("Energy  \(Int(ceil(g.energy)))%")
+                ProgressView(value:g.energy,total:100).frame(width:48).tint(gold)
+                Text("Long-term fatigue  "+number(g.fatigue,2))
             }
             VStack(alignment:.leading,spacing:12){actions}.frame(maxWidth:.infinity,minHeight:104,alignment:.leading).padding(10).background(.white.opacity(0.06),in:RoundedRectangle(cornerRadius:12))
+            if !notice.isEmpty { Text(notice).foregroundColor(gold).font(.callout) }
             report
             Divider()
             Text("Ride log").font(.headline)

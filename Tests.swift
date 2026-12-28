@@ -1,6 +1,7 @@
 import Foundation
 @main struct Tests {
  static func main() throws {
+    try energyTests()
     try plannerTests()
     try weatherTests()
     let dry=Season(month:1,days:Array(repeating:.dry,count:28))
@@ -19,7 +20,7 @@ import Foundation
             precondition(Game.days[g.day]==calendar[day])
             let previous=g.energy
             g.start(morning ? .morning : .evening)
-            precondition(g.energy==min(100,previous+48))
+            precondition(g.energy==previous)
             let rate=[95,95,95,95,100,100,95][day] - (!morning && day != 4 && day != 5 ? 5 : 0)
             let ride=g.next!
             precondition(ride.farePercent==rate)
@@ -60,7 +61,7 @@ import Foundation
             g.finish()
             if n==4 { g.restToMonday() }
             let after=max(0,energy-(n%2==0 ? 42:65))
-            let expectedEnergy=n==4 ? min(100,after+Double(2-i%3)*80) : after
+            let expectedEnergy=n==4 && i%3<2 ? 100 : min(100,after+50)
             precondition(abs(g.energy-expectedEnergy)<0.001)
             precondition(!g.done && g.weeks.count==(n==4 ? 1 : 0) && g.totalMinutes==480*(n+1))
         }
@@ -71,7 +72,7 @@ import Foundation
         precondition(g.fees==0 && g.net==0)
         precondition(g.energy==100 && g.day==0 && g.log.isEmpty && g.totalMinutes==0 && !g.done)
         g.start(.morning);g.finish()
-        precondition(g.idle==480 && g.cost==0 && g.energy==58)
+        precondition(g.idle==480 && g.cost==0 && g.energy==100 && g.traces.last!.endEnergy==58)
         g.skip();precondition(g.energy==100)
     }
     let folder=URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
@@ -86,14 +87,13 @@ import Foundation
             let daysOff=(i+w)%3
             for _ in 0..<daysOff {
                 g.skip()
-                energy=min(100,energy+80)
+                energy=100
             }
 
             for n in 0..<5 {
                 precondition(g.day==n+daysOff)
                 let evening=i<=3 || (i+n)%2==0
                 g.start(evening ? .evening : .morning)
-                energy=min(100,energy+48)
                 precondition(abs(g.energy-energy)<0.00001)
                 var simulated=g
                 simulated.simulate()
@@ -106,21 +106,23 @@ import Foundation
                 precondition(g==simulated && g==partial)
                 precondition(g.month==simulated.month && g.net==partial.net && g.distance==partial.distance)
                 energy=max(0,energy-(evening ? 65 : 42))
-                if n==4 { energy=min(100,energy+Double(2-daysOff)*80) }
+                energy=n==4 && daysOff<2 ? 100 : min(100,energy+50)
                 precondition(abs(g.energy-energy)<0.00001)
                 precondition(g.finishedShifts==(w-1)*5+n+1 && g.done==(w==4 && n==4))
                 precondition((Result(g) != nil)==g.done)
             }
             let entries=g.log.filter{$0.week==w}
             let summary=g.weeks[w-1]
-            precondition(summary==Summary(entries,minutes:2400,energy:g.energy))
+            let records=g.traces.filter{$0.week==w}
+            let minutes=records.reduce(0){$0+$1.minutes}
+            precondition(summary==Summary(entries,minutes:minutes,energy:g.energy,fatigue:g.fatigue,traces:records))
             precondition(entries.first!.day==daysOff && entries.last!.day==4+daysOff)
             precondition(summary.endEnergyPercent==g.energy && g.day==0)
         }
         let closed=g
         g.start(.morning);g.drive();g.skip();g.simulate();g.finish()
-        precondition(g==closed && g.totalMinutes==9600 && g.weeks.count==4)
-        precondition(g.log.reduce(g.idle){$0+$1.ride.time}==9600)
+        precondition(g==closed && g.totalMinutes<=9600 && g.weeks.count==4)
+        precondition(g.log.reduce(g.idle){$0+$1.ride.time}==g.totalMinutes)
         let m=g.month
         precondition(m.endEnergyPercent==g.weeks.last!.endEnergyPercent)
         for key:KeyPath<Summary,Int> in [\.rides,\.minutes,\.distanceTenthsKm,\.revenueGrosz,\.fuelGrosz,\.feesGrosz,\.netGrosz] {
@@ -269,7 +271,7 @@ extension Tests {
             try result.save(in:folder)
             try result.save(in:folder)
             let stored=try JSONDecoder().decode(Result.self,from:Data(contentsOf:result.file(in:folder)))
-            precondition(stored.version=="0.14" && stored.season==season && stored==result)
+            precondition(stored.version=="0.15" && stored.season==season && stored==result)
             game.reset()
             precondition(game.id != result.id && game.day==0 && game.season.days.count==28 && game.log.isEmpty)
         }
@@ -348,7 +350,7 @@ extension Tests {
                         g.startToday();g.finish();g.drive()
                         precondition(g==old)
                         g.simulateDay()
-                        precondition(g.seed==old.seed && g.energy==min(100,old.energy+80))
+                        precondition(g.seed==old.seed && g.energy==100 && g.fatigue==max(0,old.fatigue-10))
                     } else {
                         g.startToday()
                         let active=g
@@ -409,5 +411,105 @@ extension Tests {
         capped.simulateWeek()
         precondition(capped.week==2 && capped.day==0)
         print("OK: 0...5 shifts, calendar, locks, partial simulation, schedule, forecast and JSON")
+    }
+}
+
+extension Tests {
+    static func energyTests() throws {
+        precondition(Rules.fatigueGain(70)==7)
+        precondition(Rules.beforeSleep(fatigue:99,spent:65)==100)
+        precondition(Rules.beforeSleep(fatigue:0,spent:0)==0)
+        for (energy,relief) in [(0.0,1.25),(25.0.nextDown,1.25),(25,2.5),(50.0.nextDown,2.5),(50,5),(100,5)] {
+            precondition(Rules.nightRelief(energy)==relief)
+        }
+        let dry=Season(month:1,days:Array(repeating:.dry,count:28))
+        let initial=Game(seed:21,season:dry,forecastSeed:5)
+        precondition(initial.energy==100 && initial.fatigue==0)
+        var morning=initial
+        morning.simulateWeek()
+        precondition(morning.traces.count==5 && morning.weeks[0].minimumEnergyPercent==58)
+        precondition(morning.traces.allSatisfy{$0.minutes==480 && $0.startEnergy==100 && $0.endEnergy==58 && $0.energyAfterSleep==100 && $0.fatigueAfterSleep==0})
+        func evenings(_ game:inout Game, rest:[Int]) {
+            for j in 0..<7 {game.setPlan(.off,on:j)}
+            for j in 0..<7 where !rest.contains(j) {game.setPlan(.evening,on:j)}
+        }
+        var regular=initial
+        evenings(&regular,rest:[5,6])
+        regular.simulateWeek()
+        precondition(regular.traces.map{$0.startEnergy}==[100,85,70,55,50])
+        precondition(regular.traces.map{$0.endEnergy}==[35,20,5,0,0])
+        precondition(regular.traces.map{$0.minutes}==[480,480,480,407,370])
+        precondition(regular.traces.map{$0.fatigueAfterSleep}==[4,9.25,14.5,18.75,22.5])
+        precondition(regular.fatigue==2.5 && regular.energy==100 && regular.weeks[0].minimumEnergyPercent==0)
+        var spaced=initial
+        evenings(&spaced,rest:[2,6])
+        spaced.simulateWeek()
+        precondition(spaced.totalMinutes==2400 && spaced.fatigue==4.5 && spaced.weeks[0].minimumEnergyPercent==5)
+        var ten=initial
+        for w in 0..<4 {
+            evenings(&ten,rest:w==0 || w==3 ? [0,1]:[5,6])
+            var auto=ten
+            auto.simulateWeek()
+            for _ in 0..<7 {
+                var day=ten
+                day.simulateDay()
+                if ten.plan[ten.day] == .off {
+                    ten.simulateDay()
+                } else {
+                    let before=ten.energy
+                    ten.startToday()
+                    precondition(ten.energy==before)
+                    ten.drive()
+                    var partial=ten
+                    partial.simulateDay()
+                    precondition(partial==day)
+                    var week=ten
+                    week.simulateWeek()
+                    precondition(week==auto)
+                    while let ride=ten.next {
+                        precondition(Double(ten.elapsed+ride.time)*65<=before*480)
+                        ten.drive()
+                    }
+                    let revenue=ten.net
+                    ten.finish()
+                    precondition(ten.net==revenue)
+                    let closed=ten
+                    ten.finish();ten.drive();ten.simulate()
+                    precondition(ten==closed)
+                }
+                precondition(ten==day)
+            }
+            precondition(ten==auto)
+            if w==1 {
+                precondition(ten.traces.count==10 && ten.traces[5].startEnergy==50)
+                precondition(ten.traces.filter{$0.reason == .exhausted}.count==7)
+                precondition(ten.traces[9].fatigueAfterSleep==41.25)
+            }
+        }
+        precondition(ten.done && ten.traces.last!.day==6 && ten.traces.last!.reason == .exhausted)
+        precondition(ten.energy==50 && ten.month.endFatigue==ten.fatigue)
+        precondition(ten.traces.reduce(0){$0+$1.rides}==ten.log.count)
+        precondition(ten.traces.reduce(0){$0+$1.minutes}==ten.totalMinutes)
+        precondition(ten.weeks.reduce(0){$0+$1.minutes}==ten.totalMinutes)
+        let encoded=try JSONEncoder().encode(Result(ten)!)
+        let saved=try JSONDecoder().decode(Result.self,from:encoded)
+        precondition(saved.shifts==ten.traces && saved.month==ten.month && saved.weeks==ten.weeks)
+        ten.reset()
+        precondition(ten.energy==100 && ten.fatigue==0 && ten.traces.isEmpty)
+        var empty=initial
+        empty.energy=0
+        empty.startToday()
+        precondition(empty.energy==50 && empty.totalMinutes==0 && empty.seed==initial.seed && empty.traces.count==1 && empty.log.isEmpty)
+        // Complete a real offer exactly at zero. No next offer or second recovery.
+        var exact=initial
+        exact.energy=65
+        exact.setPlan(.evening,on:0)
+        exact.startToday()
+        exact.elapsed=480-exact.next!.time
+        let seed=exact.seed
+        exact.drive()
+        precondition(exact.seed==seed && exact.log.count==1 && exact.energy==50 && exact.shift==nil && exact.idle==0)
+        precondition(exact.traces[0].endEnergy==0 && exact.traces[0].minutes==480)
+        print("OK: energy thresholds, nights, morning/evening, rest spacing, ten consecutive shifts, zero, last Sunday, traces")
     }
 }

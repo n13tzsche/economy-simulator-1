@@ -1,11 +1,23 @@
 import Foundation
 
+struct ShiftTrace: Codable, Equatable {
+    enum Reason: String, Codable { case limit, exhausted }
+    let week, day: Int
+    let shift: Choice
+    let minutes, rides: Int
+    let startEnergy, endEnergy, energyAfterSleep: Double
+    let startFatigue, fatigueBeforeSleep, fatigueAfterSleep: Double
+    let reason: Reason
+}
+
 struct Summary: Codable, Equatable {
     let rides, minutes, distanceTenthsKm: Int
     let revenueGrosz, fuelGrosz, feesGrosz, netGrosz: Int
-    let endEnergyPercent: Double
+    let endEnergyPercent, minimumEnergyPercent, endFatigue: Double
 
-    init(_ entries: [Entry], minutes: Int, energy: Double) {
+    init(_ entries: [Entry], minutes: Int, energy: Double, fatigue: Double, traces: [ShiftTrace]) {
+        endFatigue = fatigue
+        minimumEnergyPercent = traces.reduce(energy) { min($0, $1.endEnergy) }
         rides = entries.count
         self.minutes = minutes
         distanceTenthsKm = entries.reduce(0) { $0 + $1.ride.tenths }
@@ -19,6 +31,7 @@ struct Summary: Codable, Equatable {
 
 struct Result: Codable, Equatable {
     let version: String
+    let shifts: [ShiftTrace]
     let forecast: [Weather]
     let completedSchedule: [Choice]
     let season: Season
@@ -28,7 +41,8 @@ struct Result: Codable, Equatable {
 
     init?(_ game: Game) {
         guard game.done else { return nil }
-        version = "0.14"
+        version = "0.15"
+        shifts = game.traces
         forecast = game.forecast
         completedSchedule = game.completed
         season = game.season
