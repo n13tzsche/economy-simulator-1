@@ -1,6 +1,6 @@
-# Economy Simulator #1 — Taxi 0.18 PREVIEW
+# Economy Simulator #1 — Taxi 0.19 PREVIEW
 
-Open **Taxi 0.18 PREVIEW.app** on macOS. Play four Monday-to-Sunday weeks. Each week starts with morning shifts on weekdays and a free weekend.
+Open **Taxi 0.19 PREVIEW.app** on macOS. Play four Monday-to-Sunday weeks. Each week starts with morning shifts on weekdays and a free weekend.
 
 ## Plan your week
 
@@ -10,7 +10,12 @@ The panel shows actual conditions for today and past days. Future days show a si
 
 ## Driving
 
-**Start today's shift** starts the selected shift. **Drive** completes the displayed offer, including its wait. **End shift** waits until the shift limit or energy depletion, whichever comes first.
+**Start today's shift** starts the selected shift. Choose one of three **Drive** buttons. Each shows the total minutes including the listed wait, distance and actual fare. A dimmed ride marked “Won’t fit” exceeds the remaining time or energy. Only the chosen ride enters the log. The other two add no income, cost or time.
+
+Each set draws three independent rides from the existing distributions. Identical offers are possible. The set stays fixed until a ride is taken or the shift ends. Editing the plan cannot refresh it. Drawing three pairs of travel and wait times advances the ride generator differently from 0.18. Weather and forecast streams are unchanged.
+
+Command–Return and both simulations take the first feasible ride from the top, even after manual driving. When none fit, the shift closes automatically under the same waiting and recovery rules as End shift.
+ **End shift** waits until the shift limit or energy depletion, whichever comes first.
 
 **Simulate day** follows today's plan, finishing an active shift or resting on a day off. **Simulate week** uses the same steps through Sunday, including any remaining part of today. Every day counts, even when the work limit has been reached. The following Monday starts a fresh plan.
 
@@ -68,7 +73,7 @@ Use the macOS Command Line Tools from the project directory.
 
 ~~~sh
 sh build.sh
-open "Taxi 0.18 PREVIEW.app"
+open "Taxi 0.19 PREVIEW.app"
 swiftc -O -module-cache-path .cache Weather.swift Model.swift Results.swift Tests.swift -o .tests && ./.tests
 ~~~
 

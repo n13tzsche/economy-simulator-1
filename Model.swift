@@ -91,7 +91,16 @@ struct Game:Equatable {
     static let days=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"]
     var worked=0, off=0, elapsed=0, idle=0
     var energy=100.0
-    var shift:Shift?, next:Ride?
+    var shift:Shift?
+    private(set) var offers=[Ride]()
+    var firstAvailable:Int? { offers.indices.first(where:canDrive) }
+    var next:Ride? { firstAvailable.map { offers[$0] } }
+
+    func canDrive(_ index:Int) -> Bool {
+        guard let s=shift, offers.indices.contains(index) else {return false}
+        let end=elapsed+offers[index].time
+        return end <= Rules.limit && Double(end)*s.fatigue <= startEnergy*Double(Rules.limit)
+    }
     var log=[Entry]()
     var seed:UInt64
     let season:Season
@@ -121,11 +130,15 @@ struct Game:Equatable {
     }
     private mutating func offer(){
         guard let s=shift else{return}
-        let minutes=draw(s.duration)
         let conditions=today
-        let ride=Ride(minutes:conditions.drivingMinutes(minutes), wait:draw(s.wait), tenths:Int((Double(minutes*s.speed)/6).rounded()), farePercent:s.farePercent(day:day), conditions:conditions)
-        let end=ride.time+elapsed
-        next = end <= Rules.limit && Double(end)*s.fatigue <= startEnergy*Double(Rules.limit) ? ride : nil
+        offers.removeAll(keepingCapacity:true)
+        for _ in 0..<3 {
+            let minutes=draw(s.duration)
+            offers.append(Ride(minutes:conditions.drivingMinutes(minutes), wait:draw(s.wait),
+                tenths:Int((Double(minutes*s.speed)/6).rounded()),
+                farePercent:s.farePercent(day:day), conditions:conditions))
+        }
+        if firstAvailable == nil { finish() }
     }
     mutating func startToday(){
         guard !done, shift==nil, worked<5, let s=plan[day].shift else{return}
@@ -154,7 +167,12 @@ struct Game:Equatable {
         energy=max(0,startEnergy-s.fatigue*Double(elapsed)/Double(Rules.limit))
     }
     mutating func drive(){
-        guard let r=next, let s=shift else{return}
+        guard let index=firstAvailable else{return}
+        drive(index, batch:seed)
+    }
+    mutating func drive(_ index:Int, batch:UInt64){
+        guard batch==seed, canDrive(index), let s=shift else{return}
+        let r=offers[index]
         advance(r.time,s)
         log.append(Entry(id:log.count+1,week:week,day:day,end:clock,ride:r))
         if energy==0 { finish() } else { offer() }
@@ -175,7 +193,7 @@ struct Game:Equatable {
             fatigueBeforeSleep:beforeSleep, fatigueAfterSleep:fatigue,
             reason:endEnergy==0 ? .exhausted : .limit))
         shift=nil
-        next=nil
+        offers.removeAll()
         elapsed=0
         closeDay()
     }

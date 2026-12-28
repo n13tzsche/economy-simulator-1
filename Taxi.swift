@@ -5,7 +5,7 @@ func time(_ x:Int)->String { String(format:"%02d:%02d",x/60,x%60) }
 let gold=Color(red:1,green:0.76,blue:0.16)
 @main struct Taxi:App {
     var body: some Scene {
-        Window("Taxi Simulator • 0.18 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }.defaultSize(width:1080,height:765)
+        Window("Taxi Simulator • 0.19 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }.defaultSize(width:1080,height:765)
     }
 }
 private struct PrimaryAction:ButtonStyle {
@@ -203,19 +203,31 @@ struct Dashboard:View {
     }
 
     var rides:some View {
-        VStack(spacing:12) {
+        VStack(spacing:7) {
             Label("Rides",systemImage:"car.fill").font(.headline)
             Spacer(minLength:0)
-            if let shift=g.shift {
-                Text(shift.name+"   ·   "+time(g.clock)).font(.title3.bold())
-                if let r=g.next {
-                    Text(number(r.km,1)+" km   ·   "+String(r.minutes)+" min driving")
-                    Text(String(r.wait)+" min waiting").foregroundStyle(.secondary)
-                    Button("Drive  ·  "+money(r.fare)){run{$0.drive()}}
-                        .buttonStyle(PrimaryAction()).keyboardShortcut(.return,modifiers:.command)
-                        .help("Drive (⌘ Return)")
-                } else {
-                    Text(g.shiftLimit<Rules.limit ? "Not enough energy for another ride." : "No time for another ride.").foregroundStyle(gold)
+            if g.shift != nil {
+                let batch=g.seed
+                ForEach(Array(g.offers.enumerated()),id:\.offset) { i,r in
+                    let allowed=g.canDrive(i)
+                    Button { run{$0.drive(i,batch:batch)} } label: {
+                        HStack(spacing:6) {
+                            VStack(alignment:.leading,spacing:2) {
+                                Text("\(r.time) min total · "+number(r.km,1)+" km").bold()
+                                Text("Includes \(r.wait) min wait").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength:0)
+                            VStack(alignment:.trailing,spacing:2) {
+                                Text(money(r.fare)).bold()
+                                Text(allowed ? "Drive →" : "Won’t fit").font(.caption.bold())
+                                    .foregroundColor(allowed ? gold : .secondary)
+                            }
+                        }.font(.callout).padding(.horizontal,9).padding(.vertical,6)
+                         .background(allowed ? gold.opacity(0.13) : Color.gray.opacity(0.1),in:RoundedRectangle(cornerRadius:7))
+                         .contentShape(Rectangle())
+                    }.buttonStyle(.plain).disabled(!allowed)
+                     .keyboardShortcut(i==g.firstAvailable ? KeyboardShortcut(.return,modifiers:.command) : nil)
+                     .help(allowed ? "Drive this ride" : "Not enough remaining time or energy")
                 }
                 Button("End shift  ·  Wait \(g.shiftLimit-g.elapsed) min"){run{$0.finish()}}
             } else if let s=g.plan[g.day].shift {

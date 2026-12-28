@@ -1,4 +1,4 @@
-# Rejestr zmiennych • Taxi 0.18
+# Rejestr zmiennych • Taxi 0.19
 
 Jeden wiersz oznacza pole, profil albo regułę, także wpisaną wprost w funkcję. Typ przy funkcji oznacza wynik lub typ zmienianego stanu. Nazwy argumentów po init wskazują wejścia. Parametry obejmują fikcyjne ustawienia gry i syntetyczne rozkłady. Jedynymi pomiarami są wagi IMGW. RNG opisuje mechanizm losowania. Wartości po ukośniku dla Shift oznaczają rano / wieczór. Zakresy obustronnie domknięte poza zapisem ..<. Div oznacza dzielenie całkowite. Punkty energii i zmęczenia mają zakres 0…100.
 
@@ -129,8 +129,12 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Model.swift | `Shift.duration` | PARAMETR | `ClosedRange<Int>` | min | 10…23 / 24…44 → draw przed pogodą |
 | Model.swift | `Shift.wait` | PARAMETR | `ClosedRange<Int>` | min | 2…6 / 4…10 → draw niezależnie od pogody |
 | Model.swift | `Shift.speed` | PARAMETR | `Int` | km/h | 26 / 35 → dystans |
-| Model.swift | `Game.next` | STAN | `Ride?` | oferta | nil → offer przy starcie i po kursie, nil po finish albo braku dopasowania |
-| Model.swift | `Game.offer()` | POCHODNA | `Void` | warunek | end = elapsed + ride.time, wymaga end ≤ limit i end × Shift.fatigue ≤ startEnergy × limit, bez zaokrąglenia budżetu |
+| Model.swift | `Game.offers` | STAN | `[Ride]` | kursy | puste poza zmianą, podczas pracy stała trójka do wyboru lub zakończenia zmiany |
+| Model.swift | `Game.offer()` | PARAMETR | `Void` | liczba ofert | 3 kursy po starcie i po przejeździe przy dodatniej energii, po dwa losowania na kurs. Brak wykonalnych → finish |
+| Model.swift | `Game.firstAvailable` | POCHODNA | `Int?` | indeks | pierwszy indeks 0…2 spełniający canDrive albo nil, używany przez symulację i skrót |
+| Model.swift | `Game.next` | POCHODNA | `Ride?` | oferta | offers pod firstAvailable lub nil |
+| Model.swift | `Game.drive(_:batch:)` | POCHODNA | `Void` | wybór | indeks Int 0…2 i batch UInt64 równy Game.seed po losowaniu zestawu. Przy kliknięciu ignoruje nieaktualny zestaw i niewykonalny indeks |
+| Model.swift | `Game.canDrive(_:)` | POCHODNA | `Bool` | warunek | aktywna zmiana i poprawny indeks, end = elapsed + ride.time, wymaga end ≤ limit i end × Shift.fatigue ≤ startEnergy × limit, bez zaokrąglenia budżetu |
 | Model.swift | `Ride.minutes` | POCHODNA | `Int` | min | drivingMinutes dla losu duration |
 | Model.swift | `Ride.wait` | ROZKŁAD / RNG | `Int` | min | los z Shift.wait |
 | Model.swift | `Ride.tenths` | POCHODNA | `Int` | 0,1km | round(bazowe min × speed / 6), niezależne od pogody |
@@ -143,7 +147,7 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Model.swift | `Entry.week` | STAN | `Int` | tydz. | Game.week |
 | Model.swift | `Entry.day` | STAN | `Int` | dzień | Game.day |
 | Model.swift | `Entry.end` | STAN | `Int` | min | Game.clock po advance |
-| Model.swift | `Entry.ride` | STAN | `Ride` | kurs | kopia ukończonego next |
+| Model.swift | `Entry.ride` | STAN | `Ride` | kurs | kopia wybranego kursu z offers |
 | Model.swift | `Game.revenue` | POCHODNA | `Int` | gr | suma fare z log |
 | Model.swift | `Game.cost` | POCHODNA | `Int` | gr | suma fuel z log |
 | Model.swift | `Game.fees` | POCHODNA | `Int` | gr | suma fee z log |
@@ -182,7 +186,7 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Results.swift | `Summary.endEnergyPercent` | POCHODNA | `Double` | pkt | bieżąca energia na moment zestawienia |
 | Results.swift | `Summary.minimumEnergyPercent` | POCHODNA | `Double` | pkt | minimum z bieżącej energii i endEnergy zmian okresu |
 | Results.swift | `Summary.endFatigue` | POCHODNA | `Double` | pkt | bieżące zmęczenie na moment zestawienia |
-| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.18, dodano Summary.living |
+| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.19, schemat jak 0.18 |
 | Results.swift | `Result.shifts` | STAN | `[ShiftTrace]` | zmiany | Game.traces |
 | Results.swift | `Result.forecast` | STAN | `[Weather]` | dni | Game.forecast |
 | Results.swift | `Result.completedSchedule` | STAN | `[Choice]` | dni | Game.completed |
@@ -215,6 +219,6 @@ Klasyfikacja i źródło w README. Liczebności obserwacji, łącznie 3651 dni.
 | 11 | 177 | 105 | 18 |
 | 12 | 146 | 115 | 49 |
 
-Ekonomia — 9, Koszty życia — 10, Czas i kalendarz — 13, Pogoda i prognoza — 16, Losowość i RNG — 6, Gracz i regeneracja — 9, Plan pracy — 15, Kursy i księgowość — 23, Wyniki i zapis — 38.
+Ekonomia — 9, Koszty życia — 10, Czas i kalendarz — 13, Pogoda i prognoza — 16, Losowość i RNG — 6, Gracz i regeneracja — 9, Plan pracy — 15, Kursy i księgowość — 27, Wyniki i zapis — 38.
 
-PARAMETR — 29, POCHODNA — 49, SYSTEMOWE — 12, STAN — 38, DANE ZEWNĘTRZNE — 1, ROZKŁAD / RNG — 10.
+PARAMETR — 30, POCHODNA — 52, SYSTEMOWE — 12, STAN — 38, DANE ZEWNĘTRZNE — 1, ROZKŁAD / RNG — 10.

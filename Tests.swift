@@ -1,6 +1,7 @@
 import Foundation
 @main struct Tests {
  static func main() throws {
+    offerTests()
     try livingTests()
     try energyTests()
     try plannerTests()
@@ -54,9 +55,9 @@ import Foundation
                 g.drive()
                 precondition(g.revenue==gross && g.fees==fees && g.cost==fuel)
                 precondition(g.net==gross-fees-fuel)
-                precondition(g.elapsed==t+ride.time && g.elapsed<=480)
+                precondition(g.log.last!.end==(n%2==0 ? Shift.morning : Shift.evening).start*60+t+ride.time && t+ride.time<=480)
             }
-            precondition(g.elapsed>426)
+            precondition(g.traces.last!.minutes==480 && g.log.last!.end-(n%2==0 ? Shift.morning : Shift.evening).start*60>426)
             if n==0 {morning=g.log.count}
             if n==1 {precondition(g.log.count-count<morning)}
             g.finish()
@@ -216,11 +217,11 @@ extension Tests {
                 boundary.start(shift)
                 precondition(boundary.next==y)
                 boundary.drive()
-                precondition(boundary.elapsed==480 && boundary.next==nil)
+                precondition(boundary.traces.last!.minutes==480 && boundary.shift==nil && boundary.next==nil)
                 var over=Game(seed:UInt64(i),season:season)
                 over.elapsed=480-x.time
                 over.start(shift)
-                precondition(over.next==nil)
+                precondition(!over.canDrive(0) && over.log.isEmpty)
             }
         }
         let tie=Ride(minutes:15,wait:2,tenths:65,farePercent:100,conditions:wet)
@@ -272,7 +273,7 @@ extension Tests {
             try result.save(in:folder)
             try result.save(in:folder)
             let stored=try JSONDecoder().decode(Result.self,from:Data(contentsOf:result.file(in:folder)))
-            precondition(stored.version=="0.18" && stored.season==season && stored==result)
+            precondition(stored.version=="0.19" && stored.season==season && stored==result)
             game.reset()
             precondition(game.id != result.id && game.day==0 && game.season.days.count==28 && game.log.isEmpty)
         }
@@ -623,5 +624,61 @@ extension Tests {
             precondition(game.month.living==LivingCosts(days:0,operatingNet:0))
         }
         print("OK: 168 daily accruals, 24 weeks, manual/day/week, no-work month, JSON and reset")
+    }
+}
+
+extension Tests {
+    static func offerTests() {
+        var seen=Set<Int>()
+        for i in 1...150 {
+            let seed=UInt64(i)
+            var game=Game(seed:seed,season:Season(seed:seed+100),forecastSeed:seed)
+            game.startToday()
+            var expected=Game(seed:seed,season:game.season,forecastSeed:seed)
+            precondition(game.offers.count==3)
+            for index in 0..<3 {
+                let minutes=expected.draw(Shift.morning.duration)
+                let wait=expected.draw(Shift.morning.wait)
+                let r=game.offers[index]
+                precondition(r.minutes==game.today.drivingMinutes(minutes) && r.wait==wait)
+                precondition(r.tenths==Int((Double(minutes*26)/6).rounded()))
+                var picked=game
+                picked.drive(index,batch:game.seed)
+                precondition(picked.log.count==1 && picked.log[0].ride==r && picked.elapsed==r.time)
+                precondition(picked.net==r.fare-r.fuel-r.fee)
+                let once=picked
+                picked.drive(index,batch:game.seed)
+                precondition(picked==once)
+            }
+            precondition(game.seed==expected.seed)
+            let stable=game
+            game.startToday()
+            game.drive(-1,batch:game.seed)
+            game.drive(3,batch:game.seed)
+            precondition(game==stable)
+            game.setPlan(.evening,on:1)
+            precondition(game.offers==stable.offers && game.seed==stable.seed)
+            var automatic=game
+            automatic.simulateDay()
+            while game.shift != nil {
+                let indices=game.offers.indices.filter(game.canDrive)
+                seen.insert(indices.count)
+                precondition(!indices.isEmpty && game.offers.count==3)
+                for k in game.offers.indices where !indices.contains(k) {
+                    let before=game
+                    game.drive(k,batch:game.seed)
+                    precondition(before==game)
+                }
+                game.drive(indices[0],batch:game.seed)
+            }
+            precondition(game==automatic && game.offers.isEmpty && game.traces.count==1)
+            var low=expected
+            low.energy=0.5
+            low.startToday()
+            precondition(low.offers.isEmpty && low.log.isEmpty && low.net==0 && low.traces.count==1)
+            precondition(low.traces[0].reason == .exhausted && low.completed.count==1)
+        }
+        precondition(seen==[1,2,3])
+        print("OK: 450 selections, stable batches, stale clicks, blocked offers, automatic close")
     }
 }

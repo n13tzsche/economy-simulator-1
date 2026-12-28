@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19 PREVIEW — Ride choice
+
+- Choose from three stable offers. See total time, wait, distance and fare before driving.
+- Disable rides over budget and automatically close the shift when none fit.
+- Simulations take the first feasible ride. Rates, living costs, recovery and the result schema are unchanged.
+
 ## 0.18 PREVIEW — Living costs
 
 - Accrue housing, food and entertainment on every closed day, including rest days.
