@@ -1,6 +1,7 @@
 import Foundation
 @main struct Tests {
  static func main() throws {
+    try livingTests()
     try energyTests()
     try plannerTests()
     try weatherTests()
@@ -115,7 +116,7 @@ import Foundation
             let summary=g.weeks[w-1]
             let records=g.traces.filter{$0.week==w}
             let minutes=records.reduce(0){$0+$1.minutes}
-            precondition(summary==Summary(entries,minutes:minutes,energy:g.energy,fatigue:g.fatigue,traces:records))
+            precondition(summary==Summary(entries,minutes:minutes,energy:g.energy,fatigue:g.fatigue,traces:records,closedDays:7))
             precondition(entries.first!.day==daysOff && entries.last!.day==4+daysOff)
             precondition(summary.endEnergyPercent==g.energy && g.day==0)
         }
@@ -271,7 +272,7 @@ extension Tests {
             try result.save(in:folder)
             try result.save(in:folder)
             let stored=try JSONDecoder().decode(Result.self,from:Data(contentsOf:result.file(in:folder)))
-            precondition(stored.version=="0.17" && stored.season==season && stored==result)
+            precondition(stored.version=="0.18" && stored.season==season && stored==result)
             game.reset()
             precondition(game.id != result.id && game.day==0 && game.season.days.count==28 && game.log.isEmpty)
         }
@@ -570,5 +571,57 @@ extension Tests {
             }
         }
         print("OK: energy thresholds, nights, morning/evening, rest spacing, ten consecutive shifts, zero, last Sunday, traces")
+    }
+}
+
+extension Tests {
+    static func livingTests() throws {
+        for count in 0...5 {
+            var game=Game(seed:42,season:Season(seed:7),forecastSeed:5)
+            for week in 0..<4 {
+                for j in 0..<7 { game.setPlan(.off,on:j) }
+                for j in 0..<count { game.setPlan(j%2==0 ? .evening:.morning,on:6-j) }
+                var weekly=game
+                weekly.simulateWeek()
+                for j in 0..<7 {
+                    var daily=game
+                    daily.simulateDay()
+                    let n=7*week+j
+                    game.startToday()
+                    game.drive()
+                    precondition(game.month.living!.closedDays==n)
+                    precondition(game.current.living!.closedDays==j)
+                    if game.shift != nil {
+                        while game.next != nil { game.drive() }
+                        game.finish()
+                    } else { game.simulateDay() }
+                    precondition(game==daily)
+                    let c=game.month.living!
+                    precondition(c.closedDays==n+1)
+                    precondition(c.housingGrosz==Int((300000.0*Double(n+1)/28).rounded()))
+                    precondition(c.foodGrosz==8000*(n+1) && c.entertainmentGrosz==2000*(n+1))
+                    precondition(c.disposableBalanceGrosz==game.net-c.totalLivingCostsGrosz)
+                    let partial=game.done ? 0 : game.current.living!.totalLivingCostsGrosz
+                    precondition(game.weeks.reduce(partial){$0+$1.living!.totalLivingCostsGrosz}==c.totalLivingCostsGrosz)
+                }
+                precondition(game==weekly)
+                let w=game.weeks[week].living!
+                precondition(w.closedDays==7 && w.housingGrosz==75000 && w.foodGrosz==56000)
+                precondition(w.entertainmentGrosz==14000 && w.totalLivingCostsGrosz==145000)
+            }
+            let finished=game
+            game.finish(); game.simulateDay(); game.simulateWeek()
+            precondition(game==finished)
+            let m=game.month.living!
+            precondition(m.totalLivingCostsGrosz==580000 && m.disposableBalanceGrosz==game.net-580000)
+            precondition(game.weeks.reduce(0){$0+$1.living!.disposableBalanceGrosz}==m.disposableBalanceGrosz)
+            if count==0 {precondition(m.disposableBalanceGrosz == -580000)}
+            let data=try JSONEncoder().encode(Result(game)!)
+            let restored=try JSONDecoder().decode(Result.self,from:data)
+            precondition(restored==Result(game))
+            game.reset()
+            precondition(game.month.living==LivingCosts(days:0,operatingNet:0))
+        }
+        print("OK: 168 daily accruals, 24 weeks, manual/day/week, no-work month, JSON and reset")
     }
 }

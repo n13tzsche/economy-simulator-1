@@ -5,7 +5,7 @@ func time(_ x:Int)->String { String(format:"%02d:%02d",x/60,x%60) }
 let gold=Color(red:1,green:0.76,blue:0.16)
 @main struct Taxi:App {
     var body: some Scene {
-        Window("Taxi Simulator • 0.17 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }.defaultSize(width:1080,height:765)
+        Window("Taxi Simulator • 0.18 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }.defaultSize(width:1080,height:765)
     }
 }
 private struct PrimaryAction:ButtonStyle {
@@ -52,12 +52,19 @@ struct Dashboard:View {
             Text(number(Double(value.feesGrosz)/100))
             Text(number(Double(value.netGrosz)/100)).foregroundColor(gold)
             Text("\(Int(ceil(value.endEnergyPercent)))%")
+            if let costs=value.living {
+                Text(number(Double(costs.housingGrosz)/100))
+                Text(number(Double(costs.foodGrosz)/100))
+                Text(number(Double(costs.entertainmentGrosz)/100))
+                Text(number(Double(costs.totalLivingCostsGrosz)/100)).bold()
+                Text(number(Double(costs.disposableBalanceGrosz)/100)).foregroundStyle(gold)
+            }
         }
     }
     var report:some View {
         VStack(alignment:.leading,spacing:4){
-            Text("WEEKLY RESULTS   /   PLN").font(.caption.bold()).foregroundStyle(.secondary)
-            Grid(alignment:.trailing,horizontalSpacing:25,verticalSpacing:4){
+            Text("RESULTS   /   PLN     ·     Living costs accrue after each completed day, including days off.").font(.caption.bold()).foregroundStyle(.secondary)
+            Grid(alignment:.trailing,horizontalSpacing:10,verticalSpacing:4){
                 GridRow {
                     Text("Period").gridColumnAlignment(.leading)
                     Text("Rides")
@@ -66,8 +73,13 @@ struct Dashboard:View {
                     Text("Revenue")
                     Text("Fuel")
                     Text("Corp. fee")
-                    Text("Net profit")
+                    Text("Taxi net")
                     Text("Energy")
+                    Text("Housing")
+                    Text("Food")
+                    Text("Entertainment")
+                    Text("Living costs")
+                    Text("Disposable")
                 }.foregroundStyle(.secondary)
                 ForEach(g.weeks.indices,id:\.self){ i in
                     row("Week \(i+1)",g.weeks[i])
@@ -75,7 +87,7 @@ struct Dashboard:View {
                 if !g.done { row("Week \(g.week) so far",g.current).bold() }
                 Divider().gridCellUnsizedAxes(.horizontal)
                 row(g.done ? "Month" : "Month so far",g.month).bold()
-            }.font(.system(size:13))
+            }.font(.system(size:12)).lineLimit(1).fixedSize()
         }
     }
     func meter(_ name:String,_ value:Double,_ tint:Color) -> some View {
@@ -90,7 +102,7 @@ struct Dashboard:View {
     }
 
     var player:some View {
-        VStack(alignment:.leading,spacing:12) {
+        VStack(alignment:.leading,spacing:7) {
             Label("Player",systemImage:"person.fill").font(.headline)
             meter("Energy",g.energy,gold)
             meter("Long-term fatigue",g.fatigue,.orange)
@@ -101,14 +113,23 @@ struct Dashboard:View {
                     Spacer()
                     Text("+"+number(Rules.sleepRecovery(g.fatigue))).bold().foregroundStyle(.mint)
                 }
-                Text("Based on current fatigue. Energy used today can lower the gain. Energy caps at 100%.")
+                Text("Based on current fatigue. Energy caps at 100%. Days off refill it.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             } else {
                 Text("Month complete").font(.headline)
                 Text("\(g.finishedShifts) shifts   ·   "+time(g.totalMinutes)+" h")
             }
             Spacer(minLength:0)
-            Text("A day off restores full energy.").font(.caption).foregroundStyle(.secondary)
+            if let costs=g.month.living {
+                Divider()
+                Text("Living costs · \(costs.closedDays)/28 days").font(.callout.bold())
+                Text(money(costs.totalLivingCostsGrosz)+" of 5800 PLN planned").font(.caption)
+                HStack {
+                    Text("Disposable").font(.callout)
+                    Spacer()
+                    Text(money(costs.disposableBalanceGrosz)).bold().foregroundStyle(gold)
+                }
+            }
         }.padding(14).frame(width:216,alignment:.topLeading)
          .background(.white.opacity(0.055),in:RoundedRectangle(cornerRadius:12))
     }
@@ -228,7 +249,7 @@ struct Dashboard:View {
                 }
             }.frame(width:225,alignment:.leading)
             VStack(spacing:4) {
-                if g.done {Text("Net profit   "+money(g.net)).font(.title2.bold()).foregroundStyle(gold)}
+                if g.done {Text("Taxi net   "+money(g.net)).font(.title2.bold()).foregroundStyle(gold)}
                 else {Color.clear}
             }.frame(maxWidth:.infinity)
             VStack(alignment:.trailing,spacing:3) {

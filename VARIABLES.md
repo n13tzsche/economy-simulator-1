@@ -1,4 +1,4 @@
-# Rejestr zmiennych • Taxi 0.17
+# Rejestr zmiennych • Taxi 0.18
 
 Jeden wiersz oznacza pole, profil albo regułę, także wpisaną wprost w funkcję. Typ przy funkcji oznacza wynik lub typ zmienianego stanu. Nazwy argumentów po init wskazują wejścia. Parametry obejmują fikcyjne ustawienia gry i syntetyczne rozkłady. Jedynymi pomiarami są wagi IMGW. RNG opisuje mechanizm losowania. Wartości po ukośniku dla Shift oznaczają rano / wieczór. Zakresy obustronnie domknięte poza zapisem ..<. Div oznacza dzielenie całkowite. Punkty energii i zmęczenia mają zakres 0…100.
 
@@ -20,6 +20,23 @@ Pomijamy lokalne liczniki, kolory, Weather.symbol, formatowanie, stan okien, kom
 | Model.swift | `Ride.fare` | POCHODNA | `Int` | gr | fullFare × farePercent dnia, potem × conditions.farePercent. Każdy etap (kwota × procent + 50) div 100 |
 | Model.swift | `Ride.fee` | PARAMETR | `Int` | gr | prowizja 10% ceny końcowej, (fare + 5) div 10 |
 | Model.swift | `Ride.fuel` | POCHODNA | `Int` | gr | round(km × consumption × price), przeliczenia na grosze i na 100 km znoszą się |
+
+## Koszty życia
+
+Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. Źródłem jest istniejący stan Game.completed oraz Game.day w Model.swift. Nie ma dodatkowego licznika ani salda przenoszonego na kolejną grę. Wszystkie kwoty naliczone zaczynają się od zera. W trakcie zmiany saldo uwzględnia bieżące kursy.
+
+| Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
+|---|---|---|---|---|---|
+| Results.swift | `LivingCosts.monthlyHousingGrosz` | PARAMETR | `Int` | gr/28 dni | 300000 → koszt mieszkania |
+| Results.swift | `LivingCosts.dailyFoodGrosz` | PARAMETR | `Int` | gr/dzień | 8000 → wyżywienie |
+| Results.swift | `LivingCosts.dailyEntertainmentGrosz` | PARAMETR | `Int` | gr/dzień | 2000 → rozrywka |
+| Results.swift | `LivingCosts.closedDays` | POCHODNA | `Int` | dni | miesiąc 0…28 z completed.count, tydzień 0…7 z day, po finale 7 dla ostatniego tygodnia |
+| Results.swift | `LivingCosts.housingGrosz` | POCHODNA | `Int` | gr | (monthlyHousingGrosz × closedDays + 14) div 28, zaokrąglenie skumulowane, dokładnie 75000 gr na tydzień |
+| Results.swift | `LivingCosts.foodGrosz` | POCHODNA | `Int` | gr | dailyFoodGrosz × closedDays |
+| Results.swift | `LivingCosts.entertainmentGrosz` | POCHODNA | `Int` | gr | dailyEntertainmentGrosz × closedDays |
+| Results.swift | `LivingCosts.totalLivingCostsGrosz` | POCHODNA | `Int` | gr | suma trzech kategorii, 0…145000 za tydzień, 0…580000 za miesiąc |
+| Results.swift | `LivingCosts.disposableBalanceGrosz` | POCHODNA | `Int` | gr | Summary.netGrosz − totalLivingCostsGrosz, może być ujemne, bez wpływu na pracę i sen |
+| Results.swift | `Summary.living` | POCHODNA | `LivingCosts?` | okres | zestawienie tygodnia lub miesiąca przy odczycie i zapisie, nil w starszym JSON 0.17 |
 
 ## Czas i kalendarz
 
@@ -165,7 +182,7 @@ Pomijamy lokalne liczniki, kolory, Weather.symbol, formatowanie, stan okien, kom
 | Results.swift | `Summary.endEnergyPercent` | POCHODNA | `Double` | pkt | bieżąca energia na moment zestawienia |
 | Results.swift | `Summary.minimumEnergyPercent` | POCHODNA | `Double` | pkt | minimum z bieżącej energii i endEnergy zmian okresu |
 | Results.swift | `Summary.endFatigue` | POCHODNA | `Double` | pkt | bieżące zmęczenie na moment zestawienia |
-| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.17, struktura jak 0.16 |
+| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.18, dodano Summary.living |
 | Results.swift | `Result.shifts` | STAN | `[ShiftTrace]` | zmiany | Game.traces |
 | Results.swift | `Result.forecast` | STAN | `[Weather]` | dni | Game.forecast |
 | Results.swift | `Result.completedSchedule` | STAN | `[Choice]` | dni | Game.completed |
@@ -198,6 +215,6 @@ Klasyfikacja i źródło w README. Liczebności obserwacji, łącznie 3651 dni.
 | 11 | 177 | 105 | 18 |
 | 12 | 146 | 115 | 49 |
 
-Ekonomia — 9, Czas i kalendarz — 13, Pogoda i prognoza — 16, Losowość i RNG — 6, Gracz i regeneracja — 9, Plan pracy — 15, Kursy i księgowość — 23, Wyniki i zapis — 38.
+Ekonomia — 9, Koszty życia — 10, Czas i kalendarz — 13, Pogoda i prognoza — 16, Losowość i RNG — 6, Gracz i regeneracja — 9, Plan pracy — 15, Kursy i księgowość — 23, Wyniki i zapis — 38.
 
-PARAMETR — 26, POCHODNA — 42, SYSTEMOWE — 12, STAN — 38, DANE ZEWNĘTRZNE — 1, ROZKŁAD / RNG — 10.
+PARAMETR — 29, POCHODNA — 49, SYSTEMOWE — 12, STAN — 38, DANE ZEWNĘTRZNE — 1, ROZKŁAD / RNG — 10.

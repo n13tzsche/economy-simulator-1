@@ -10,12 +10,33 @@ struct ShiftTrace: Codable, Equatable {
     let reason: Reason
 }
 
+struct LivingCosts: Codable, Equatable {
+    static let monthlyHousingGrosz = 300_000
+    static let dailyFoodGrosz = 8_000
+    static let dailyEntertainmentGrosz = 2_000
+
+    let closedDays: Int
+    let housingGrosz, foodGrosz, entertainmentGrosz: Int
+    let totalLivingCostsGrosz, disposableBalanceGrosz: Int
+
+    init(days: Int, operatingNet: Int) {
+        closedDays = days
+        // Every seven-day boundary is exact, so weekly accrual can restart at zero.
+        housingGrosz = (Self.monthlyHousingGrosz * days + 14) / 28
+        foodGrosz = days * Self.dailyFoodGrosz
+        entertainmentGrosz = days * Self.dailyEntertainmentGrosz
+        totalLivingCostsGrosz = housingGrosz + foodGrosz + entertainmentGrosz
+        disposableBalanceGrosz = operatingNet - totalLivingCostsGrosz
+    }
+}
+
 struct Summary: Codable, Equatable {
+    let living: LivingCosts? // Absent in pre-0.18 reports.
     let rides, minutes, distanceTenthsKm: Int
     let revenueGrosz, fuelGrosz, feesGrosz, netGrosz: Int
     let endEnergyPercent, minimumEnergyPercent, endFatigue: Double
 
-    init(_ entries: [Entry], minutes: Int, energy: Double, fatigue: Double, traces: [ShiftTrace]) {
+    init(_ entries: [Entry], minutes: Int, energy: Double, fatigue: Double, traces: [ShiftTrace], closedDays: Int) {
         endFatigue = fatigue
         minimumEnergyPercent = traces.reduce(energy) { min($0, $1.endEnergy) }
         rides = entries.count
@@ -25,6 +46,7 @@ struct Summary: Codable, Equatable {
         fuelGrosz = entries.reduce(0) { $0 + $1.ride.fuel }
         feesGrosz = entries.reduce(0) { $0 + $1.ride.fee }
         netGrosz = revenueGrosz - fuelGrosz - feesGrosz
+        living = LivingCosts(days: closedDays, operatingNet: netGrosz)
         endEnergyPercent = energy
     }
 }
@@ -41,7 +63,7 @@ struct Result: Codable, Equatable {
 
     init?(_ game: Game) {
         guard game.done else { return nil }
-        version = "0.17"
+        version = "0.18"
         shifts = game.traces
         forecast = game.forecast
         completedSchedule = game.completed

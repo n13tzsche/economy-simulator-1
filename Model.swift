@@ -81,12 +81,12 @@ struct Game:Equatable {
     private(set) var fatigue=0.0
     private var startEnergy=100.0
     var month:Summary {
-        Summary(log, minutes:totalMinutes, energy:energy, fatigue:fatigue, traces:traces)
+        Summary(log, minutes:totalMinutes, energy:energy, fatigue:fatigue, traces:traces, closedDays:completed.count)
     }
     var current:Summary {
         let shifts=traces.filter{$0.week==week}
         return Summary(log.filter{$0.week==week}, minutes:shifts.reduce(elapsed){$0+$1.minutes},
-                       energy:energy, fatigue:fatigue, traces:shifts)
+                       energy:energy, fatigue:fatigue, traces:shifts, closedDays:done ? 7 : day)
     }
     static let days=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"]
     var worked=0, off=0, elapsed=0, idle=0

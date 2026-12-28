@@ -1,6 +1,6 @@
-# Economy Simulator #1 — Taxi 0.17 PREVIEW
+# Economy Simulator #1 — Taxi 0.18 PREVIEW
 
-Open **Taxi 0.17 PREVIEW.app** on macOS. Play four Monday-to-Sunday weeks. Each week starts with morning shifts on weekdays and a free weekend.
+Open **Taxi 0.18 PREVIEW.app** on macOS. Play four Monday-to-Sunday weeks. Each week starts with morning shifts on weekdays and a free weekend.
 
 ## Plan your week
 
@@ -14,7 +14,15 @@ The panel shows actual conditions for today and past days. Future days show a si
 
 **Simulate day** follows today's plan, finishing an active shift or resting on a day off. **Simulate week** uses the same steps through Sunday, including any remaining part of today. Every day counts, even when the work limit has been reached. The following Monday starts a fresh plan.
 
-The ride log shows completed fares and costs. Net profit is revenue less fuel and corporation fees. All parameters are fictional.
+The ride log shows completed fares and costs. Taxi net is revenue less fuel and corporation fees. All economic parameters are fictional.
+
+## Living costs
+
+Player shows accrued costs against the full plan and the disposable balance. Each completed day counts once, including days off. An open shift contributes completed fares to taxi net while its daily living costs wait until closing.
+
+Housing costs PLN 3,000 over 28 days. Multiply 300,000 grosz by the number of closed days, divide by 28 and round the cumulative amount to the nearest grosz, half up. This gives exactly PLN 750 per week. Food costs PLN 80 and entertainment PLN 20 per day. Together the three categories cost PLN 1,450 per week or PLN 5,800 per month.
+
+Disposable balance equals taxi net minus accrued living costs. Negative balances do not affect work or recovery. Weekly and monthly JSON summaries keep netGrosz as taxi net and add a living object with closedDays and integer amounts in grosz. Older 0.17 results decode with this object absent. They are never backfilled.
 
 Player shows your energy and estimated recovery. Use Rides in the center to start, drive or rest with Command–Return. Rest & next day processes one day off. On Sundays the same button starts the next week or finishes the month. When only rest days remain, Finish week or Finish month processes them in order. The Work planner on the right keeps simulation controls below the schedule. On Saturday with a free weekend, **Simulate week** processes both rest days and advances to Monday.
 
@@ -60,7 +68,7 @@ Use the macOS Command Line Tools from the project directory.
 
 ~~~sh
 sh build.sh
-open "Taxi 0.17 PREVIEW.app"
+open "Taxi 0.18 PREVIEW.app"
 swiftc -O -module-cache-path .cache Weather.swift Model.swift Results.swift Tests.swift -o .tests && ./.tests
 ~~~
 

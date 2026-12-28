@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.18 PREVIEW — Living costs
+
+- Accrue housing, food and entertainment on every closed day, including rest days.
+- Show planned and accrued spending, taxi net and disposable balance separately.
+- Include the breakdown in weekly and monthly results. Preserve existing files.
+
 ## 0.17 PREVIEW — Driving and day navigation
 
 - Put Rides between Player and a compact weekly planner. Keep simulation below the plan.
