@@ -5,7 +5,7 @@ func time(_ x:Int)->String { String(format:"%02d:%02d",x/60,x%60) }
 let gold=Color(red:1,green:0.76,blue:0.16)
 @main struct Taxi:App {
     var body: some Scene {
-        Window("Taxi Simulator • 0.16 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }.defaultSize(width:1080,height:765)
+        Window("Taxi Simulator • 0.17 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }.defaultSize(width:1080,height:765)
     }
 }
 private struct PrimaryAction:ButtonStyle {
@@ -109,7 +109,7 @@ struct Dashboard:View {
             }
             Spacer(minLength:0)
             Text("A day off restores full energy.").font(.caption).foregroundStyle(.secondary)
-        }.padding(14).frame(width:250,alignment:.topLeading)
+        }.padding(14).frame(width:216,alignment:.topLeading)
          .background(.white.opacity(0.055),in:RoundedRectangle(cornerRadius:12))
     }
 
@@ -120,7 +120,7 @@ struct Dashboard:View {
             Image(systemName:selected ? "checkmark.circle.fill":"circle")
                 .font(.system(size:14,weight:.medium))
                 .foregroundColor(selected ? gold : .white.opacity(enabled ? 0.53 : 0.16))
-                .frame(maxWidth:.infinity,minHeight:21)
+                .frame(width:56,height:21)
                 .background(selected ? gold.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:5))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain)
@@ -134,10 +134,10 @@ struct Dashboard:View {
         let current=i==g.day
         return GridRow {
             HStack(spacing:4) {
-                Text(Game.days[i]).fontWeight(current ? .bold : .regular)
+                Text(String(Game.days[i].prefix(3))).fontWeight(current ? .bold : .regular)
                 if current { Text("Today").font(.caption2.bold()) }
                 if !g.editable(i) { Image(systemName:"lock.fill").font(.caption2) }
-            }.foregroundColor(current ? gold : .white).gridColumnAlignment(.leading)
+            }.frame(width:82,alignment:.leading).foregroundColor(current ? gold : .white).gridColumnAlignment(.leading)
             slot(i,.morning)
             slot(i,.evening)
             slot(i,.off)
@@ -145,8 +145,8 @@ struct Dashboard:View {
                 Image(systemName:weather.symbol).frame(width:18)
                 Text(weather.rawValue)
                 Text(i>g.day ? "Forecast":"Actual").font(.caption2).foregroundStyle(.secondary)
-            }.gridColumnAlignment(.leading)
-        }.opacity(i<g.day ? 0.72 : 1)
+            }.frame(width:112,alignment:.leading).gridColumnAlignment(.leading)
+        }.lineLimit(1).opacity(i<g.day ? 0.72 : 1)
     }
 
     var planner:some View {
@@ -156,7 +156,7 @@ struct Dashboard:View {
                 Spacer()
                 Text("Planned  \(g.planned) / 5    ·    Worked  \(g.worked)").foregroundStyle(.secondary)
             }
-            Grid(horizontalSpacing:9,verticalSpacing:2) {
+            Grid(horizontalSpacing:5,verticalSpacing:2) {
                 GridRow {
                     Text("Day")
                     Text("Morning")
@@ -172,34 +172,50 @@ struct Dashboard:View {
                 Button("Simulate day"){run{$0.simulateDay()}}
                 Button("Simulate week"){run{$0.simulateWeek()}}
             }.controlSize(.small)
-        }.padding(.horizontal,14).padding(.vertical,10)
+        }.padding(.horizontal,10).padding(.vertical,10).frame(width:410)
          .background(.white.opacity(0.055),in:RoundedRectangle(cornerRadius:12))
     }
 
-    @ViewBuilder var manual:some View {
-        if g.shift != nil {
-            VStack(spacing:5) {
-                HStack(spacing:12) {
-                    if let r=g.next {
-                        Button("Drive  ·  "+money(r.fare)){run{$0.drive()}}
-                            .buttonStyle(PrimaryAction()).keyboardShortcut(.return,modifiers:.command)
-                            .help("Drive (⌘ Return)")
-                    } else { Text(g.shiftLimit<Rules.limit ? "Not enough energy for another ride." : "No time for another ride.").foregroundStyle(gold) }
-                    Button("End shift  ·  Wait \(g.shiftLimit-g.elapsed) min"){run{$0.finish()}}
-                }
+    var restTitle:String {
+        if g.day < 6 { return "Rest & next day" }
+        return g.week == 4 ? "Finish month" : "Rest & start next week"
+    }
+
+    var rides:some View {
+        VStack(spacing:12) {
+            Label("Rides",systemImage:"car.fill").font(.headline)
+            Spacer(minLength:0)
+            if let shift=g.shift {
+                Text(shift.name+"   ·   "+time(g.clock)).font(.title3.bold())
                 if let r=g.next {
-                    Text("\(number(r.km,1)) km   ·   \(r.wait) min waiting   ·   \(r.minutes) min driving").font(.callout)
+                    Text(number(r.km,1)+" km   ·   "+String(r.minutes)+" min driving")
+                    Text(String(r.wait)+" min waiting").foregroundStyle(.secondary)
+                    Button("Drive  ·  "+money(r.fare)){run{$0.drive()}}
+                        .buttonStyle(PrimaryAction()).keyboardShortcut(.return,modifiers:.command)
+                        .help("Drive (⌘ Return)")
+                } else {
+                    Text(g.shiftLimit<Rules.limit ? "Not enough energy for another ride." : "No time for another ride.").foregroundStyle(gold)
+                }
+                Button("End shift  ·  Wait \(g.shiftLimit-g.elapsed) min"){run{$0.finish()}}
+            } else if let s=g.plan[g.day].shift {
+                Text(s.name).font(.title3.bold())
+                Text(time(s.start*60)+" – "+time(s.start*60+s.availableMinutes(energy:g.energy)))
+                Button("Start today's shift"){run{$0.startToday()}}
+                    .buttonStyle(PrimaryAction()).keyboardShortcut(.return,modifiers:.command)
+                    .help("Start today's shift (⌘ Return)")
+            } else {
+                Text("Day off").font(.title3.bold())
+                Button(restTitle){run{$0.simulateDay()}}
+                    .buttonStyle(PrimaryAction()).keyboardShortcut(.return,modifiers:.command)
+                if g.day < 6 && g.plan[g.day...].allSatisfy({$0 == .off}) {
+                    Button(g.week == 4 ? "Finish month" : "Finish week"){run{$0.simulateWeek()}}
+                    Text("Rest for all remaining days this week.").font(.caption).foregroundStyle(.secondary)
                 }
             }
-        } else if let s=g.plan[g.day].shift {
-            Button("Start today's shift"){run{$0.startToday()}}
-                .buttonStyle(PrimaryAction()).keyboardShortcut(.return,modifiers:.command)
-                .help("Start today's shift (⌘ Return)")
-            Text(s.name+"   "+time(s.start*60)+" – "+time(s.start*60+s.availableMinutes(energy:g.energy))).font(.callout)
-        } else {
-            Text("Day off").font(.headline).foregroundStyle(gold)
-            Text("Simulate day to rest.").font(.callout)
-        }
+            Spacer(minLength:0)
+        }.multilineTextAlignment(.center).padding(10)
+         .frame(maxWidth:.infinity,minHeight:266)
+         .background(gold.opacity(0.055),in:RoundedRectangle(cornerRadius:12))
     }
 
     var header:some View {
@@ -213,7 +229,7 @@ struct Dashboard:View {
             }.frame(width:225,alignment:.leading)
             VStack(spacing:4) {
                 if g.done {Text("Net profit   "+money(g.net)).font(.title2.bold()).foregroundStyle(gold)}
-                else {manual}
+                else {Color.clear}
             }.frame(maxWidth:.infinity)
             VStack(alignment:.trailing,spacing:3) {
                 if let s=g.shift {
@@ -223,8 +239,8 @@ struct Dashboard:View {
                     Text("Today's weather").foregroundStyle(.secondary).font(.callout)
                     Label(g.today.weather.rawValue,systemImage:g.today.weather.symbol).bold()
                 }
-            }.frame(width:225,alignment:.trailing)
-        }.frame(minHeight:56)
+            }.frame(width:250,alignment:.trailing)
+        }.frame(height:52)
     }
     @ViewBuilder var actions:some View {
         if g.done {
@@ -257,7 +273,10 @@ struct Dashboard:View {
                     VStack(alignment:.leading,spacing:10){actions}
                         .frame(maxWidth:.infinity,alignment:.leading).padding(14)
                         .background(.white.opacity(0.055),in:RoundedRectangle(cornerRadius:12))
-                } else { planner }
+                } else {
+                    rides
+                    planner
+                }
             }.fixedSize(horizontal:false,vertical:true)
             if !notice.isEmpty { Text(notice).foregroundColor(gold).font(.callout) }
             report

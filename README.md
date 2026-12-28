@@ -1,6 +1,6 @@
-# Economy Simulator #1 — Taxi 0.16 PREVIEW
+# Economy Simulator #1 — Taxi 0.17 PREVIEW
 
-Open **Taxi 0.16 PREVIEW.app** on macOS. Play four Monday-to-Sunday weeks. Each week starts with morning shifts on weekdays and a free weekend.
+Open **Taxi 0.17 PREVIEW.app** on macOS. Play four Monday-to-Sunday weeks. Each week starts with morning shifts on weekdays and a free weekend.
 
 ## Plan your week
 
@@ -16,7 +16,7 @@ The panel shows actual conditions for today and past days. Future days show a si
 
 The ride log shows completed fares and costs. Net profit is revenue less fuel and corporation fees. All parameters are fictional.
 
-Command–Return starts the shift or drives. On Saturday with a free weekend, **Simulate week** processes both rest days and advances to Monday.
+Player shows your energy and estimated recovery. Use Rides in the center to start, drive or rest with Command–Return. Rest & next day processes one day off. On Sundays the same button starts the next week or finishes the month. When only rest days remain, Finish week or Finish month processes them in order. The Work planner on the right keeps simulation controls below the schedule. On Saturday with a free weekend, **Simulate week** processes both rest days and advances to Monday.
 
 ## Energy and long-term fatigue
 
@@ -60,7 +60,7 @@ Use the macOS Command Line Tools from the project directory.
 
 ~~~sh
 sh build.sh
-open "Taxi 0.16 PREVIEW.app"
+open "Taxi 0.17 PREVIEW.app"
 swiftc -O -module-cache-path .cache Weather.swift Model.swift Results.swift Tests.swift -o .tests && ./.tests
 ~~~
 

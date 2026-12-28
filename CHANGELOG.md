@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17 PREVIEW — Driving and day navigation
+
+- Put Rides between Player and a compact weekly planner. Keep simulation below the plan.
+- Show a direct rest action on days off and a shortcut when only rest days remain.
+- Preserve gameplay and the result format. Only the version field changes in saved data.
+
 ## 0.16 PREVIEW — Work layout and sleep
 
 - Place Player beside Work, highlight driving above the planner and move simulation controls below it.

@@ -41,7 +41,7 @@ struct Result: Codable, Equatable {
 
     init?(_ game: Game) {
         guard game.done else { return nil }
-        version = "0.16"
+        version = "0.17"
         shifts = game.traces
         forecast = game.forecast
         completedSchedule = game.completed
