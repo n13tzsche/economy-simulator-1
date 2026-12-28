@@ -1,6 +1,7 @@
 import Foundation
 @main struct Tests {
  static func main() throws {
+    try plannerTests()
     try weatherTests()
     let dry=Season(month:1,days:Array(repeating:.dry,count:28))
     let r=Ride(minutes:20,wait:4,tenths:100,farePercent:100)
@@ -34,7 +35,7 @@ import Foundation
         var gross=0, fees=0, fuel=0
         var g=Game(seed:UInt64(i),season:dry)
         for _ in 0..<(i%3){g.skip()}
-        if g.off==2 {g.skip();precondition(g.off==2)}
+
         var morning=0
         for n in 0..<5 {
             g.start(n%2==0 ? .morning : .evening)
@@ -57,6 +58,7 @@ import Foundation
             if n==0 {morning=g.log.count}
             if n==1 {precondition(g.log.count-count<morning)}
             g.finish()
+            if n==4 { g.restToMonday() }
             let after=max(0,energy-(n%2==0 ? 42:65))
             let expectedEnergy=n==4 ? min(100,after+Double(2-i%3)*80) : after
             precondition(abs(g.energy-expectedEnergy)<0.001)
@@ -86,7 +88,7 @@ import Foundation
                 g.skip()
                 energy=min(100,energy+80)
             }
-            if daysOff==2 {g.skip();precondition(g.off==2)}
+
             for n in 0..<5 {
                 precondition(g.day==n+daysOff)
                 let evening=i<=3 || (i+n)%2==0
@@ -100,6 +102,7 @@ import Foundation
                 partial.simulate()
                 while g.next != nil {g.drive()}
                 g.finish()
+                if n==4 { g.restToMonday(); simulated.restToMonday(); partial.restToMonday() }
                 precondition(g==simulated && g==partial)
                 precondition(g.month==simulated.month && g.net==partial.net && g.distance==partial.distance)
                 energy=max(0,energy-(evening ? 65 : 42))
@@ -247,6 +250,7 @@ extension Tests {
                         game.drive()
                     }
                     game.finish()
+                    if n==4 { game.restToMonday(); full.restToMonday(); partial.restToMonday() }
                     precondition(game==full && game==partial && game.season==season)
                 }
             }
@@ -265,10 +269,145 @@ extension Tests {
             try result.save(in:folder)
             try result.save(in:folder)
             let stored=try JSONDecoder().decode(Result.self,from:Data(contentsOf:result.file(in:folder)))
-            precondition(stored.version=="0.13" && stored.season==season && stored==result)
+            precondition(stored.version=="0.14" && stored.season==season && stored==result)
             game.reset()
             precondition(game.id != result.id && game.day==0 && game.season.days.count==28 && game.log.isEmpty)
         }
         print("OK: weather fixtures, calendar, rounding, time, manual/partial, ledger, JSON, reset")
+    }
+}
+
+// Drive legacy scenarios through the same planner as the UI.
+private extension Game {
+    mutating func start(_ shift:Shift){
+        setPlan(shift == .morning ? .morning : .evening,on:day)
+        startToday()
+    }
+    mutating func skip(){
+        guard !done,shift==nil else{return}
+        setPlan(.off,on:day)
+        simulateDay()
+    }
+    mutating func restToMonday(){
+        while !done && day != 0 { skip() }
+    }
+}
+
+extension Tests {
+    static func plannerTests() throws {
+        var hits=Array(repeating:0,count:7)
+        var wrongDry=0, wrongRain=0
+        for i in 1...30000 {
+            let m=i%12+1
+            let s=Season(seed:UInt64(i),month:m)
+            let f=Forecast.generate(for:s,seed:UInt64(i)+80000)
+            precondition(f.count==28)
+            for j in 0..<28 {
+                if f[j]==s.days[j].weather {hits[j%7]+=1}
+                if (6...9).contains(m) {precondition(f[j] != .snow)}
+                if m==1 && s.days[j].weather == .snow && f[j] != .snow {
+                    if f[j] == .dry {wrongDry+=1} else {wrongRain+=1}
+                }
+            }
+        }
+        let rates=hits.map{Double($0)/1200}
+        print("Forecast hits (%)",rates)
+        for i in 0..<7 {precondition(abs(rates[i]-Double([100,90,85,80,75,70,65][i]))<0.6)}
+        precondition(abs(Double(wrongDry)/Double(wrongDry+wrongRain)-160.0/233)<0.04)
+
+        let folder=URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
+            .appendingPathComponent(".build/planner-"+UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:folder)}
+        var mismatch=false
+        for count in 0...5 {
+            var g=Game(seed:42,season:Season(seed:73,month:1),forecastSeed:UInt64(123+count))
+            let initial=g
+            precondition(g.forecast==Forecast.generate(for:g.season,seed:UInt64(123+count)))
+            for w in 0..<4 {
+                precondition(g.plan==Game.defaultPlan && g.week==w+1 && g.planned==5 && g.worked==0)
+                g.setPlan(.evening,on:6);g.setPlan(.off,on:-1);g.setPlan(.off,on:7)
+                precondition(g.plan==Game.defaultPlan)
+                for i in 0..<7 {g.setPlan(.off,on:i)}
+                for i in 0..<count {g.setPlan(i%2==0 ? .morning:.evening,on:6-i)}
+                let plan=g.plan
+                var weekly=g
+                weekly.simulateWeek()
+                precondition(weekly.weeks.count==w+1 && weekly.completed.count==7*(w+1))
+                for d in 0..<7 {
+                    precondition(g.day==d && g.completed.count==w*7+d && g.plan==plan)
+                    for i in 0..<7 {
+                        let j=w*7+i
+                        let actual=g.season.days[j].weather
+                        precondition(g.shownWeather(i)==(i<=d ? actual:g.forecast[j]))
+                        if i>d && actual != g.forecast[j] { mismatch=true }
+                    }
+                    var single=g
+                    single.simulateDay()
+                    if plan[d] == .off {
+                        let old=g
+                        g.startToday();g.finish();g.drive()
+                        precondition(g==old)
+                        g.simulateDay()
+                        precondition(g.seed==old.seed && g.energy==min(100,old.energy+80))
+                    } else {
+                        g.startToday()
+                        let active=g
+                        g.setPlan(.off,on:d);g.startToday()
+                        precondition(active==g)
+                        g.drive()
+                        var partial=g
+                        partial.simulateWeek()
+                        precondition(partial==weekly)
+                        partial=g
+                        partial.simulateDay()
+                        precondition(partial==single)
+                        while g.next != nil {g.drive()}
+                        g.finish()
+                    }
+                    precondition(single==g && g.forecast==initial.forecast && g.season==initial.season)
+                }
+                precondition(g==weekly && g.weeks[w].minutes==count*480)
+            }
+            precondition(g.done && g.finishedShifts==4*count && g.totalMinutes==count*1920)
+            let closed=g
+            g.setPlan(.morning,on:0);g.startToday();g.simulateDay();g.simulateWeek();g.drive();g.finish()
+            precondition(g==closed)
+            if count==0 {precondition(g.net==0 && g.energy==100 && g.seed==42 && g.log.isEmpty)}
+            let result=Result(g)!
+            try result.save(in:folder)
+            try result.save(in:folder)
+            let r=try JSONDecoder().decode(Result.self,from:Data(contentsOf:result.file(in:folder)))
+            precondition(r.completedSchedule==g.completed && r.forecast==initial.forecast && r.completedSchedule.count==28)
+            let files=try FileManager.default.contentsOfDirectory(atPath:folder.path)
+            precondition(files.count==count+1)
+        }
+        precondition(mismatch)
+        for n in 1...3 {
+            var g=Game(seed:76,season:Season(seed:32),forecastSeed:9)
+            for _ in 0..<n {g.simulateDay()}
+            g.setPlan(.off,on:n-1)
+            g.setPlan(.evening,on:6)
+            precondition(g.plan==Game.defaultPlan)
+            g.setPlan(.evening,on:n)
+            g.startToday();g.drive()
+            let active=g
+            g.setPlan(.off,on:n);g.setPlan(.off,on:4);g.setPlan(.morning,on:6)
+            precondition(g.plan[n] == .evening && g.plan[4] == .off && g.plan[6] == .morning)
+            precondition(g.next==active.next && g.log==active.log && g.seed==active.seed && g.forecast==active.forecast)
+            let plan=g.plan
+            g.simulateDay()
+            precondition(g.plan==plan)
+            g.simulateWeek()
+            precondition(g.completed==plan)
+        }
+        var capped=Game(seed:77,season:Season(seed:1),forecastSeed:2)
+        for _ in 0..<5 { capped.simulateDay() }
+        capped.setPlan(.evening,on:5);capped.startToday()
+        precondition(capped.shift==nil && capped.worked==5 && capped.day==5)
+        capped.simulateDay()
+        precondition(capped.day==6 && capped.week==1)
+        capped.simulateWeek()
+        precondition(capped.week==2 && capped.day==0)
+        print("OK: 0...5 shifts, calendar, locks, partial simulation, schedule, forecast and JSON")
     }
 }

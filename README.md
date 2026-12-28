@@ -1,10 +1,18 @@
-# Economy Simulator #1 — Taxi 0.13 PREVIEW
+# Economy Simulator #1 — Taxi 0.14 PREVIEW
 
-Open **Taxi 0.13 PREVIEW.app** on macOS. Play four Monday-to-Sunday weeks. Choose a morning shift, an evening shift or a day off. Each week has five shifts and up to two days off. After the fifth shift, any remaining days through Sunday are rest days. The next week starts on Monday.
+Open **Taxi 0.14 PREVIEW.app** on macOS. Play four Monday-to-Sunday weeks. Each week starts with morning shifts on weekdays and a free weekend.
+
+## Plan your week
+
+Select **Morning**, **Evening** or **Day off** for each day. Work anywhere from zero to five shifts. Planned includes completed and active shifts. Worked counts completed shifts only. At the limit, free a day before adding another shift. You can change today before starting, and future days even while driving. Past days and the active shift are locked.
+
+The panel shows actual conditions for today and past days. Future days show a simulated forecast fixed at the start of the game. Forecasts get less reliable later in the week. An incorrect forecast uses another possible weather type weighted by that month's observations. Forecast accuracy is a game design assumption, independent of IMGW measurements. Forecasts have their own random stream and do not affect weather, offers or prices.
 
 ## Driving
 
-**Take ride** completes the displayed offer, including its wait. **Simulate whole day** takes that same offer and all remaining rides that fit in the shift. You can use it after driving manually. It stops at the end of the current shift. **End shift** spends the remaining time waiting.
+**Start today's shift** starts the selected shift. **Take ride** completes the displayed offer, including its wait. **End shift** spends the remaining time waiting.
+
+**Simulate day** follows today's plan, finishing an active shift or resting on a day off. **Simulate week** uses the same steps through Sunday, including any remaining part of today. Every day counts, even when the work limit has been reached. The following Monday starts a fresh plan.
 
 The ride log shows completed fares and costs. Net profit is revenue less fuel and corporation fees. All parameters are fictional. Energy tracks fatigue and recovery without restricting rides.
 
@@ -30,11 +38,11 @@ Dane Instytutu Meteorologii i Gospodarki Wodnej – Państwowego Instytutu Badaw
 
 The table shows each week and the month to date. Hours include waiting. Energy is the current reading for an unfinished period and the Sunday closing reading for a completed week. The month ends with the final week's energy.
 
-After the twentieth shift the app writes one JSON file per game under
+After the fourth Sunday the app writes one JSON file per game under
 `~/Library/Application Support/Economy Simulator 1/Results/`.
 The report shows the file path and confirms that the saved data matches the result. If verification fails, check the message and retry before leaving the report.
 
-Each new file contains a version, a season (month number and all 28 daily conditions in order, including rest days), a game ID, four weekly summaries in calendar order and the monthly summary. Money is in grosz, distance in tenths of a kilometre and time in minutes. Restarting starts a fresh game. In-progress games are not saved.
+Each new file contains a version, a season (month number and all 28 daily conditions in order, including rest days), the original daily forecasts, the completed daily schedule including days off, a game ID, four weekly summaries in calendar order and the monthly summary. Money is in grosz, distance in tenths of a kilometre and time in minutes. Restarting starts a fresh game. In-progress games are not saved.
 
 ## Build and test
 
@@ -42,7 +50,7 @@ Use the macOS Command Line Tools from the project directory.
 
 ~~~sh
 sh build.sh
-open "Taxi 0.13 PREVIEW.app"
+open "Taxi 0.14 PREVIEW.app"
 swiftc -O -module-cache-path .cache Weather.swift Model.swift Results.swift Tests.swift -o .tests && ./.tests
 ~~~
 

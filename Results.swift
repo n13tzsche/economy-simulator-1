@@ -19,6 +19,8 @@ struct Summary: Codable, Equatable {
 
 struct Result: Codable, Equatable {
     let version: String
+    let forecast: [Weather]
+    let completedSchedule: [Choice]
     let season: Season
     let id: UUID
     let weeks: [Summary]
@@ -26,7 +28,9 @@ struct Result: Codable, Equatable {
 
     init?(_ game: Game) {
         guard game.done else { return nil }
-        version = "0.13"
+        version = "0.14"
+        forecast = game.forecast
+        completedSchedule = game.completed
         season = game.season
         id = game.id
         weeks = game.weeks

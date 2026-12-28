@@ -70,3 +70,25 @@ struct Season: Codable, Equatable {
         self.days = days
     }
 }
+
+// These are game design probabilities, independent of the station observations.
+enum Forecast {
+    static let accuracy = [100,90,85,80,75,70,65]
+
+    static func generate(for season:Season, seed:UInt64) -> [Weather] {
+        var rng=WeatherRandom(state:seed)
+        let weights=Weather.counts[season.monthNumber-1]
+        return season.days.enumerated().map { index, conditions in
+            let actual=conditions.weather
+            guard Int.random(in:0..<100,using:&rng) >= accuracy[index%7] else { return actual }
+            let dry=actual == .dry ? 0 : weights.dry
+            let rain=actual == .rain ? 0 : weights.rain
+            let snow=actual == .snow ? 0 : weights.snow
+            let total=dry+rain+snow
+            guard total>0 else { return actual }
+            let draw=Int.random(in:0..<total,using:&rng)
+            if draw<dry { return .dry }
+            return draw<dry+rain ? .rain : .snow
+        }
+    }
+}

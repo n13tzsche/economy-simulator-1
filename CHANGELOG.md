@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14 PREVIEW — Weekly planning and forecasts
+
+- Plan up to five shifts per week and edit future days while driving.
+- Show a simulated forecast for upcoming days and actual weather from each morning onward.
+- Simulate a day or the rest of the week using the same ride sequence as manual play.
+- Close each week on Sunday and save actual work time, completed schedules and forecasts.
+- Keep the previous pricing, running costs, fatigue and actual weather generation.
+
 ## 0.13 PREVIEW — Weather & Market Variability
 
 - Sample a seasonal month and a fixed daily weather schedule offline.

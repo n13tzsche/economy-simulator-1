@@ -5,7 +5,14 @@ func time(_ x:Int)->String { String(format:"%02d:%02d",x/60,x%60) }
 let gold=Color(red:1,green:0.76,blue:0.16)
 @main struct Taxi:App {
     var body: some Scene {
-        Window("Taxi Simulator • 0.13 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }
+        Window("Taxi Simulator • 0.14 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }
+    }
+}
+private struct PrimaryAction:ButtonStyle {
+    func makeBody(configuration:Configuration) -> some View {
+        configuration.label.fontWeight(.semibold).foregroundStyle(.black)
+            .padding(.horizontal,12).padding(.vertical,5)
+            .background(gold.opacity(configuration.isPressed ? 0.8 : 1),in:RoundedRectangle(cornerRadius:7))
     }
 }
 struct Dashboard:View {
@@ -24,8 +31,8 @@ struct Dashboard:View {
             saveError=error.localizedDescription
         }
     }
-    func endDay(simulate:Bool){
-        if simulate { g.simulate() } else { g.finish() }
+    func run(_ action:(inout Game)->Void){
+        action(&g)
         if g.done { saveResult() }
     }
 
@@ -66,12 +73,67 @@ struct Dashboard:View {
             }.font(.system(size:14))
         }
     }
-    func choice(_ s:Shift,_ hint:String)->some View {
-        Button { g.start(s) } label:{
-            VStack(alignment:.leading,spacing:7){
-                Text(s.name+"   "+time(s.start*60)+" – "+time(s.start*60+480)).font(.headline)
-                Text(hint).foregroundStyle(.secondary)
-            }.padding(9).frame(maxWidth:.infinity,alignment:.leading)
+    func dayCard(_ index:Int) -> some View {
+        let weather=g.shownWeather(index)
+        let current=index==g.day
+        return VStack(spacing:4) {
+            Text(Game.days[index]).bold().foregroundColor(current ? gold : .white)
+            Text(current ? "Today" : index<g.day ? "Past" : "Forecast")
+                .font(.caption).foregroundStyle(.secondary)
+            Label(weather.rawValue,systemImage:weather.symbol).font(.callout)
+                .padding(.bottom,3)
+            ForEach(Choice.allCases,id:\.self){ choice in
+                let selected=g.plan[index]==choice
+                Button { g.setPlan(choice,on:index) } label:{
+                    Text(choice.rawValue).font(.callout).fontWeight(selected ? .semibold : .regular)
+                        .frame(maxWidth:.infinity).padding(.vertical,3)
+                        .foregroundColor(selected ? .black : .white)
+                        .background(selected ? (current ? gold : Color.white.opacity(0.82)) : Color.white.opacity(0.055),
+                                    in:RoundedRectangle(cornerRadius:5))
+                }.buttonStyle(.plain)
+                 .accessibilityLabel(Game.days[index]+" "+choice.rawValue)
+                 .accessibilityValue(selected ? "Selected" : "")
+                 .disabled(!g.canPlan(choice,on:index))
+                 .opacity(selected || g.canPlan(choice,on:index) ? 1 : 0.35)
+            }
+        }.padding(6).frame(maxWidth:.infinity)
+         .background(current ? gold.opacity(0.09) : .clear,in:RoundedRectangle(cornerRadius:8))
+         .opacity(index<g.day ? 0.66 : 1)
+    }
+    var planner:some View {
+        VStack(spacing:9) {
+            HStack(spacing:5) {
+                ForEach(0..<7,id:\.self){ index in dayCard(index) }
+            }
+            Divider()
+            if let s=g.shift {
+                HStack {
+                    Text(s.name+"   "+time(g.clock)).bold()
+                    Spacer()
+                    Text("Shift  "+time(g.elapsed)+" / 08:00    •    Rides today: \(g.log.filter{$0.week==g.week && $0.day==g.day}.count)")
+                }
+                HStack {
+                    if let r=g.next {
+                        Button("Take ride  •  "+money(r.fare)){g.drive()}
+                            .buttonStyle(PrimaryAction())
+                        Text("\(number(r.km,1)) km   •   \(r.wait) min waiting + \(r.minutes) min driving")
+                    } else { Text("There is not enough time for another ride.").foregroundColor(gold) }
+                    Spacer()
+                    Button("End shift  •  Wait \(480-g.elapsed) min"){run{$0.finish()}}
+                }
+            }
+            HStack {
+                if g.shift==nil {
+                    if let s=g.plan[g.day].shift {
+                        Button("Start today's shift"){g.startToday()}
+                            .buttonStyle(PrimaryAction())
+                        Text(time(s.start*60)+" – "+time(s.start*60+Rules.limit))
+                    } else { Text("Today is a day off. Simulate day to rest.") }
+                }
+                Spacer()
+                Button("Simulate day"){run{$0.simulateDay()}}
+                Button("Simulate week"){run{$0.simulateWeek()}}
+            }
         }
     }
     @ViewBuilder var actions:some View {
@@ -94,47 +156,21 @@ struct Dashboard:View {
                 Text(saved ? "Result saved and verified" : "Result file").font(.headline)
                 Text(result.file(in:Result.folder).path).font(.callout).textSelection(.enabled)
             }
-        } else if let s=g.shift {
-            HStack {
-                Text(s.name+"   "+time(g.clock)).font(.title2.bold())
-                Spacer()
-                Text("Shift  "+time(g.elapsed)+" / 08:00    •    Rides today: \(g.log.filter{$0.week==g.week && $0.day==g.day}.count)")
-            }
-            if let r=g.next {
-                HStack {
-                    Button("Take ride  •  "+money(r.fare)){g.drive()}.buttonStyle(.borderedProminent).tint(gold).foregroundColor(.black).controlSize(.large)
-                    Text("\(number(r.km,1)) km   •   \(r.wait) min waiting + \(r.minutes) min driving")
-                }
-            } else { Text("There is not enough time for another ride.").foregroundColor(gold) }
-            HStack {
-                Button("Simulate whole day"){endDay(simulate:true)}
-                Button("End shift  •  Wait until shift ends: \(480-g.elapsed) min"){endDay(simulate:false)}
-            }
-        } else {
-            Text("Choose a shift").font(.headline)
-            HStack {
-                choice(.morning,"Shorter rides, less fatigue")
-                choice(.evening,"Longer rides, more fatigue")
-                Button("Day off (\(2-g.off))"){g.skip()}.disabled(g.off==2)
-            }
-        }
+        } else { planner }
     }
     var body:some View {
-        VStack(alignment:.leading,spacing:16){
+        VStack(alignment:.leading,spacing:10){
             HStack {
                 Text("TAXI").font(.title.bold().italic()).foregroundColor(.black).padding(7).background(gold,in:RoundedRectangle(cornerRadius:6))
                 Text(g.done ? "Monthly summary" : "Week \(g.week) of 4  ·  "+Game.days[g.day]).font(.title.bold())
                 Spacer()
                 Text(g.season.name).font(.headline)
-                if !g.done {
-                    Label(g.today.weather.rawValue,systemImage:g.today.weather.symbol).foregroundStyle(.secondary)
-                }
-                Text(g.done ? "20 shifts" : "Shifts this week  \(g.worked) / 5")
+                Text(g.done ? "\(g.finishedShifts) shifts" : "Planned  \(g.planned) / 5    ·    Worked  \(g.worked)")
                 Divider().frame(height:22)
                 Text("Energy  \(Int(g.energy.rounded()))%")
                 ProgressView(value:g.energy,total:100).frame(width:80).tint(gold)
             }
-            VStack(alignment:.leading,spacing:12){actions}.frame(maxWidth:.infinity,minHeight:104,alignment:.leading).padding().background(.white.opacity(0.06),in:RoundedRectangle(cornerRadius:12))
+            VStack(alignment:.leading,spacing:12){actions}.frame(maxWidth:.infinity,minHeight:104,alignment:.leading).padding(10).background(.white.opacity(0.06),in:RoundedRectangle(cornerRadius:12))
             report
             Divider()
             Text("Ride log").font(.headline)
@@ -148,7 +184,7 @@ struct Dashboard:View {
                 TableColumn("Fare"){e in Text(money(e.ride.fare))}
                 TableColumn("Corp. fee"){e in Text(money(e.ride.fee))}
                 TableColumn("Fuel"){e in Text(money(e.ride.fuel))}
-            }.frame(minHeight:110)
+            }.frame(minHeight:78)
             HStack {
                 Text("Own car   •   8 L/100 km at 6.50 PLN/L   •   Corporation fee: 10%   •   Fictional rates").foregroundStyle(.secondary)
                 Spacer()
@@ -156,11 +192,11 @@ struct Dashboard:View {
                     .popover(isPresented:$showSource){
                         VStack(alignment:.leading,spacing:10){
                             Text("Weather data").font(.headline)
-                            Text("Gdańsk-Świbno, 2016–2025. Historical observations, not a forecast. Game prices and travel times are fictional.")
+                            Text("Gdańsk-Świbno, 2016–2025. Historical observations. Forecasts are simulated for this game. Game prices and travel times are fictional.")
                             Text(Weather.credits).font(.callout).foregroundStyle(.secondary)
                         }.fixedSize(horizontal:false,vertical:true).frame(width:380).padding()
                     }
             }
-        }.monospacedDigit().padding(24).frame(minWidth:960,idealWidth:1020,minHeight:640,idealHeight:750).background(Color(red:0.075,green:0.095,blue:0.13))
+        }.monospacedDigit().padding(16).frame(minWidth:960,idealWidth:1020,minHeight:660,idealHeight:760).background(Color(red:0.075,green:0.095,blue:0.13))
     }
 }

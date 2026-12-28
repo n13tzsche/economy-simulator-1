@@ -30,11 +30,40 @@ struct Ride:Equatable {
 struct Entry:Identifiable, Equatable {
     let id:Int, week:Int, day:Int, end:Int, ride:Ride
 }
+enum Choice:String, Codable, CaseIterable {
+    case morning="Morning", evening="Evening", off="Day off"
+    var shift:Shift? {
+        switch self {
+        case .morning: return .morning
+        case .evening: return .evening
+        case .off: return nil
+        }
+    }
+}
 struct Game:Equatable {
+    static let defaultPlan:[Choice]=[.morning,.morning,.morning,.morning,.morning,.off,.off]
+    private(set) var plan=Game.defaultPlan
+    private(set) var completed=[Choice]()
+    let forecast:[Weather]
+    var planned:Int { plan.filter{$0 != .off}.count }
+    func shownWeather(_ index:Int) -> Weather {
+        let offset=(week-1)*7+index
+        return done || index<=day ? season.days[offset].weather : forecast[offset]
+    }
+    func editable(_ index:Int) -> Bool {
+        !done && plan.indices.contains(index) && (index>day || (index==day && shift==nil))
+    }
+    func canPlan(_ choice:Choice, on index:Int) -> Bool {
+        editable(index) && (choice == .off || plan[index] != .off || planned<5)
+    }
+    mutating func setPlan(_ choice:Choice, on index:Int){
+        guard canPlan(choice,on:index) else { return }
+        plan[index]=choice
+    }
     let id=UUID()
     var weeks=[Summary]()
     var week:Int { min(weeks.count+1,4) }
-    var finishedShifts:Int { weeks.count*5 + worked }
+    var finishedShifts:Int { completed.filter{$0 != .off}.count }
     var month:Summary { Summary(log, minutes:totalMinutes, energy:energy) }
     var current:Summary {
         Summary(log.filter{$0.week==week}, minutes:worked*Rules.limit+elapsed, energy:energy)
@@ -46,7 +75,8 @@ struct Game:Equatable {
     var log=[Entry]()
     var seed:UInt64
     let season:Season
-    init(seed:UInt64 = .random(in:1...UInt64.max), season:Season = Season()) {
+    init(seed:UInt64 = .random(in:1...UInt64.max), season:Season = Season(), forecastSeed:UInt64 = .random(in:.min ... .max)) {
+        forecast=Forecast.generate(for:season,seed:forecastSeed)
         self.seed=seed
         self.season=season
     }
@@ -71,16 +101,25 @@ struct Game:Equatable {
         let ride=Ride(minutes:conditions.drivingMinutes(minutes), wait:draw(s.wait), tenths:Int((Double(minutes*s.speed)/6).rounded()), farePercent:s.farePercent(day:day), conditions:conditions)
         next = ride.time+elapsed <= Rules.limit ? ride : nil
     }
-    mutating func start(_ s:Shift){
-        guard !done, shift==nil else{return}
+    mutating func startToday(){
+        guard !done, shift==nil, worked<5, let s=plan[day].shift else{return}
         if finishedShifts>0 { energy=min(100,energy+Rules.recovery) }
         shift=s
         offer()
     }
-    mutating func skip(){
-        guard !done, shift==nil, off<2 else{return}
-        off+=1
-        energy=min(100,energy+Rules.rest)
+    mutating func simulateDay(){
+        guard !done else {return}
+        if shift==nil && plan[day] == .off {
+            energy=min(100,energy+Rules.rest)
+            closeDay()
+            return
+        }
+        if shift==nil { startToday() }
+        simulate()
+    }
+    mutating func simulateWeek(){
+        guard !done else {return}
+        for _ in day..<7 { simulateDay() }
     }
     mutating func advance(_ minutes:Int, _ s:Shift){
         elapsed+=minutes
@@ -97,17 +136,21 @@ struct Game:Equatable {
         let remaining=Rules.limit-elapsed
         idle+=remaining
         advance(remaining,s)
-        worked+=1
         shift=nil
         next=nil
         elapsed=0
-        if worked==5 {
-            // Complete the calendar before taking the Sunday energy snapshot.
-            while off<2 { skip() }
+        closeDay()
+    }
+    private mutating func closeDay(){
+        let choice=plan[day]
+        completed.append(choice)
+        if choice == .off { off+=1 } else { worked+=1 }
+        if day==7 {
             let summary=current
             weeks.append(summary)
             worked=0
             off=0
+            if !done { plan=Game.defaultPlan }
         }
     }
     mutating func simulate(){
