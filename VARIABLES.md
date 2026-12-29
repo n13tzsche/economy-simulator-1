@@ -1,4 +1,4 @@
-# Rejestr zmiennych • Taxi 0.28
+# Rejestr zmiennych • Taxi 0.29
 
 Jeden wiersz oznacza pole, profil albo regułę, także wpisaną wprost w funkcję. Typ przy funkcji oznacza wynik lub typ zmienianego stanu. Nazwy argumentów po init wskazują wejścia. Parametry obejmują fikcyjne ustawienia gry i syntetyczne rozkłady. Jedynymi pomiarami są wagi IMGW. RNG opisuje mechanizm losowania. Wartości po ukośniku dla Shift oznaczają rano / wieczór. Zakresy obustronnie domknięte poza zapisem ..<. Div oznacza dzielenie całkowite. Punkty energii i zmęczenia mają zakres 0…100.
 
@@ -20,7 +20,7 @@ Pomijamy lokalne liczniki, kolory, Weather.symbol, formatowanie, stan okien, kom
 | Model.swift | `Ride.fare` | POCHODNA | `Int` | gr | fullFare × farePercent dnia, potem × conditions.farePercent, × vehicle.profile.percent, na końcu × (100 + surgePercent). Każdy etap (kwota × procent + 50) div 100 |
 | Model.swift | `Ride.fee` | PARAMETR | `Int` | gr | prowizja 10% ceny końcowej, (fare + 5) div 10 |
 | Model.swift | `Ride.fuel` | POCHODNA | `Int` | gr | round(km × consumption × price), przeliczenia na grosze i na 100 km znoszą się |
-| Model.swift | `Rules.taxRatePercent` | PARAMETR | `Int` | % | 12 → fikcyjny miesięczny podatek od dodatniego dochodu kierowcy (po paliwie, prowizji, koszcie auta i ubezpieczeniu, przed kosztami życia) |
+| Model.swift | `Rules.taxRatePercent` | PARAMETR | `Int` | % | 12 → fikcyjny miesięczny podatek od dodatniego dochodu kierowcy (po paliwie, prowizji, koszcie auta, ubezpieczeniu i serwisie, przed kosztami życia) |
 | Model.swift | `Rules.incomeTax(base:)` | POCHODNA | `Int` | gr | dla podstawy > 0: (base × taxRatePercent + 50) div 100 (half-up), inaczej 0; naliczany raz na koniec każdego z 12 miesięcy bez przenoszenia strat |
 
 ## Koszty życia
@@ -48,7 +48,7 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Results.swift | `LivingCosts.foodGrosz` | POCHODNA | `Int` | gr | suma foodPlan.grosz × liczba zamkniętych dni danego tygodnia |
 | Results.swift | `LivingCosts.entertainmentGrosz` | POCHODNA | `Int` | gr | suma entertainmentPlan.grosz × liczba zamkniętych dni danego tygodnia |
 | Results.swift | `LivingCosts.totalLivingCostsGrosz` | POCHODNA | `Int` | gr | suma trzech kategorii, 0…173000 za tydzień, 0…790000 za miesiąc, 0…8696000 za rok |
-| Results.swift | `LivingCosts.disposableBalanceGrosz` | POCHODNA | `Int` | gr | Summary.netGrosz − vehicleCostGrosz − insuranceGrosz − taxGrosz − totalLivingCostsGrosz (do 0.26 bez ubezpieczenia i podatku, do 0.21 od netGrosz), może być ujemne, bez wpływu na pracę i sen |
+| Results.swift | `LivingCosts.disposableBalanceGrosz` | POCHODNA | `Int` | gr | Summary.netGrosz − vehicleCostGrosz − insuranceGrosz − serviceGrosz − taxGrosz − totalLivingCostsGrosz (w 0.28 bez serwisu, do 0.26 bez ubezpieczenia, serwisu i podatku, do 0.21 od netGrosz), może być ujemne, bez wpływu na pracę i sen |
 | Results.swift | `Summary.living` | POCHODNA | `LivingCosts?` | okres | zestawienie tygodnia, miesiąca lub roku przy odczycie i zapisie, nil w starszym JSON 0.17 |
 
 ## Czas i kalendarz
@@ -58,10 +58,10 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Model.swift | `Rules.limit` | PARAMETR | `Int` | min | 480 → sufit pracy łącznie z oczekiwaniem |
 | Model.swift | `Shift.start` | PARAMETR | `Int` | h | 7 / 16 → początek zegara i identyfikacja taryfy |
 | Model.swift | `Game.days` | SYSTEMOWE | `[String]` | dni | Monday…Sunday, indeks 0…6 |
-| Model.swift | `Game.closeDay()` | PARAMETR | `Int` | dni | 7 → zamknięcie tygodnia po niedzieli; na tygodniu kończącym miesiąc (W4, W8, W13…W52) rozlicza jednorazowo miesięczny podatek `Rules.incomeTax` od pełnej podstawy miesiąca, zeruje worked i off, ustawia nowy plan gdy gra trwa |
+| Model.swift | `Game.closeDay()` | PARAMETR | `Int` | dni | 7 → zamknięcie tygodnia po niedzieli; na tygodniu kończącym miesiąc (W4, W8, W13…W52) rozlicza jednorazowo miesięczny podatek `Rules.incomeTax` od pełnej podstawy miesiąca (po koszcie auta, ubezpieczeniu i serwisie), zeruje worked, off i serviced, ustawia nowy plan (oraz `plan[0] = .service`, gdy `servicePending` i gra trwa) |
 | Model.swift | `Game.done` | POCHODNA | `Bool` | — | weeks.count == lifestyles.count, po 52 tygodniach (4 w kontroli) blokuje dalsze działania |
 | Model.swift | `Game.week` | POCHODNA | `Int` | tydz. | min(weeks.count + 1, 52) |
-| Model.swift | `Game.day` | POCHODNA | `Int` | dzień | worked + off, chwilowo 7 przy zamykaniu, po finale 0 |
+| Model.swift | `Game.day` | POCHODNA | `Int` | dzień | worked + off + serviced, chwilowo 7 przy zamykaniu, po finale 0 |
 | Model.swift | `Game.elapsed` | STAN | `Int` | min | 0 → czas jazdy i czekania do shiftLimit, reset przy końcu zmiany |
 | Model.swift | `Game.idle` | STAN | `Int` | min | 0 → suma pozostałych minut dopisanych przez finish bez kursu |
 | Model.swift | `Game.clock` | POCHODNA | `Int` | min | start × 60 + elapsed od północy, bez zmiany 0 |
@@ -119,21 +119,21 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 
 | Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
 |---|---|---|---|---|---|
-| Model.swift | `Choice` | SYSTEMOWE | `String` | opcja | morning/ evening/ off → Morning, Evening, Day off |
-| Model.swift | `Choice.shift` | POCHODNA | `Shift?` | profil | odpowiedni Shift lub nil dla wolnego |
+| Model.swift | `Choice` | SYSTEMOWE | `String` | opcja | morning / evening / off / service → Morning, Evening, Day off, Service |
+| Model.swift | `Choice.shift` | POCHODNA | `Shift?` | profil | odpowiedni Shift albo nil dla off i service |
 | Model.swift | `Shift.name` | SYSTEMOWE | `String` | tekst | Morning / Evening → nazwa zmiany |
 | Model.swift | `Shift.morning` | PARAMETR | `Shift` | profil | stały zestaw pierwszych wartości pól Shift |
 | Model.swift | `Shift.evening` | PARAMETR | `Shift` | profil | stały zestaw drugich wartości pól Shift |
 | Model.swift | `Game.defaultPlan` | PARAMETR | `[Choice]` | tydzień | pięć poranków i dwa dni wolne → początek tygodnia |
-| Model.swift | `Game.plan` | STAN | `[Choice]` | dni | defaultPlan → zmiana przez setPlan, siedem pozycji |
-| Model.swift | `Game.completed` | STAN | `[Choice]` | dni | puste → dopisz rzeczywistą decyzję przy closeDay, do 364 |
-| Model.swift | `Game.planned` | POCHODNA | `Int` | zmiany | liczba pozycji plan poza off, 0…5, obejmuje minione |
-| Model.swift | `Game.editable(_:)` | POCHODNA | `Bool` | — | w trakcie gry poprawny indeks przyszły albo dziś przed startem |
-| Model.swift | `Game.canPlan(_:on:)` | PARAMETR | `Bool` | — | editable i (wolne lub już praca lub planned < 5), startToday także wymaga worked < 5 |
+| Model.swift | `Game.plan` | STAN | `[Choice]` | dni | defaultPlan → zmiana przez setPlan, siedem pozycji; obowiązkowy Service Day wpisuje `.service` z blokadą edycji |
+| Model.swift | `Game.completed` | STAN | `[Choice]` | dni | puste → dopisz rzeczywistą decyzję przy closeDay (w tym `.service`), do 364 |
+| Model.swift | `Game.planned` | POCHODNA | `Int` | zmiany | liczba pozycji plan ze zmianą roboczą (`shift != nil`), 0…5, obejmuje minione, wyklucza `.off` i `.service` |
+| Model.swift | `Game.editable(_:)` | POCHODNA | `Bool` | — | w trakcie gry poprawny indeks niebędący `.service`, przyszły albo dziś przed startem |
+| Model.swift | `Game.canPlan(_:on:)` | PARAMETR | `Bool` | — | `choice != .service`, editable i (wolne lub już zmiana robocza lub planned < 5), startToday wymaga ponadto worked < 5 i `!isServiceToday` |
 | Model.swift | `Game.shift` | STAN | `Shift?` | profil | nil → plan[day].shift przy starcie → nil po finish |
 | Model.swift | `Game.worked` | STAN | `Int` | zmiany | 0…5, +1 po pracy, reset tygodniowy |
 | Model.swift | `Game.off` | STAN | `Int` | dni | 0…7, +1 po odpoczynku, reset tygodniowy |
-| Model.swift | `Game.finishedShifts` | POCHODNA | `Int` | zmiany | completed bez off, 0…260 |
+| Model.swift | `Game.finishedShifts` | POCHODNA | `Int` | zmiany | completed ze zmianą roboczą (`shift != nil`), 0…260, bez `.off` i `.service` |
 
 ## Kursy i księgowość
 
@@ -211,20 +211,20 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Model.swift | `Vehicle.cost(days:shifts:period:offset:)` | POCHODNA | `Int` | gr | Easy 0, Medium rentalGrosz × zmiany, Hard GameCalendar.accrual od installmentGrosz. Okres 28 lub 35 dni, offset to pełne dni miesiąca przed tygodniem |
 | Model.swift | `Game.vehicle` | STAN | `Vehicle` | wariant | Start i reset Easy, setVehicle przed rozpoczęciem roku. Określa koszt auta, ubezpieczenie i profil taryfy |
 | Model.swift | `Game.canSetVehicle` | POCHODNA | `Bool` | blokada | Początkowo true, completed.isEmpty i canSetLifestyle. Blokada po starcie pracy lub pierwszym wolnym |
-| Model.swift | `Game.plannedVehicleGrosz` | POCHODNA | `Int` | gr/okres | bieżący miesiąc, zamknięte zmiany miesiąca + reszta planu z aktywną + 5 za każdy dalszy tydzień miesiąca |
+| Model.swift | `Game.plannedVehicleGrosz` | POCHODNA | `Int` | gr/okres | bieżący miesiąc, zamknięte zmiany miesiąca + reszta planu ze zmianą roboczą (`shift != nil`, bez Service Day) + 5 za każdy dalszy tydzień miesiąca |
 | Model.swift | `Game.plannedInsuranceGrosz` | POCHODNA | `Int` | gr/okres | monthlyInsuranceGrosz dla roku gry, 0 w kontroli 28 dni |
-| Model.swift | `Game.currentMonthTaxableGrosz` | POCHODNA | `Int` | gr | podstawa opodatkowania bieżącego miesiąca: month.netGrosz − vehicleCostGrosz − insuranceGrosz |
+| Model.swift | `Game.currentMonthTaxableGrosz` | POCHODNA | `Int` | gr | podstawa opodatkowania bieżącego miesiąca: month.netGrosz − vehicleCostGrosz − insuranceGrosz − serviceGrosz |
 | Model.swift | `Game.estimatedMonthTaxGrosz` | POCHODNA | `Int` | gr | prognoza 12% podatku otwartego miesiąca (Rules.incomeTax od currentMonthTaxableGrosz); 0 po finale lub w kontroli; niepomniejszająca salda przed końcem miesiąca |
 | Results.swift | `Summary.vehicleCostGrosz` | POCHODNA | `Int?` | gr | Vehicle.cost dla zamkniętych dni i liczby śladów zmian tygodnia, miesiąca lub roku. Od 0.22, wcześniej nil |
 | Results.swift | `Summary.afterVehicleGrosz` | POCHODNA | `Int?` | gr | netGrosz − vehicleCostGrosz. Do 0.21 nil |
-| Results.swift | `Summary.insuranceGrosz` | POCHODNA | `Int?` | gr | Vehicle.insuranceCost dla zamkniętych dni tygodnia, miesiąca lub roku w 0.28 (Easy 240000/rok, Medium 0, Hard 360000/rok); nil przed 0.28 i w kontroli 0.24 |
-| Results.swift | `Summary.taxGrosz` | POCHODNA | `Int?` | gr | faktycznie rozliczony 12% podatek miesięczny w 0.28 (0 w tygodniach niekończących miesiąca i w bieżącym otwartym miesiącu; suma 12 miesięcznych obliczeń w roku); nil przed 0.28 i w kontroli 0.24 |
+| Results.swift | `Summary.insuranceGrosz` | POCHODNA | `Int?` | gr | Vehicle.insuranceCost dla zamkniętych dni tygodnia, miesiąca lub roku od 0.28 (Easy 240000/rok, Medium 0, Hard 360000/rok); nil przed 0.28 i w kontroli 0.24 |
+| Results.swift | `Summary.taxGrosz` | POCHODNA | `Int?` | gr | faktycznie rozliczony 12% podatek miesięczny od 0.28 (0 w tygodniach niekończących miesiąca i w bieżącym otwartym miesiącu; suma 12 miesięcznych obliczeń w roku); nil przed 0.28 i w kontroli 0.24 |
 | Results.swift | `Result.vehicle` | STAN | `Vehicle?` | wariant | Kopia Game.vehicle po 364 dniach. Do 0.21 nil |
 | Results.swift | `Summary.netGrosz` | POCHODNA | `Int` | gr | revenueGrosz − fuelGrosz − feesGrosz |
 | Results.swift | `Summary.endEnergyPercent` | POCHODNA | `Double` | pkt | bieżąca energia na moment zestawienia |
 | Results.swift | `Summary.minimumEnergyPercent` | POCHODNA | `Double` | pkt | minimum z bieżącej energii i endEnergy zmian okresu |
 | Results.swift | `Summary.endFatigue` | POCHODNA | `Double` | pkt | bieżące zmęczenie na moment zestawienia |
-| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.28 dla roku, 0.24 w kontroli 28 dni |
+| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.29 dla roku, 0.24 w kontroli 28 dni |
 | Results.swift | `Result.weeklyLifestyles` | STAN | `[Lifestyle]?` | tygodnie | kopia Game.lifestyles po zakończeniu roku, nil dla starszych zapisów |
 | Results.swift | `Result.shifts` | STAN | `[ShiftTrace]` | zmiany | Game.traces |
 | Results.swift | `Result.forecast` | STAN | `[Weather]` | dni | Game.forecast |
@@ -310,18 +310,19 @@ Zakresy są fikcyjne. Wspólny algorytm SplitMix64 korzysta z osobnego stanu dla
 
 | Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
 |---|---|---|---|---|---|
-| Results.swift | `ScoreBoard` | SYSTEMOWE | `String` | tablica | `current` (`"0.28"`) i `legacy` (`"0.25–0.26"`), rozdziela rankingi po zmianie zasad finansowych bez mieszania wyników |
-| Results.swift | `ScoreBoard.versions` | SYSTEMOWE | `Set<String>` | wersje | `current`: `{"0.28"}`, `legacy`: `{"0.25", "0.26"}` |
+| Results.swift | `ScoreBoard` | SYSTEMOWE | `String` | tablica | `current` (`"0.29"`), `v028` (`"0.28"`) i `legacy` (`"0.25–0.26"`), rozdziela rankingi po zmianach zasad bez mieszania wyników |
+| Results.swift | `ScoreBoard.versions` | SYSTEMOWE | `Set<String>` | wersje | `current`: `{"0.29"}`, `v028`: `{"0.28"}`, `legacy`: `{"0.25", "0.26"}` |
 | Results.swift | `Score.id` | SYSTEMOWE | `UUID` | klucz | Result.id, jeden wpis na grę, przy remisie rosnący tekst UUID |
 | Results.swift | `Score.level` | STAN | `Vehicle` | klasa | Result.vehicle, oddzielne listy Easy, Medium, Hard |
-| Results.swift | `Score.board` | STAN | `ScoreBoard` | tablica | tablica rankingu przypisana do wersji wyniku (`current` dla 0.28, `legacy` dla 0.25–0.26) |
+| Results.swift | `Score.board` | STAN | `ScoreBoard` | tablica | tablica rankingu przypisana do wersji wyniku (`current` dla 0.29, `v028` dla 0.28, `legacy` dla 0.25–0.26) |
 | Results.swift | `Score.date` | STAN | `Date` | czas | Result.completedAt, w interfejsie data lokalna |
 | Results.swift | `Score.balance` | POCHODNA | `Int` | gr | Result.year.living.disposableBalanceGrosz, również ujemne |
-| Results.swift | `Score.currentVersions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.28"}`, zestaw wersji bieżącego rankingu z ubezpieczeniem i 12% podatkiem |
-| Results.swift | `Score.legacyVersions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.25", "0.26"}`, zestaw wersji archiwalnego rankingu bez ubezpieczenia i podatku |
-| Results.swift | `Score.init(_:)` | POCHODNA | `Score?` | wpis | Pełny rok `0.28` (weryfikacja ubezpieczenia, 12 rozliczeń podatku i uzgodnienia tygodni/miesięcy/roku) albo archiwalny `0.25`/`0.26` (bez pól ubezpieczenia i podatku). Inaczej nil |
+| Results.swift | `Score.currentVersions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.29"}`, zestaw wersji bieżącego rankingu z przebiegiem, zużyciem i obowiązkowym serwisem |
+| Results.swift | `Score.v028Versions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.28"}`, zestaw wersji rankingu 0.28 z ubezpieczeniem i 12% podatkiem bez serwisu |
+| Results.swift | `Score.legacyVersions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.25", "0.26"}`, zestaw wersji archiwalnego rankingu bez ubezpieczenia, serwisu i podatku |
+| Results.swift | `Score.init(_:)` | POCHODNA | `Score?` | wpis | Pełny rok `0.29` (weryfikacja odometru, rekordów serwisu, zgodności harmonogramu i zmian, max 5 zmian/tydz., ubezpieczenia, serwisu, 12 rozliczeń podatku i sald co do grosza), `0.28` (bez pól serwisu/odometru) albo archiwalny `0.25`/`0.26`. Inaczej nil |
 | Results.swift | `Score.load(in:board:)` | POCHODNA | `[Score]` | wpisy | Po zapisie odczyt lokalnych JSON wg nazwy pliku (opcjonalny filtr tablicy), pierwszy poprawny wpis UUID, saldo malejąco, remis wg id |
-| Results.swift | `Score.top(_:for:board:)` | PARAMETR | `[Score]` | wpisy | Pierwsze 10 wyników wybranej klasy i tablicy (`current` domyślnie lub `legacy`) po sortowaniu |
+| Results.swift | `Score.top(_:for:board:)` | PARAMETR | `[Score]` | wpisy | Pierwsze 10 wyników wybranej klasy i tablicy (`current` domyślnie, `v028` lub `legacy`) po sortowaniu |
 
 ## Podsumowanie dzienne
 
@@ -367,10 +368,49 @@ Stan oczekiwania przy symulacji tygodnia w interfejsie (15 s z przyciskiem Skip 
 | Model.swift | `WeekSimulation.cancel()` | POCHODNA | `Void` | reset | Anuluje aktywne oczekiwanie i czyści `blockedUntil` bez naliczania tygodnia (np. restart lub zamknięcie widoku) |
 | Taxi.swift | `AppConfig.testMode` | SYSTEMOWE | `Bool` | flaga | `true` dla argumentu `--test-mode` lub `TAXI_TEST_MODE=1`; uruchamia `WeekSimulation` z zerowym oczekiwaniem i zerowym cooldownem |
 
+## Przebieg, zużycie i serwis
+
+Fikcyjne parametry wersji próbnej 0.29 PREVIEW do odbioru L0 (nie stanowią danych rynkowych). Wszystkie trzy auta startują od 0 km. Brak dodatkowych losowań RNG. Zużycie okresowe ma charakter informacyjny (nie zmienia spalania, taryf ani energii). W dniu przekroczenia progu kierowca kończy bieżącą zmianę bez nowych ograniczeń, a kolejny dzień kalendarzowy jest obowiązkowym dniem serwisu bez możliwości obejścia.
+
+| Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
+|---|---|---|---|---|---|
+| Model.swift | `Rules.serviceIntervalTenthsKm` | PARAMETR | `Int` | 0,1km | 150000 (15 000,0 km) → próg dystansu od poprzedniego serwisu wyzwalający obowiązkowy Service Day |
+| Model.swift | `Rules.isServiceDue(distanceTenthsKm:)` | POCHODNA | `Bool` | flaga | `distanceTenthsKm >= serviceIntervalTenthsKm` (false dla 149999, true dla 150000 i wyżej) |
+| Model.swift | `Rules.remainingToServiceTenthsKm(distanceTenthsKm:)` | POCHODNA | `Int` | 0,1km | `max(0, serviceIntervalTenthsKm − distanceTenthsKm)`, dystans pozostały do progu serwisu |
+| Model.swift | `Rules.wearPercent(distanceTenthsKm:)` | POCHODNA | `Double` | % | `min(100, max(0, distanceTenthsKm × 100 / serviceIntervalTenthsKm))`, zużycie okresowe 0…100% wyświetlane w UI |
+| Model.swift | `Vehicle.easyServiceGrosz` | PARAMETR | `Int` | gr/serwis | 60000 (600 PLN) → jednorazowy koszt serwisu Toyota Yaris (Easy) w dniu serwisu |
+| Model.swift | `Vehicle.mediumServiceGrosz` | PARAMETR | `Int` | gr/serwis | 0 → serwis Toyota Corolla (Medium) wliczony w cenę najmu (bez dodatkowej opłaty i bez 70 PLN najmu w dzień serwisu) |
+| Model.swift | `Vehicle.hardServiceGrosz` | PARAMETR | `Int` | gr/serwis | 120000 (1200 PLN) → jednorazowy koszt serwisu Toyota Camry (Hard) w dniu serwisu |
+| Model.swift | `Vehicle.serviceCostGrosz` | POCHODNA | `Int` | gr/serwis | Easy 60000, Medium 0, Hard 120000 → koszt pojedynczego serwisu księgowany jako koszt działalności |
+| Model.swift | `Game.odometerTenthsKm` | STAN | `Int` | 0,1km | 0 na start i reset; przy każdym `drive` rośnie o `ride.tenths` faktycznie wykonanych kursów, przenosi się przez rok (zawsze równy sumie `log.ride.tenths`) |
+| Model.swift | `Game.distanceSinceServiceTenthsKm` | STAN | `Int` | 0,1km | 0 na start, reset i po zamknięciu Service Day; rośnie o `ride.tenths` wykonanych kursów od ostatniego serwisu |
+| Model.swift | `Game.servicePending` | STAN | `Bool` | flaga | false na start i reset; true po osiągnięciu 150000 w roku gry aż do zamknięcia Service Day; po przekroczeniu progu w ostatnim dniu roku pozostaje true bez dnia 365 |
+| Model.swift | `Game.serviceRecords` | STAN | `[ServiceRecord]` | serwisy | pusta na start i reset; chronologiczna lista rekordów wykonanych serwisów w roku |
+| Model.swift | `Game.odometerKm` | POCHODNA | `Double` | km | `odometerTenthsKm / 10`, odometr w kilometrach do wyświetlenia |
+| Model.swift | `Game.distanceSinceServiceKm` | POCHODNA | `Double` | km | `distanceSinceServiceTenthsKm / 10`, przebieg od ostatniego serwisu w km |
+| Model.swift | `Game.remainingToServiceTenthsKm` | POCHODNA | `Int` | 0,1km | `Rules.remainingToServiceTenthsKm(distanceSinceServiceTenthsKm)` |
+| Model.swift | `Game.remainingToServiceKm` | POCHODNA | `Double` | km | `remainingToServiceTenthsKm / 10`, pozostałe km do kolejnego serwisu |
+| Model.swift | `Game.wearPercent` | POCHODNA | `Double` | % | `Rules.wearPercent(distanceSinceServiceTenthsKm)`, zużycie okresowe 0…100% |
+| Model.swift | `Game.isServiceToday` | POCHODNA | `Bool` | flaga | `!done && plan[day] == .service`, blokuje start zmiany i jazdę w dniu serwisu |
+| Model.swift | `Game.serviced` | STAN | `Int` | dni | liczba zamkniętych dni serwisowych w bieżącym tygodniu, reset tygodniowy razem z `worked` i `off` |
+| Model.swift | `Game.completeServiceDay()` | PARAMETR | `Void` | serwis | w obowiązkowym dniu serwisu bez jazdy i bez RNG: dopisuje `ServiceRecord`, zeruje `distanceSinceServiceTenthsKm` i `servicePending`, ustawia `energy = 100` oraz `fatigue = max(0, fatigue − 10 × entertainmentPlan.relief)` (jak dzień wolny) i wywołuje `closeDay()` |
+| Results.swift | `ServiceRecord.week` | STAN | `Int` | tydz. | numer tygodnia (1…52) wykonania serwisu |
+| Results.swift | `ServiceRecord.day` | STAN | `Int` | dzień | indeks dnia tygodnia (0…6) wykonania serwisu |
+| Results.swift | `ServiceRecord.odometerTenthsKm` | STAN | `Int` | 0,1km | łączny przebieg pojazdu w dniu serwisu |
+| Results.swift | `ServiceRecord.distanceSincePreviousServiceTenthsKm` | STAN | `Int` | 0,1km | dystans od poprzedniego serwisu w momencie jego wykonania (≥ 150000) |
+| Results.swift | `ServiceRecord.costGrosz` | STAN | `Int` | gr | jednorazowy koszt zaksięgowany w dniu serwisu (60000 / 0 / 120000) |
+| Results.swift | `Summary.serviceGrosz` | POCHODNA | `Int?` | gr | suma kosztów serwisu w tygodniu, miesiącu lub roku w 0.29 (0 bez serwisu); obniża miesięczną podstawę podatku i saldo rozporządzalne; nil przed 0.29 i w kontroli 0.24 |
+| Results.swift | `Summary.serviceDays` | POCHODNA | `Int?` | dni | liczba wykonanych dni serwisowych w tygodniu, miesiącu lub roku w 0.29 (0 bez serwisu); nil przed 0.29 i w kontroli 0.24 |
+| Results.swift | `Summary.serviceRecords` | POCHODNA | `[ServiceRecord]?` | serwisy | lista rekordów serwisu danego okresu w 0.29 (`[]` bez serwisu); nil przed 0.29 i w kontroli 0.24 |
+| Results.swift | `Result.odometerTenthsKm` | STAN | `Int?` | 0,1km | końcowy przebieg pojazdu w zapisie 0.29 (równy `year.distanceTenthsKm`); nil przed 0.29 i w kontroli 0.24 |
+| Results.swift | `Result.distanceSinceServiceTenthsKm` | STAN | `Int?` | 0,1km | końcowy dystans od ostatniego serwisu w zapisie 0.29; nil przed 0.29 i w kontroli 0.24 |
+| Results.swift | `Result.servicePending` | STAN | `Bool?` | flaga | flaga oczekującego serwisu po ostatnim dniu roku w zapisie 0.29; nil przed 0.29 i w kontroli 0.24 |
+| Results.swift | `Result.serviceRecords` | STAN | `[ServiceRecord]?` | serwisy | kopia `Game.serviceRecords` w zapisie 0.29; nil przed 0.29 i w kontroli 0.24 |
+
 ## Podsumowanie
 
-Liczba unikalnych pozycji — 260. Liczba kategorii — 14.
+Liczba unikalnych pozycji — 293. Liczba kategorii — 15.
 
-Ekonomia — 11, Koszty życia — 21, Czas i kalendarz — 13, Pogoda i prognoza — 16, Losowość i RNG — 6, Gracz i regeneracja — 9, Plan pracy — 15, Kursy i księgowość — 27, Wyniki i zapis — 64, Popyt i dopłata — 13, Rok gry i rozliczenia — 23, Ranking lokalny — 12, Podsumowanie dzienne — 13, Symulacja tygodnia (UI) — 17.
+Ekonomia — 11, Koszty życia — 21, Czas i kalendarz — 13, Pogoda i prognoza — 16, Losowość i RNG — 6, Gracz i regeneracja — 9, Plan pracy — 15, Kursy i księgowość — 27, Wyniki i zapis — 64, Popyt i dopłata — 13, Rok gry i rozliczenia — 23, Ranking lokalny — 13, Podsumowanie dzienne — 13, Symulacja tygodnia (UI) — 17, Przebieg, zużycie i serwis — 32.
 
-PARAMETR — 46, POCHODNA — 110, STAN — 64, SYSTEMOWE — 26, DANE ZEWNĘTRZNE — 1, ROZKŁAD / RNG — 13.
+PARAMETR — 51, POCHODNA — 123, STAN — 78, SYSTEMOWE — 27, DANE ZEWNĘTRZNE — 1, ROZKŁAD / RNG — 13.

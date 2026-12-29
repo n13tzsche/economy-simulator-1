@@ -1,6 +1,6 @@
-# Economy Simulator #1 — Taxi 0.28 PREVIEW
+# Economy Simulator #1 — Taxi 0.29 PREVIEW
 
-Open **Taxi 0.28 PREVIEW.app** on macOS. Play one January–December game year of 52 Monday-to-Sunday weeks (364 days). Each quarter follows a 4/4/5-week calendar. March, June, September and December have 35 days. The other eight months have 28. Energy, fatigue, finances and ride history carry across boundaries. Each week starts with morning shifts on weekdays and a free weekend.
+Open **Taxi 0.29 PREVIEW.app** on macOS. Play one January–December game year of 52 Monday-to-Sunday weeks (364 days). Each quarter follows a 4/4/5-week calendar. March, June, September and December have 35 days. The other eight months have 28. Energy, fatigue, finances, odometer, wear and ride history carry across boundaries. Each week starts with morning shifts on weekdays and a free weekend.
 
 ## Plan your week
 
@@ -29,27 +29,29 @@ Command–Return and both simulations take the first feasible ride from the top,
 
 The **Daily** summary aggregates actually completed rides per day (rides, ride time, distance, revenue, fuel, corporation fees and taxi net) without listing individual historical rides in the UI. Internal ride records and accounting are unchanged. Taxi net is revenue less fuel and corporation fees. All economic parameters are fictional.
 
-## Vehicle financing, insurance and monthly tax
+## Vehicle financing, insurance, service and monthly tax
 
-Choose in the header before starting work or closing day one. The choice locks for the year. New games default to Easy. Each level fixes the car and fare class together. Fuel consumption and the 10% corporation fee rate are shared. The center **Rides** panel shows the active car model and fare class along with a disabled placeholder for future mid-year car/fare changes (no change, purchase or sale mechanics in 0.28 PREVIEW).
+Choose in the header before starting work or closing day one. The choice locks for the year. New games default to Easy. Each level fixes the car and fare class together. Fuel consumption and the 10% corporation fee rate are shared. The center **Rides** panel shows the active car model and fare class, odometer, periodic wear, remaining distance and cost to the next mandatory service, next **Service Day** status, and a disabled placeholder for future mid-year car/fare changes (no change, purchase or sale mechanics in 0.29 PREVIEW).
 
-| Level | Car | Fare | Multiplier | Financing | Own-car insurance |
-|---|---|---|---|---|---|
-| Easy | Toyota Yaris | Basic | 100% | None (own car) | PLN 200 / month (PLN 2,400 / year) |
-| Medium | Toyota Corolla | Comfort | 105% | PLN 70 / shift (rental) | PLN 0 separately (included in rental) |
-| Hard | Toyota Camry | Premium | 110% | PLN 2,000 / month (loan) | PLN 300 / month (PLN 3,600 / year) |
+| Level | Car | Fare | Multiplier | Financing | Own-car insurance | Service (every 15,000 km) |
+|---|---|---|---|---|---|---|
+| Easy | Toyota Yaris | Basic | 100% | None (own car) | PLN 200 / month (PLN 2,400 / year) | PLN 600 / service |
+| Medium | Toyota Corolla | Comfort | 105% | PLN 70 / shift (rental) | PLN 0 separately (included in rental) | PLN 0 separately (included in rental) |
+| Hard | Toyota Camry | Premium | 110% | PLN 2,000 / month (loan) | PLN 300 / month (PLN 3,600 / year) | PLN 1,200 / service |
 
 Apply the class multiplier to the fare after weekday and weather adjustments. Apply any surge last. Round each step half up to whole grosz, then calculate and round the commission from the final price. Class affects all three offers equally in percentage terms. It leaves their order, availability and the automatic choice unchanged. Reports from 0.23 record vehicleModel and tariff. Earlier files retain their original amounts and omit both fields.
 
-- Easy — own car, no financing charge, plus PLN 200 own-car insurance every game month (including months with zero work). Twelve monthly charges total PLN 2,400.
-- Medium — rent for PLN 70 per completed shift, including short shifts and shifts without rides. Days off are free. Insurance is included in the rental (PLN 0 separately). The monthly estimate counts shifts completed this month, the remaining weekly plan and five shifts per remaining week of this month. Only closed shifts accrue rent, at most PLN 18,200 per year.
-- Hard — PLN 2,000 loan installment plus PLN 300 own-car insurance every game month, including months without work. Twelve charges total PLN 24,000 for the loan and PLN 3,600 for insurance.
+- Easy — own car, no financing charge, plus PLN 200 own-car insurance every game month (including months with zero work, PLN 2,400/year) and PLN 600 per mandatory service.
+- Medium — rent for PLN 70 per completed shift, including short shifts and shifts without rides. Days off and mandatory Service Days are free (no PLN 70 shift rental on Service Day). Insurance and service cost are included in the rental (PLN 0 separately), though the mandatory Service Day still blocks driving. The monthly estimate counts shifts completed this month, the remaining weekly plan (excluding Service Days) and five shifts per remaining week of this month.
+- Hard — PLN 2,000 loan installment plus PLN 300 own-car insurance every game month, including months without work (PLN 24,000/year loan, PLN 3,600/year insurance), plus PLN 1,200 per mandatory service.
 
 Both loan installments and own-car insurance accrue daily across 28- and 35-day months using cumulative half-up rounding (`GameCalendar.accrual`), with zero summation drift and exactly 12 monthly charges per year (no 13th charge). In 4-week months insurance is PLN 50/week (Easy) or PLN 75/week (Hard); in 5-week months it is PLN 40/week (Easy) or PLN 60/week (Hard).
 
-**Fictional monthly income tax (12%):** This is a simplified game mechanic, not a Polish tax or legal model. At the end of each of the 12 game months (on the closing Sunday of weeks 4, 8, 13, 17, 21, 26, 30, 34, 39, 43, 47 and 52), the game calculates 12% of the month's positive driver income after fuel, corporation fee, vehicle financing and insurance, and before living costs (`Taxi net − Car − Insurance`). On zero or negative monthly income, tax is 0. Losses do not carry forward across months. Tax is rounded half up to whole grosz once per month — never calculated separately per day or non-closing week — and recorded on the month-closing week so weekly, monthly and annual summaries reconcile exactly. During an open month, **Est. tax** displays a live 12% preview separately from settled **Tax** and is never deducted from disposable balance until month close.
+**Odometer, periodic wear and mandatory vehicle service (fictional preview parameters):** All three cars start a new game at `0.0 km` (current single new-car model). The odometer (`odometerTenthsKm`, stored in integer tenths of a kilometre) sums only actually completed rides — never unchosen offers, idle waiting, days off or service days — carries across days, weeks and months, and resets only on a new game. Periodic wear is displayed explicitly as `0…100%` of `distanceSinceService / 15,000 km` and does not yet alter fuel consumption, fares or energy. Every `15,000.0 km` (`150,000` tenths) driven since the previous service triggers a mandatory **Service Day** with no randomness. On the day the threshold is crossed, the driver finishes the active shift with no new restrictions and no service charge yet. The very next calendar day becomes a mandatory **Service Day** (even if originally planned as a Day off): it cannot be bypassed manually, via autopilot, Skip, day/week simulation or schedule edits; no rides or energy expenditure occur; energy resets to 100 and fatigue drops by `10 × entertainment relief` (identical to a Day off); and the single service charge (`600 / 0 / 1,200 PLN`) is booked on that Service Day. Living costs, loan installments and own-car insurance accrue normally on Service Day, while Medium rental (`70 PLN`) is not charged because no shift is worked. Players may still plan other days of the week up to 5 actually worked shifts, without automatically adding a sixth shift. Completing a Service Day resets `distanceSinceServiceTenthsKm` to `0` while preserving the cumulative odometer. If the threshold is crossed on the final day of the year (Week 52 Sunday, day 363), the game records `servicePending = true` without creating a fictitious day 365 and without booking an unperformed service. These values are fictional preview settings for L0 review, not real-world market data.
 
-The header compares this month's accrued Car and Insurance charges against their monthly plan alongside the live **Est. tax** preview. Car is the financing charge; After car equals Taxi net less Car. Reports from 0.28 add optional `insuranceGrosz` and `taxGrosz` fields to weekly, monthly and annual summaries. Earlier files remain readable without backfilling.
+**Fictional monthly income tax (12%):** This is a simplified game mechanic, not a Polish tax or legal model. At the end of each of the 12 game months (on the closing Sunday of weeks 4, 8, 13, 17, 21, 26, 30, 34, 39, 43, 47 and 52), the game calculates 12% of the month's positive driver income after fuel, corporation fee, vehicle financing, insurance and vehicle service, and before living costs (`Taxi net − Car − Insurance − Service`). Service costs are deductible in the calendar month in which the Service Day actually occurs. On zero or negative monthly income, tax is 0. Losses do not carry forward across months. Tax is rounded half up to whole grosz once per month — never calculated separately per day or non-closing week — and recorded on the month-closing week so weekly, monthly and annual summaries reconcile exactly. During an open month, **Est. tax** displays a live 12% preview separately from settled **Tax** and is never deducted from disposable balance until month close.
+
+The header compares this month's accrued Car, Insurance and Service charges against plans alongside the live **Est. tax** preview. Car is the financing charge; After car equals Taxi net less Car. Reports from 0.28 add optional `insuranceGrosz` and `taxGrosz` fields; reports from 0.29 add optional `serviceGrosz`, `serviceDays` and `serviceRecords` to weekly, monthly and annual summaries plus `odometerTenthsKm`, `distanceSinceServiceTenthsKm`, `servicePending` and `serviceRecords` on the annual report. Earlier files remain readable without backfilling, and 28-day 0.24 control runs retain the legacy result engine.
 
 Future corporation design goal only: rental income plus commission should reach about 110–120% of the installment under representative utilization. Actual totals depend on shifts and fares.
 
@@ -69,9 +71,9 @@ Before the first shift or first day off each week, select food and entertainment
 
 The selected relief percentage scales the reduction in fatigue after work and on days off. Food changes only the base sleep recovery after work. Both daily charges apply on days off.
 
-Disposable balance equals `Taxi net − Car − Insurance − Tax − Living`. Negative balances do not affect work or recovery. Weekly and monthly JSON summaries keep netGrosz as taxi net and add a living object with closedDays and integer amounts in grosz. Housing first appeared in 0.21 and weeklyLifestyles in 0.20. Results from 0.17 lack the living object. Missing fields are never backfilled.
+Disposable balance equals `Taxi net − Car − Insurance − Service − Tax − Living`. Negative balances do not affect work or recovery. Weekly and monthly JSON summaries keep netGrosz as taxi net and add a living object with closedDays and integer amounts in grosz. Housing first appeared in 0.21 and weeklyLifestyles in 0.20. Results from 0.17 lack the living object. Missing fields are never backfilled.
 
-Player (left) and Weekly Calendar (right) share equal width and height in a symmetric layout. Use **Rides** in the center to view the active car/fare, pick from three manual ride offers, start a shift, end the day or rest with Command–Return. Rest & next day processes one day off. On Sundays the same button starts the next week or finishes the year. When only rest days remain, Finish week or Finish year processes them in order. Weekly Calendar keeps simulation controls below the schedule. On Saturday with a free weekend, **Simulate week** processes both rest days and advances to Monday. The lower left reserves a large static **Map** placeholder area (with no animations or external map services) displaying the weekly simulation countdown and **Skip** button; the lower right holds compact, scrollable **Daily**, **Months** and **Weeks** summaries (with quick-scroll controls for wide tables and no individual ride log).
+Player (left) and Weekly Calendar (right) share equal width and height in a symmetric layout. Use **Rides** in the center to view the active car/fare, odometer, wear and service status, pick from three manual ride offers, start a shift, end the day, complete a mandatory Service Day without driving, or rest with Command–Return. Rest & next day processes one day off. On Sundays the same button starts the next week or finishes the year. When only rest days remain, Finish week or Finish year processes them in order. Weekly Calendar keeps simulation controls below the schedule. On Saturday with a free weekend, **Simulate week** processes both rest days and advances to Monday. The lower left reserves a large static **Map** placeholder area (with no animations or external map services) displaying the weekly simulation countdown and **Skip** button; the lower right holds compact, scrollable **Daily**, **Months** and **Weeks** summaries (with quick-scroll controls for wide tables and no individual ride log).
 
 ## Energy and long-term fatigue
 
@@ -99,19 +101,19 @@ Dane Instytutu Meteorologii i Gospodarki Wodnej – Państwowego Instytutu Badaw
 
 ## Reports and local files
 
-The live table shows the current week, month and year to date, separating **Ins.**, settled **Tax**, and the open-month **Est. tax** preview. Switch between **Daily**, **Months** and **Weeks** in the lower right panel for aggregated daily rides and completed periods. Scroll vertically or horizontally (or use the quick-scroll buttons) for additional rows or columns. Hours in period summaries include waiting; daily ride time sums completed rides' wait and drive minutes. Money and activity accumulate. Energy and fatigue show closing values. Minimum energy uses the lowest reading across the period.
+The live table shows the current week, month and year to date, separating **Ins.**, **Svc** (service cost), **Svc d** (service days), settled **Tax**, and the open-month **Est. tax** preview. Switch between **Daily**, **Months** and **Weeks** in the lower right panel for aggregated daily rides and completed periods. Scroll vertically or horizontally (or use the quick-scroll buttons) for additional rows or columns. Hours in period summaries include waiting; daily ride time sums completed rides' wait and drive minutes. Money and activity accumulate. Energy and fatigue show closing values. Minimum energy uses the lowest reading across the period.
 
-The shifts array records each worked shift in order. Weeks start at 1 and weekdays at 0 (Monday). Each record includes shift type, elapsed minutes, completed rides, energy and fatigue at the start, before sleep and after sleep, and the closing reason (limit or exhausted). Weekly and monthly summaries include minimum energy and closing fatigue.
+The shifts array records each worked shift in order. Weeks start at 1 and weekdays at 0 (Monday). Each record includes shift type, elapsed minutes, completed rides, energy and fatigue at the start, before sleep and after sleep, and the closing reason (limit or exhausted). Weekly and monthly summaries include minimum energy, closing fatigue, service costs, service day counts and service records.
 
 After the 52nd Sunday the app writes one JSON file per game under
 `~/Library/Application Support/Economy Simulator 1/Results/` (or `TAXI_RESULTS_DIR` when set for isolated testing).
 The report shows the file path and confirms that the saved data matches the result. If verification fails, check the message and retry before leaving the report.
 
-The annual JSON includes 364 days of actual weather, forecasts, demand and schedule, 52 weekly budgets and summaries, 12 housing choices and monthly summaries, shifts, the annual summary, completion date and game UUID. The season starts at month number 1. The compatibility fields month and housing describe December. Money is in grosz, distance in tenths of a kilometre and time in minutes. In-progress games are not saved.
+The annual JSON includes 364 days of actual weather, forecasts, demand and schedule (including `"Service"` days), 52 weekly budgets and summaries, 12 housing choices and monthly summaries, shifts, odometer and service status (`odometerTenthsKm`, `distanceSinceServiceTenthsKm`, `servicePending`, `serviceRecords`), the annual summary, completion date and game UUID. The season starts at month number 1. The compatibility fields month and housing describe December. Money is in grosz, distance in tenths of a kilometre and time in minutes. In-progress games are not saved.
 
 ## Local top 10
 
-Finish the last Sunday to save and verify your result as version **0.28**. Because 0.28 introduces own-car insurance and the 12% monthly income tax, the local leaderboard keeps **0.28** and **0.25–0.26** legacy years on separate boards without mixing them, while preserving and reading all historical files cleanly. Choose the rules board (`0.28` or `0.25–0.26`) and level (`Easy`, `Medium`, or `Hard`) to view the ten highest annual disposable balances in that class, including negative scores. Entries show the local completion date. A UUID counts once and breaks ties in ascending order. Older 28-day reports remain readable and are excluded. New game starts a fresh January.
+Finish the last Sunday to save and verify your result as version **0.29**. Because 0.29 introduces odometer tracking, periodic wear and mandatory vehicle service, the local leaderboard keeps **0.29**, **0.28** and **0.25–0.26** years on separate boards without mixing them, while preserving and reading all historical files cleanly. Choose the rules board (`0.29`, `0.28` or `0.25–0.26`) and level (`Easy`, `Medium`, or `Hard`) to view the ten highest annual disposable balances in that class, including negative scores. Entries show the local completion date. A UUID counts once and breaks ties in ascending order. Older 28-day reports remain readable and are excluded. New game starts a fresh January.
 
 ## Build and test
 
@@ -119,7 +121,7 @@ Use the macOS Command Line Tools from the project directory.
 
 ~~~sh
 sh build.sh
-open "Taxi 0.28 PREVIEW.app"
+open "Taxi 0.29 PREVIEW.app"
 swiftc -O -module-cache-path .cache Weather.swift Model.swift Results.swift Tests.swift -o .tests && ./.tests
 ~~~
 

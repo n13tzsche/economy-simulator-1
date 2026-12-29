@@ -63,9 +63,18 @@ struct DailySummary: Identifiable, Equatable {
     }
 }
 
+struct ServiceRecord: Codable, Equatable {
+    let week, day: Int
+    let odometerTenthsKm: Int
+    let distanceSincePreviousServiceTenthsKm: Int
+    let costGrosz: Int
+}
+
 struct Summary: Codable, Equatable {
     let vehicleCostGrosz, afterVehicleGrosz: Int? // Absent before 0.22
     let insuranceGrosz, taxGrosz: Int? // Absent before 0.28
+    let serviceGrosz, serviceDays: Int? // Absent before 0.29
+    let serviceRecords: [ServiceRecord]? // Absent before 0.29
     let living: LivingCosts? // Absent in pre-0.18 reports.
     let rides, minutes, distanceTenthsKm: Int
     let revenueGrosz, fuelGrosz, feesGrosz, netGrosz: Int
@@ -88,10 +97,13 @@ struct Summary: Codable, Equatable {
         afterVehicleGrosz=netGrosz-cost
         insuranceGrosz = parts.contains { $0.insuranceGrosz != nil } ? parts.reduce(0){$0+($1.insuranceGrosz ?? 0)} : nil
         taxGrosz = parts.contains { $0.taxGrosz != nil } ? parts.reduce(0){$0+($1.taxGrosz ?? 0)} : nil
+        serviceGrosz = parts.contains { $0.serviceGrosz != nil } ? parts.reduce(0){$0+($1.serviceGrosz ?? 0)} : nil
+        serviceDays = parts.contains { $0.serviceDays != nil } ? parts.reduce(0){$0+($1.serviceDays ?? 0)} : nil
+        serviceRecords = parts.contains { $0.serviceRecords != nil } ? parts.flatMap { $0.serviceRecords ?? [] } : nil
         living=LivingCosts(parts:parts.compactMap(\.living))
     }
 
-    init(_ entries: [Entry], minutes: Int, energy: Double, fatigue: Double, traces: [ShiftTrace], closedDays: Int, plans: [Lifestyle], housing: Tier = .premium, vehicle: Vehicle = .easy, period:Int = Rules.billingPeriodDays, offset:Int = 0, includeInsurance:Bool = false, taxGrosz:Int? = nil) {
+    init(_ entries: [Entry], minutes: Int, energy: Double, fatigue: Double, traces: [ShiftTrace], closedDays: Int, plans: [Lifestyle], housing: Tier = .premium, vehicle: Vehicle = .easy, period:Int = Rules.billingPeriodDays, offset:Int = 0, includeInsurance:Bool = false, taxGrosz:Int? = nil, serviceRecords:[ServiceRecord]? = nil) {
         endFatigue = fatigue
         minimumEnergyPercent = traces.reduce(energy) { min($0, $1.endEnergy) }
         rides = entries.count
@@ -108,7 +120,12 @@ struct Summary: Codable, Equatable {
         let insurance = includeInsurance ? vehicle.insuranceCost(days: closedDays, period:period, offset:offset) : nil
         insuranceGrosz = insurance
         self.taxGrosz = taxGrosz
-        let available = afterCar - (insurance ?? 0) - (taxGrosz ?? 0)
+        self.serviceRecords = serviceRecords
+        let svcDays = serviceRecords.map(\.count)
+        let svcCost = serviceRecords.map { $0.reduce(0) { $0 + $1.costGrosz } }
+        serviceDays = svcDays
+        serviceGrosz = svcCost
+        let available = afterCar - (insurance ?? 0) - (svcCost ?? 0) - (taxGrosz ?? 0)
         living = LivingCosts(days: closedDays, operatingNet: available, plans: plans, housing: housing, period:period, offset:offset)
         endEnergyPercent = energy
     }
@@ -120,6 +137,9 @@ struct Result: Codable, Equatable {
     let monthlyHousing: [Tier]?
     let months: [Summary]?
     let year: Summary?
+    let odometerTenthsKm, distanceSinceServiceTenthsKm: Int? // Absent before 0.29
+    let servicePending: Bool? // Absent before 0.29
+    let serviceRecords: [ServiceRecord]? // Absent before 0.29
     let dailyDemandPercent: [Int]? // Absent through 0.23
     let vehicle: Vehicle?
     let vehicleModel, tariff: String? // Absent through 0.22
@@ -135,11 +155,15 @@ struct Result: Codable, Equatable {
 
     init?(_ game: Game, date:Date = Date()) {
         guard game.done else { return nil }
-        version = game.annual ? "0.28" : "0.24"
+        version = game.annual ? "0.29" : "0.24"
         completedAt = game.annual ? date : nil
         monthlyHousing = game.annual ? game.housingHistory : nil
         months = game.annual ? game.months : nil
         year = game.annual ? game.year : nil
+        odometerTenthsKm = game.annual ? game.odometerTenthsKm : nil
+        distanceSinceServiceTenthsKm = game.annual ? game.distanceSinceServiceTenthsKm : nil
+        servicePending = game.annual ? game.servicePending : nil
+        serviceRecords = game.annual ? game.serviceRecords : nil
         dailyDemandPercent = game.demand.days
         vehicle = game.vehicle
         vehicleModel = game.vehicle.profile.model
@@ -180,12 +204,14 @@ struct Result: Codable, Equatable {
 }
 
 enum ScoreBoard: String, CaseIterable, Equatable {
-    case current = "0.28"
+    case current = "0.29"
+    case v028 = "0.28"
     case legacy = "0.25–0.26"
 
     var versions: Set<String> {
         switch self {
-        case .current: return ["0.28"]
+        case .current: return ["0.29"]
+        case .v028: return ["0.28"]
         case .legacy: return ["0.25", "0.26"]
         }
     }
@@ -193,6 +219,7 @@ enum ScoreBoard: String, CaseIterable, Equatable {
 
 struct Score: Identifiable, Equatable {
     static let currentVersions: Set<String> = ScoreBoard.current.versions
+    static let v028Versions: Set<String> = ScoreBoard.v028.versions
     static let legacyVersions: Set<String> = ScoreBoard.legacy.versions
     let id: UUID
     let level: Vehicle
@@ -204,6 +231,8 @@ struct Score: Identifiable, Equatable {
         let resolvedBoard: ScoreBoard
         if Self.currentVersions.contains(result.version) {
             resolvedBoard = .current
+        } else if Self.v028Versions.contains(result.version) {
+            resolvedBoard = .v028
         } else if Self.legacyVersions.contains(result.version) {
             resolvedBoard = .legacy
         } else {
@@ -223,13 +252,23 @@ struct Score: Identifiable, Equatable {
         switch resolvedBoard {
         case .legacy:
             guard year.insuranceGrosz==nil, year.taxGrosz==nil,
-                  result.weeks.allSatisfy({$0.insuranceGrosz==nil && $0.taxGrosz==nil}),
-                  months.allSatisfy({$0.insuranceGrosz==nil && $0.taxGrosz==nil}),
+                  year.serviceGrosz==nil, year.serviceDays==nil, year.serviceRecords==nil,
+                  result.odometerTenthsKm==nil, result.distanceSinceServiceTenthsKm==nil,
+                  result.servicePending==nil, result.serviceRecords==nil,
+                  result.completedSchedule.allSatisfy({ $0 != .service }),
+                  result.weeks.allSatisfy({$0.insuranceGrosz==nil && $0.taxGrosz==nil && $0.serviceGrosz==nil && $0.serviceDays==nil && $0.serviceRecords==nil}),
+                  months.allSatisfy({$0.insuranceGrosz==nil && $0.taxGrosz==nil && $0.serviceGrosz==nil && $0.serviceDays==nil && $0.serviceRecords==nil}),
                   costs.disposableBalanceGrosz==year.netGrosz-(year.vehicleCostGrosz ?? 0)-costs.totalLivingCostsGrosz
             else { return nil }
-        case .current:
+        case .v028:
             guard let yearIns=year.insuranceGrosz, let yearTax=year.taxGrosz,
-                  yearIns==level.monthlyInsuranceGrosz*12
+                  yearIns==level.monthlyInsuranceGrosz*12,
+                  year.serviceGrosz==nil, year.serviceDays==nil, year.serviceRecords==nil,
+                  result.odometerTenthsKm==nil, result.distanceSinceServiceTenthsKm==nil,
+                  result.servicePending==nil, result.serviceRecords==nil,
+                  result.completedSchedule.allSatisfy({ $0 != .service }),
+                  result.weeks.allSatisfy({$0.serviceGrosz==nil && $0.serviceDays==nil && $0.serviceRecords==nil}),
+                  months.allSatisfy({$0.serviceGrosz==nil && $0.serviceDays==nil && $0.serviceRecords==nil})
             else { return nil }
             var start=0
             for (mIndex, length) in GameCalendar.lengths.enumerated() {
@@ -250,6 +289,102 @@ struct Score: Identifiable, Equatable {
                 start += length
             }
             guard costs.disposableBalanceGrosz==year.netGrosz-(year.vehicleCostGrosz ?? 0)-yearIns-yearTax-costs.totalLivingCostsGrosz
+            else { return nil }
+        case .current:
+            guard let odometer=result.odometerTenthsKm,
+                  let sinceService=result.distanceSinceServiceTenthsKm,
+                  let pending=result.servicePending,
+                  let records=result.serviceRecords,
+                  let yearIns=year.insuranceGrosz, let yearTax=year.taxGrosz,
+                  let yearSvc=year.serviceGrosz, let yearSvcDays=year.serviceDays,
+                  let yearSvcRecords=year.serviceRecords,
+                  result.month == months.last,
+                  odometer >= 0, sinceService >= 0,
+                  odometer == year.distanceTenthsKm,
+                  pending == Rules.isServiceDue(distanceTenthsKm:sinceService),
+                  yearIns == level.monthlyInsuranceGrosz * 12,
+                  yearSvcRecords == records,
+                  yearSvcDays == records.count,
+                  yearSvc == records.reduce(0, { $0 + $1.costGrosz })
+            else { return nil }
+
+            // Validate service records chronology, odometer continuity, cost and schedule alignment.
+            var prevDayIdx = -1
+            var prevOdometer = 0
+            var recordDays = Set<Int>()
+            for rec in records {
+                guard (1...52).contains(rec.week), (0...6).contains(rec.day) else { return nil }
+                let idx = (rec.week - 1) * 7 + rec.day
+                guard idx > prevDayIdx, idx > 0 else { return nil }
+                guard rec.costGrosz == level.serviceCostGrosz,
+                      rec.distanceSincePreviousServiceTenthsKm >= Rules.serviceIntervalTenthsKm,
+                      rec.odometerTenthsKm == prevOdometer + rec.distanceSincePreviousServiceTenthsKm,
+                      result.completedSchedule[idx] == .service,
+                      result.completedSchedule[idx - 1].shift != nil
+                else { return nil }
+                recordDays.insert(idx)
+                prevDayIdx = idx
+                prevOdometer = rec.odometerTenthsKm
+            }
+            guard odometer == prevOdometer + sinceService else { return nil }
+            if pending {
+                guard result.completedSchedule[GameCalendar.days - 1].shift != nil else { return nil }
+            }
+            let scheduledServiceDays = Set(result.completedSchedule.enumerated().compactMap { $0.element == .service ? $0.offset : nil })
+            guard scheduledServiceDays == recordDays else { return nil }
+
+            // Validate shift traces match completed schedule (no shift on service/off days, <= 5 worked/week).
+            var shiftDays = Set<Int>()
+            for trace in result.shifts {
+                guard (1...52).contains(trace.week), (0...6).contains(trace.day), trace.shift.shift != nil else { return nil }
+                let idx = (trace.week - 1) * 7 + trace.day
+                guard shiftDays.insert(idx).inserted,
+                      result.completedSchedule[idx] == trace.shift
+                else { return nil }
+            }
+            let workedCount = result.completedSchedule.filter { $0.shift != nil }.count
+            guard result.shifts.count == workedCount else { return nil }
+
+            var start=0
+            for (mIndex, length) in GameCalendar.lengths.enumerated() {
+                let month=months[mIndex]
+                let monthWeeks=result.weeks[start..<(start+length)]
+                guard let mIns=month.insuranceGrosz, let mTax=month.taxGrosz,
+                      let mSvc=month.serviceGrosz, let mSvcDays=month.serviceDays,
+                      let mSvcRecs=month.serviceRecords, let mLiving=month.living,
+                      mIns == level.monthlyInsuranceGrosz,
+                      mSvcDays == mSvcRecs.count,
+                      mSvc == mSvcRecs.reduce(0, { $0 + $1.costGrosz }),
+                      month == Summary(parts:Array(monthWeeks))
+                else { return nil }
+                let expectedTax=Rules.incomeTax(base:month.netGrosz-(month.vehicleCostGrosz ?? 0)-mIns-mSvc)
+                guard mTax == expectedTax,
+                      mLiving.disposableBalanceGrosz == month.netGrosz - (month.vehicleCostGrosz ?? 0) - mIns - mSvc - mTax - mLiving.totalLivingCostsGrosz
+                else { return nil }
+                for (offset, w) in monthWeeks.enumerated() {
+                    let weekNumber = start + offset + 1
+                    let weekSched = result.completedSchedule[((weekNumber - 1) * 7)..<(weekNumber * 7)]
+                    let weekWorked = weekSched.filter { $0.shift != nil }.count
+                    guard weekWorked <= 5 else { return nil }
+                    let expectedWeekCar = level.cost(days:7, shifts:weekWorked, period:length*7, offset:offset*7)
+                    let expectedWeekIns = level.insuranceCost(days:7, period:length*7, offset:offset*7)
+                    guard let wCar=w.vehicleCostGrosz, wCar == expectedWeekCar,
+                          let wIns=w.insuranceGrosz, wIns == expectedWeekIns,
+                          let wTax=w.taxGrosz,
+                          let wSvc=w.serviceGrosz, let wSvcDays=w.serviceDays,
+                          let wSvcRecs=w.serviceRecords, let wLiving=w.living,
+                          wSvcDays == wSvcRecs.count,
+                          wSvc == wSvcRecs.reduce(0, { $0 + $1.costGrosz }),
+                          wSvcRecs.allSatisfy({ $0.week == weekNumber })
+                    else { return nil }
+                    let expectedWeekTax = (offset == length - 1) ? expectedTax : 0
+                    guard wTax == expectedWeekTax,
+                          wLiving.disposableBalanceGrosz == w.netGrosz - wCar - wIns - wSvc - wTax - wLiving.totalLivingCostsGrosz
+                    else { return nil }
+                }
+                start += length
+            }
+            guard costs.disposableBalanceGrosz == year.netGrosz - (year.vehicleCostGrosz ?? 0) - yearIns - yearSvc - yearTax - costs.totalLivingCostsGrosz
             else { return nil }
         }
 

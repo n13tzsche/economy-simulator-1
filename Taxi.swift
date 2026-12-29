@@ -13,7 +13,7 @@ enum AppConfig {
 
 @main struct Taxi:App {
     var body: some Scene {
-        Window("Taxi Simulator • 0.28 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }
+        Window("Taxi Simulator • 0.29 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }
             .defaultSize(width:1180,height:780)
     }
 }
@@ -177,6 +177,10 @@ struct Dashboard:View {
             Text(value.vehicleCostGrosz.map { number(Double($0)/100) } ?? "–")
             Text(value.afterVehicleGrosz.map { number(Double($0)/100) } ?? "–")
             Text(value.insuranceGrosz.map { number(Double($0)/100) } ?? "–")
+            Text(value.serviceGrosz.map { number(Double($0)/100) } ?? "–")
+                .foregroundStyle((value.serviceGrosz ?? 0) > 0 ? Color.orange : Color.primary)
+            Text(value.serviceDays.map(String.init) ?? "–")
+                .foregroundStyle((value.serviceDays ?? 0) > 0 ? Color.orange : Color.secondary)
             Group {
                 if let tip = taxTooltip {
                     Text(value.taxGrosz.map { number(Double($0)/100) } ?? "–").help(tip)
@@ -220,6 +224,8 @@ struct Dashboard:View {
                 Text("Car")
                 Text("After car")
                 Text("Ins.").id("col_tax")
+                Text("Svc").help("Vehicle service costs")
+                Text("Svc d").help("Completed mandatory service days")
                 Text("Tax")
                 if showEstimate {
                     Text("Est. tax*")
@@ -413,6 +419,8 @@ struct Dashboard:View {
             } else {
                 Text("Year complete").font(.headline)
                 Text("\(g.finishedShifts) shifts   ·   "+time(g.totalMinutes)+" h").font(.callout)
+                Text("Odo \(number(g.odometerKm,1)) km · \(g.serviceRecords.count) svc" + (g.servicePending ? " · Pending" : ""))
+                    .font(.caption).foregroundStyle(g.servicePending ? Color.orange : Color.secondary)
             }
             Spacer(minLength:0)
             if let costs=g.month.living {
@@ -439,12 +447,18 @@ struct Dashboard:View {
                         .help("Settled 12% monthly income tax deducted from disposable balance.")
                     } else {
                         HStack(spacing:3) {
-                            Text("Year ins.").font(.caption).foregroundStyle(.secondary)
+                            Text("Ins.").font(.caption).foregroundStyle(.secondary)
                             Spacer(minLength:2)
                             Text(money(g.year.insuranceGrosz ?? 0)).font(.caption.bold())
                         }
                         HStack(spacing:3) {
-                            Text("Year tax").font(.caption).foregroundStyle(.secondary)
+                            Text("Svc").font(.caption).foregroundStyle(.secondary)
+                            Spacer(minLength:2)
+                            Text(money(g.year.serviceGrosz ?? 0)).font(.caption.bold())
+                                .foregroundStyle((g.year.serviceGrosz ?? 0) > 0 ? Color.orange : Color.primary)
+                        }
+                        HStack(spacing:3) {
+                            Text("Tax").font(.caption).foregroundStyle(.secondary)
                             Spacer(minLength:2)
                             Text(money(g.year.taxGrosz ?? 0)).font(.caption.bold())
                         }
@@ -491,6 +505,7 @@ struct Dashboard:View {
     func dayRow(_ i:Int, compact:Bool) -> some View {
         let weather=g.shownWeather(i)
         let current=i==g.day
+        let isService=g.plan[i] == .service
         let slotW:CGFloat = compact ? 40 : 53
         return GridRow {
             HStack(spacing:3) {
@@ -498,16 +513,27 @@ struct Dashboard:View {
                 if current { Text("Today").font(.caption2.bold()) }
                 if !g.editable(i) { Image(systemName:"lock.fill").font(.caption2) }
             }.frame(width:compact ? 72 : 76,alignment:.leading)
-             .foregroundColor(current ? gold : .white).gridColumnAlignment(.leading)
-            slot(i,.morning,slotW)
-            slot(i,.evening,slotW)
-            slot(i,.off,slotW)
+             .foregroundColor(isService ? .orange : (current ? gold : .white)).gridColumnAlignment(.leading)
+            if isService {
+                Label(compact ? "Service" : "Service Day",systemImage:"wrench.and.screwdriver.fill")
+                    .font(.caption2.bold())
+                    .foregroundStyle(.orange)
+                    .frame(width:slotW*3 + (compact ? 0 : 10),height:21)
+                    .background(Color.orange.opacity(0.16),in:RoundedRectangle(cornerRadius:5))
+                    .overlay(RoundedRectangle(cornerRadius:5).stroke(Color.orange.opacity(0.45),lineWidth:1))
+                    .gridCellColumns(3)
+                    .help("Mandatory Service Day (every 15,000 km) — no driving, rests like Day off.")
+            } else {
+                slot(i,.morning,slotW)
+                slot(i,.evening,slotW)
+                slot(i,.off,slotW)
+            }
             HStack(spacing:4) {
                 Image(systemName:weather.symbol).frame(width:compact ? 14 : 18)
                 Text(weather.rawValue)
             }.frame(width:compact ? 50 : 63,alignment:.leading).gridColumnAlignment(.leading)
              .help(i>g.day ? "Forecast" : "Actual weather")
-            Text(g.shownDemand(i)).font(.caption.monospacedDigit())
+            Text(g.shownDemand(i)).font((compact ? Font.caption2 : Font.caption).monospacedDigit())
                 .foregroundColor(current ? gold : .secondary)
         }.font(compact ? .caption : .callout).lineLimit(1).opacity(i<g.day ? 0.72 : 1)
     }
@@ -556,27 +582,70 @@ struct Dashboard:View {
         return g.week == 52 ? "Finish year" : "Rest & start next week"
     }
 
+    var serviceTitle:String {
+        if g.day < 6 { return "Complete service & next day" }
+        return g.week == 52 ? "Complete service & finish year" : "Complete service & next week"
+    }
+
+    var serviceCostShort:String {
+        g.vehicle.serviceCostGrosz == 0 ? "0 PLN (incl.)" : "\(g.vehicle.serviceCostGrosz/100) PLN"
+    }
+
+    var nextServiceDayText:String {
+        if g.isServiceToday { return "Today (\(Game.days[g.day].prefix(3)))" }
+        if g.servicePending {
+            if g.done { return "Pending after year end" }
+            if g.day + 1 < 7 { return "Tomorrow (\(Game.days[g.day + 1].prefix(3)))" }
+            if g.week < g.lifestyles.count { return "Tomorrow (W\(g.week + 1)·Mon)" }
+            return "After year end"
+        }
+        return "in \(number(g.remainingToServiceKm,1)) km"
+    }
+
     var rides:some View {
-        VStack(spacing:6) {
+        VStack(spacing:5) {
             HStack {
                 Label("Rides",systemImage:"car.fill").font(.headline)
                 Spacer()
                 Text(g.vehicle.rawValue).font(.caption.bold()).foregroundStyle(.secondary)
             }
-            VStack(spacing:4) {
+            VStack(spacing:3) {
                 HStack(spacing:4) {
                     Text(g.vehicle.profile.model).font(.caption.bold())
                     Text("·").foregroundStyle(.secondary)
                     Text("\(g.vehicle.profile.tariff) fare (\(g.vehicle.profile.percent)%)")
                         .font(.caption.bold()).foregroundStyle(gold)
                 }.lineLimit(1)
+                HStack(spacing:4) {
+                    Text("Odo \(number(g.odometerKm,1)) km").font(.caption2.bold())
+                    Spacer(minLength:2)
+                    Text("Wear \(number(g.wearPercent,1))%")
+                        .font(.caption2.bold())
+                        .foregroundStyle(g.wearPercent >= 90 || g.servicePending ? Color.orange : Color.mint)
+                }.lineLimit(1)
+                ProgressView(value:g.wearPercent,total:100)
+                    .tint(g.wearPercent >= 90 || g.servicePending ? .orange : gold)
+                    .controlSize(.mini)
+                    .accessibilityLabel("Periodic wear")
+                    .accessibilityValue(number(g.wearPercent,1)+"%")
+                HStack(spacing:4) {
+                    Text(g.isServiceToday || g.servicePending
+                         ? "Service: \(nextServiceDayText)"
+                         : "To svc: \(number(g.remainingToServiceKm,1)) km")
+                        .font(.caption2)
+                        .fontWeight(g.isServiceToday || g.servicePending ? .bold : .regular)
+                        .foregroundStyle(g.isServiceToday || g.servicePending ? Color.orange : Color.secondary)
+                    Spacer(minLength:2)
+                    Text(serviceCostShort).font(.caption2).foregroundStyle(.secondary)
+                }.lineLimit(1)
+                 .help("Mandatory service every 15,000 km since previous service. Cost charged once on Service Day.")
                 Button {} label: {
                     Label("Change car / fare · Coming soon",systemImage:"lock.fill")
                         .font(.caption2)
                         .frame(maxWidth:.infinity)
                 }
                 .buttonStyle(.bordered).controlSize(.mini).disabled(true)
-                .accessibilityLabel("Change car or fare, unavailable in 0.28 PREVIEW")
+                .accessibilityLabel("Change car or fare, unavailable in 0.29 PREVIEW")
                 .help("Mid-year car and fare changes are planned for a future version.")
             }
             .padding(.horizontal,8).padding(.vertical,5)
@@ -598,7 +667,7 @@ struct Dashboard:View {
                                 Text(g.canDrive(i) ? "Drive →" : "Won’t fit").font(.caption2.bold())
                                     .foregroundColor(allowed ? gold : .secondary)
                             }
-                        }.font(.caption).padding(.horizontal,8).padding(.vertical,5)
+                        }.font(.caption).padding(.horizontal,8).padding(.vertical,4)
                          .background(allowed ? gold.opacity(0.15) : Color.gray.opacity(0.1),in:RoundedRectangle(cornerRadius:7))
                          .overlay(RoundedRectangle(cornerRadius:7).stroke(allowed ? gold.opacity(0.45) : .clear,lineWidth:1))
                          .contentShape(Rectangle())
@@ -610,6 +679,20 @@ struct Dashboard:View {
                     .buttonStyle(EndDayAction())
                     .disabled(busy)
                     .help("End today's shift and wait remaining time")
+            } else if g.isServiceToday {
+                Label("Service Day",systemImage:"wrench.and.screwdriver.fill")
+                    .font(.title3.bold()).foregroundStyle(.orange)
+                Text(g.vehicle.serviceCostGrosz > 0
+                     ? "Mandatory · \(money(g.vehicle.serviceCostGrosz)) · No driving"
+                     : "Mandatory · Included in rental (0 PLN) · No driving")
+                    .font(.caption.bold()).foregroundStyle(.orange.opacity(0.9))
+                Text("Rest & fatigue relief as Day off · Resets 15,000 km counter")
+                    .font(.caption2).foregroundStyle(.secondary)
+                Button(serviceTitle){run{$0.completeServiceDay()}}
+                    .buttonStyle(PrimaryAction())
+                    .disabled(busy)
+                    .keyboardShortcut(!busy ? KeyboardShortcut(.return,modifiers:.command) : nil)
+                    .help("Complete mandatory Service Day without driving (⌘ Return)")
             } else if let s=g.plan[g.day].shift {
                 Text(s.name).font(.title3.bold())
                 Text(time(s.start*60)+" – "+time(s.start*60+s.availableMinutes(energy:g.energy)))
@@ -634,7 +717,7 @@ struct Dashboard:View {
             Spacer(minLength:0)
         }.multilineTextAlignment(.center).padding(10)
          .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
-         .background(gold.opacity(0.055),in:RoundedRectangle(cornerRadius:12))
+         .background((g.isServiceToday ? Color.orange : gold).opacity(0.065),in:RoundedRectangle(cornerRadius:12))
     }
 
     func vehicleTerms(_ option:Vehicle) -> String {
@@ -647,9 +730,9 @@ struct Dashboard:View {
 
     func vehicleHelp(_ option:Vehicle) -> String {
         switch option {
-        case .easy: return "Own car · No financing charge · Own-car insurance \(Vehicle.easyInsuranceGrosz/100) PLN/month"
-        case .medium: return "Rental \(Vehicle.rentalGrosz/100) PLN/shift · Insurance included in rental (0 separate)"
-        case .hard: return "Loan \(Vehicle.installmentGrosz/100) PLN/month · Own-car insurance \(Vehicle.hardInsuranceGrosz/100) PLN/month"
+        case .easy: return "Own car · No financing · Insurance \(Vehicle.easyInsuranceGrosz/100) PLN/mo · Service \(Vehicle.easyServiceGrosz/100) PLN / 15,000 km"
+        case .medium: return "Rental \(Vehicle.rentalGrosz/100) PLN/shift · Insurance & service included (0 separate) · Mandatory Service Day / 15,000 km"
+        case .hard: return "Loan \(Vehicle.installmentGrosz/100) PLN/mo · Insurance \(Vehicle.hardInsuranceGrosz/100) PLN/mo · Service \(Vehicle.hardServiceGrosz/100) PLN / 15,000 km"
         }
     }
 
@@ -685,10 +768,10 @@ struct Dashboard:View {
                         .help(vehicleHelp(g.vehicle))
                 }
                 if g.done {
-                    Text("Year · Car \(money(g.year.vehicleCostGrosz ?? 0)) · Ins \(money(g.year.insuranceGrosz ?? 0)) · Tax \(money(g.year.taxGrosz ?? 0))")
+                    Text("Year · Car \(money(g.year.vehicleCostGrosz ?? 0)) · Ins \(money(g.year.insuranceGrosz ?? 0)) · Svc \(money(g.year.serviceGrosz ?? 0)) (\(g.year.serviceDays ?? 0)d) · Tax \(money(g.year.taxGrosz ?? 0))")
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 } else {
-                    Text("Car/mo \(number(Double(g.month.vehicleCostGrosz ?? 0)/100))/\(g.plannedVehicleGrosz/100) · Ins/mo \(number(Double(g.month.insuranceGrosz ?? 0)/100))/\(g.plannedInsuranceGrosz/100) · Est. tax \(money(g.estimatedMonthTaxGrosz))")
+                    Text("Car/mo \(number(Double(g.month.vehicleCostGrosz ?? 0)/100))/\(g.plannedVehicleGrosz/100) · Ins \(number(Double(g.month.insuranceGrosz ?? 0)/100))/\(g.plannedInsuranceGrosz/100) · Svc \(number(Double(g.month.serviceGrosz ?? 0)/100)) · Est. tax \(money(g.estimatedMonthTaxGrosz))")
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             }.frame(maxWidth:.infinity)
@@ -700,6 +783,9 @@ struct Dashboard:View {
                 if let s=g.shift {
                     Text(s.name+"   "+time(g.clock)).bold()
                     Text(time(g.elapsed)+" / "+time(g.shiftLimit)+"   ·   Rides today: \(g.log.filter{$0.week==g.week && $0.day==g.day}.count)").font(.callout)
+                } else if !g.done && g.isServiceToday {
+                    Label("Service Day",systemImage:"wrench.and.screwdriver.fill").font(.callout.bold()).foregroundStyle(.orange)
+                    Label(g.today.weather.rawValue,systemImage:g.today.weather.symbol).font(.caption).foregroundStyle(.secondary)
                 } else if !g.done {
                     Text("Today's weather").foregroundStyle(.secondary).font(.callout)
                     Label(g.today.weather.rawValue,systemImage:g.today.weather.symbol).bold()
@@ -757,7 +843,7 @@ struct Dashboard:View {
                             .help("Finish waiting and run the weekly simulation now")
                     } else {
                         Text("Map area reserved").font(.callout.bold())
-                        Text("Static placeholder · No live map in 0.28 PREVIEW")
+                        Text("Static placeholder · No live map in 0.29 PREVIEW")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -771,7 +857,7 @@ struct Dashboard:View {
                 Text(g.done ? "Year complete" : "\(Game.days[g.day]) · \(g.today.weather.rawValue)")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Text(g.done ? "\(g.log.count) rides" : "Demand \(g.todayDemand)%")
+                Text(g.done ? "\(g.log.count) rides · \(number(g.odometerKm,1)) km" : "Demand \(g.todayDemand)% · Odo \(number(g.odometerKm,1)) km")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -801,8 +887,8 @@ struct Dashboard:View {
                         HStack(spacing:3) {
                             Button("◀") { scrollProxy.scrollTo("col_start", anchor: .leading) }
                                 .help("Scroll to Period & Revenue")
-                            Button("Ins/Tax") { scrollProxy.scrollTo("col_tax", anchor: .center) }
-                                .help("Scroll to Insurance & Tax columns")
+                            Button("Ins/Svc/Tax") { scrollProxy.scrollTo("col_tax", anchor: .center) }
+                                .help("Scroll to Insurance, Service & Tax columns")
                             Button("▶") { scrollProxy.scrollTo("col_end", anchor: .trailing) }
                                 .help("Scroll to Living, Disposable & Fatigue")
                         }
@@ -849,6 +935,9 @@ struct Dashboard:View {
                 Text("Could not save or verify result: "+error).foregroundColor(.orange)
             }
             if let result=finalResult {
+                Text("Odometer \(number(g.odometerKm,1)) km · Services \(g.serviceRecords.count) (\(money(g.year.serviceGrosz ?? 0)))" + (g.servicePending ? " · Service pending after year end" : ""))
+                    .font(.caption.bold())
+                    .foregroundStyle(g.servicePending ? Color.orange : Color.secondary)
                 Text(saved ? "Result saved and verified" : "Result file").font(.headline)
                 Text(result.file(in:Result.folder).path).font(.caption).textSelection(.enabled)
             }
@@ -857,10 +946,10 @@ struct Dashboard:View {
                     Text("Local top 10").bold()
                     Picker("Rules",selection:$rankingBoard) {
                         ForEach(ScoreBoard.allCases,id:\.self) { board in Text(board.rawValue).tag(board) }
-                    }.labelsHidden().pickerStyle(.segmented).frame(width:140)
+                    }.labelsHidden().pickerStyle(.segmented).frame(width:215)
                     Picker("Level",selection:$rankingLevel) {
                         ForEach(Vehicle.allCases,id:\.self) { level in Text(level.rawValue).tag(level) }
-                    }.labelsHidden().pickerStyle(.segmented).frame(width:210)
+                    }.labelsHidden().pickerStyle(.segmented).frame(width:200)
                 }
                 let leaders=Score.top(scores,for:rankingLevel,board:rankingBoard)
                 if rankingError { Text("Could not read local results.") }
@@ -903,7 +992,7 @@ struct Dashboard:View {
                 if !notice.isEmpty { Text(notice).foregroundColor(gold).font(.caption) }
                 VStack(alignment:.leading,spacing:2) {
                     HStack {
-                        Text("Live totals (PLN) · Disposable = Taxi net − Car − Ins. − Tax − Living")
+                        Text("Live totals (PLN) · Disposable = Taxi net − Car − Ins. − Service − Tax − Living")
                             .font(.caption2).foregroundStyle(.secondary)
                         Spacer()
                         if !g.done {
@@ -920,7 +1009,7 @@ struct Dashboard:View {
                 }
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
                 HStack {
-                    Text("8 L/100 km · 6.50 PLN/L · Corp. fee 10% · Tax 12%/mo · Ins. 200/0/300 PLN/mo · Fictional rates").foregroundStyle(.secondary)
+                    Text("8 L/100 km · 6.50 PLN/L · Fee 10% · Tax 12%/mo · Ins. 200/0/300 · Svc 15k km (600/0/1200) · Fictional").foregroundStyle(.secondary)
                     Spacer()
                     Button("Weather info"){showSource.toggle()}
                         .popover(isPresented:$showSource){

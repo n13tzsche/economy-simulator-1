@@ -60,8 +60,18 @@ enum Rules {
     static let billingPeriodDays=28
     static let limit=480
     static let taxRatePercent=12
+    static let serviceIntervalTenthsKm=150_000
     static func incomeTax(base:Int) -> Int {
         base > 0 ? (base * taxRatePercent + 50) / 100 : 0
+    }
+    static func isServiceDue(distanceTenthsKm:Int) -> Bool {
+        distanceTenthsKm >= serviceIntervalTenthsKm
+    }
+    static func remainingToServiceTenthsKm(distanceTenthsKm:Int) -> Int {
+        max(0, serviceIntervalTenthsKm - distanceTenthsKm)
+    }
+    static func wearPercent(distanceTenthsKm:Int) -> Double {
+        min(100, max(0, Double(distanceTenthsKm) * 100 / Double(serviceIntervalTenthsKm)))
     }
     static func fatigueGain(_ spent:Double) -> Double { spent/10 + 0.15*max(0,spent-50) }
     static func beforeSleep(fatigue:Double, spent:Double) -> Double {
@@ -98,12 +108,12 @@ struct Entry:Identifiable, Equatable {
     let id:Int, week:Int, day:Int, end:Int, ride:Ride
 }
 enum Choice:String, Codable, CaseIterable {
-    case morning="Morning", evening="Evening", off="Day off"
+    case morning="Morning", evening="Evening", off="Day off", service="Service"
     var shift:Shift? {
         switch self {
         case .morning: return .morning
         case .evening: return .evening
-        case .off: return nil
+        case .off, .service: return nil
         }
     }
 }
@@ -121,12 +131,23 @@ enum Vehicle: String, Codable, CaseIterable {
     static let installmentGrosz = 200000
     static let easyInsuranceGrosz = 20000
     static let hardInsuranceGrosz = 30000
+    static let easyServiceGrosz = 60000
+    static let mediumServiceGrosz = 0
+    static let hardServiceGrosz = 120000
 
     var monthlyInsuranceGrosz: Int {
         switch self {
         case .easy: return Self.easyInsuranceGrosz
         case .medium: return 0
         case .hard: return Self.hardInsuranceGrosz
+        }
+    }
+
+    var serviceCostGrosz: Int {
+        switch self {
+        case .easy: return Self.easyServiceGrosz
+        case .medium: return Self.mediumServiceGrosz
+        case .hard: return Self.hardServiceGrosz
         }
     }
 
@@ -152,7 +173,7 @@ struct Game:Equatable {
         if canSetVehicle { vehicle = choice }
     }
     var plannedVehicleGrosz: Int {
-        let remaining = done ? 0 : plan[day...].filter { $0 != .off }.count + (monthStart + monthDays/7 - week)*5
+        let remaining = done ? 0 : plan[day...].filter { $0.shift != nil }.count + (monthStart + monthDays/7 - week)*5
         return vehicle.cost(days:monthDays, shifts:traces.filter{$0.week>monthStart}.count + remaining, period:monthDays)
     }
     var plannedInsuranceGrosz: Int {
@@ -160,11 +181,21 @@ struct Game:Equatable {
     }
     var currentMonthTaxableGrosz: Int {
         let m = month
-        return m.netGrosz - (m.vehicleCostGrosz ?? 0) - (m.insuranceGrosz ?? 0)
+        return m.netGrosz - (m.vehicleCostGrosz ?? 0) - (m.insuranceGrosz ?? 0) - (m.serviceGrosz ?? 0)
     }
     var estimatedMonthTaxGrosz: Int {
         annual && !done ? Rules.incomeTax(base: currentMonthTaxableGrosz) : 0
     }
+    private(set) var odometerTenthsKm = 0
+    private(set) var distanceSinceServiceTenthsKm = 0
+    private(set) var servicePending = false
+    private(set) var serviceRecords = [ServiceRecord]()
+    var odometerKm: Double { Double(odometerTenthsKm) / 10 }
+    var distanceSinceServiceKm: Double { Double(distanceSinceServiceTenthsKm) / 10 }
+    var remainingToServiceTenthsKm: Int { Rules.remainingToServiceTenthsKm(distanceTenthsKm: distanceSinceServiceTenthsKm) }
+    var remainingToServiceKm: Double { Double(remainingToServiceTenthsKm) / 10 }
+    var wearPercent: Double { Rules.wearPercent(distanceTenthsKm: distanceSinceServiceTenthsKm) }
+    var isServiceToday: Bool { !done && plan[day] == .service }
 
     static let defaultPlan:[Choice]=[.morning,.morning,.morning,.morning,.morning,.off,.off]
     private(set) var plan=Game.defaultPlan
@@ -191,16 +222,16 @@ struct Game:Equatable {
         LivingCosts(days:monthDays,operatingNet:0,plans:Array(lifestyles[monthStart..<(monthStart+monthDays/7)]),housing:housing,period:monthDays).totalLivingCostsGrosz
     }
     let forecast:[Weather]
-    var planned:Int { plan.filter{$0 != .off}.count }
+    var planned:Int { plan.filter{$0.shift != nil}.count }
     func shownWeather(_ index:Int) -> Weather {
         let offset=(week-1)*7+index
         return done || index<=day ? season.days[offset].weather : forecast[offset]
     }
     func editable(_ index:Int) -> Bool {
-        !done && plan.indices.contains(index) && (index>day || (index==day && shift==nil))
+        !done && plan.indices.contains(index) && plan[index] != .service && (index>day || (index==day && shift==nil))
     }
     func canPlan(_ choice:Choice, on index:Int) -> Bool {
-        editable(index) && (choice == .off || plan[index] != .off || planned<5)
+        choice != .service && editable(index) && (choice == .off || plan[index].shift != nil || planned<5)
     }
     mutating func setPlan(_ choice:Choice, on index:Int){
         guard canPlan(choice,on:index) else { return }
@@ -209,7 +240,7 @@ struct Game:Equatable {
     let id=UUID()
     var weeks=[Summary]()
     var week:Int { min(weeks.count+1,lifestyles.count) }
-    var finishedShifts:Int { completed.filter{$0 != .off}.count }
+    var finishedShifts:Int { completed.filter{$0.shift != nil}.count }
     private(set) var traces=[ShiftTrace]()
     private(set) var fatigue=0.0
     private var startEnergy=100.0
@@ -236,13 +267,14 @@ struct Game:Equatable {
         let shifts=traces.filter{$0.week==week}
         let count=shifts.reduce(0){$0+$1.rides}
         let active=shift == nil ? 0 : log.reversed().prefix{$0.week==week && $0.day==day}.count
+        let weekServices = annual ? serviceRecords.filter{$0.week==week} : nil
         return Summary(Array(log.suffix(count+active)), minutes:shifts.reduce(elapsed){$0+$1.minutes},
                        energy:energy, fatigue:fatigue, traces:shifts, closedDays:day, plans:[lifestyle],
                        housing:housing, vehicle:vehicle, period:monthDays, offset:(week-1-monthStart)*7,
-                       includeInsurance:annual, taxGrosz:taxGrosz)
+                       includeInsurance:annual, taxGrosz:taxGrosz, serviceRecords:weekServices)
     }
     static let days=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"]
-    var worked=0, off=0, elapsed=0, idle=0
+    var worked=0, off=0, serviced=0, elapsed=0, idle=0
     var energy=100.0
     var shift:Shift?
     private(set) var offers=[Ride]()
@@ -280,7 +312,7 @@ struct Game:Equatable {
         self.season=season
     }
     var today:Conditions { season.days[done ? season.days.count-1 : weeks.count*7+day] }
-    var day:Int { worked+off }
+    var day:Int { worked+off+serviced }
     var done:Bool { weeks.count==lifestyles.count }
     var clock:Int { (shift?.start ?? 0)*60+elapsed }
     var totalMinutes:Int { traces.reduce(elapsed){$0+$1.minutes} }
@@ -323,14 +355,33 @@ struct Game:Equatable {
         if firstAvailable == nil { finish() }
     }
     mutating func startToday(){
-        guard !done, shift==nil, worked<5, let s=plan[day].shift else{return}
+        guard !done, shift==nil, worked<5, !isServiceToday, let s=plan[day].shift else{return}
         startEnergy=energy
         shift=s
         if energy<=0 { finish(); return }
         offer()
     }
+    mutating func completeServiceDay(){
+        guard !done, shift==nil, isServiceToday else { return }
+        serviceRecords.append(ServiceRecord(
+            week:week,
+            day:day,
+            odometerTenthsKm:odometerTenthsKm,
+            distanceSincePreviousServiceTenthsKm:distanceSinceServiceTenthsKm,
+            costGrosz:vehicle.serviceCostGrosz
+        ))
+        distanceSinceServiceTenthsKm = 0
+        servicePending = false
+        energy = 100
+        fatigue = max(0, fatigue - 10 * lifestyle.entertainment.entertainmentPlan.relief)
+        closeDay()
+    }
     mutating func simulateDay(){
         guard !done else {return}
+        if shift==nil && isServiceToday {
+            completeServiceDay()
+            return
+        }
         if shift==nil && plan[day] == .off {
             energy=100
             fatigue=max(0,fatigue-10*lifestyle.entertainment.entertainmentPlan.relief)
@@ -357,6 +408,12 @@ struct Game:Equatable {
         let r=offers[index]
         advance(r.time,s)
         log.append(Entry(id:log.count+1,week:week,day:day,end:clock,ride:r))
+        odometerTenthsKm += r.tenths
+        distanceSinceServiceTenthsKm += r.tenths
+        if annual && Rules.isServiceDue(distanceTenthsKm:distanceSinceServiceTenthsKm) {
+            servicePending = true
+            if day + 1 < 7 { plan[day + 1] = .service }
+        }
         if energy==0 { finish() } else { offer() }
     }
     mutating func finish(){
@@ -382,14 +439,18 @@ struct Game:Equatable {
     private mutating func closeDay(){
         let choice=plan[day]
         completed.append(choice)
-        if choice == .off { off+=1 } else { worked+=1 }
+        switch choice {
+        case .off: off+=1
+        case .service: serviced+=1
+        case .morning, .evening: worked+=1
+        }
         if day==7 {
             let baseWeek=weekSummary(taxGrosz: annual ? 0 : nil)
             let isMonthEnd=annual && (weeks.count+1 == monthStart + monthDays/7)
             let summary:Summary
             if isMonthEnd {
                 let fullMonth=Summary(parts:Array(weeks.dropFirst(monthStart)) + [baseWeek])
-                let taxableBase=fullMonth.netGrosz - (fullMonth.vehicleCostGrosz ?? 0) - (fullMonth.insuranceGrosz ?? 0)
+                let taxableBase=fullMonth.netGrosz - (fullMonth.vehicleCostGrosz ?? 0) - (fullMonth.insuranceGrosz ?? 0) - (fullMonth.serviceGrosz ?? 0)
                 summary=weekSummary(taxGrosz:Rules.incomeTax(base:taxableBase))
             } else {
                 summary=baseWeek
@@ -397,7 +458,11 @@ struct Game:Equatable {
             weeks.append(summary)
             worked=0
             off=0
-            if !done { plan=Game.defaultPlan }
+            serviced=0
+            if !done {
+                plan=Game.defaultPlan
+                if annual && servicePending { plan[0] = .service }
+            }
         }
     }
     mutating func simulate(){
