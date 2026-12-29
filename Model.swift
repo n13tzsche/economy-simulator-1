@@ -118,14 +118,25 @@ struct Ride:Equatable {
     let minutes:Int, wait:Int, tenths:Int, farePercent:Int
     var conditions:Conditions = .dry
     private(set) var vehicle: Vehicle = .easy
+    private(set) var carModel: CarModel = .yaris
     private(set) var surgePercent: Int = 0
+    init(minutes:Int, wait:Int, tenths:Int, farePercent:Int, conditions:Conditions = .dry, vehicle:Vehicle = .easy, carModel:CarModel? = nil, surgePercent:Int = 0) {
+        self.minutes = minutes
+        self.wait = wait
+        self.tenths = tenths
+        self.farePercent = farePercent
+        self.conditions = conditions
+        self.vehicle = vehicle
+        self.carModel = carModel ?? vehicle.startingCar
+        self.surgePercent = surgePercent
+    }
     var km:Double { Double(tenths)/10 }
     var fullFare:Int { Int(((Rules.base + km*Rules.rate)*100).rounded()) }
     // Amounts in grosz. Round each charge half up before computing the next.
     var fare:Int {
         let weekdayFare = (fullFare * farePercent + 50) / 100
         let weatherFare = (weekdayFare * conditions.farePercent + 50) / 100
-        let classFare = (weatherFare * vehicle.profile.percent + 50) / 100
+        let classFare = (weatherFare * carModel.farePercent + 50) / 100
         return (classFare * (100 + surgePercent) + 50) / 100
     }
     var fee:Int { (fare + 5) / 10 }
@@ -145,43 +156,151 @@ enum Choice:String, Codable, CaseIterable {
         }
     }
 }
+enum CarModel: String, Codable, CaseIterable {
+    case yaris = "Toyota Yaris"
+    case corolla = "Toyota Corolla"
+    case camry = "Toyota Camry"
+
+    static let resaleRatePercent = 80
+    static let yarisCatalogGrosz = 4_000_000
+    static let corollaCatalogGrosz = 6_500_000
+    static let camryCatalogGrosz = 9_500_000
+    static let yarisInsuranceGrosz = 20_000
+    static let corollaInsuranceGrosz = 25_000
+    static let camryInsuranceGrosz = 30_000
+    static let yarisServiceGrosz = 60_000
+    static let corollaServiceGrosz = 90_000
+    static let camryServiceGrosz = 120_000
+
+    var tierRank: Int {
+        switch self {
+        case .yaris: return 0
+        case .corolla: return 1
+        case .camry: return 2
+        }
+    }
+
+    var tariff: String {
+        switch self {
+        case .yaris: return "Basic"
+        case .corolla: return "Comfort"
+        case .camry: return "Premium"
+        }
+    }
+
+    var farePercent: Int {
+        switch self {
+        case .yaris: return 100
+        case .corolla: return 105
+        case .camry: return 110
+        }
+    }
+
+    var catalogPriceGrosz: Int {
+        switch self {
+        case .yaris: return Self.yarisCatalogGrosz
+        case .corolla: return Self.corollaCatalogGrosz
+        case .camry: return Self.camryCatalogGrosz
+        }
+    }
+
+    var resaleValueGrosz: Int {
+        (catalogPriceGrosz * Self.resaleRatePercent + 50) / 100
+    }
+
+    var ownedMonthlyInsuranceGrosz: Int {
+        switch self {
+        case .yaris: return Self.yarisInsuranceGrosz
+        case .corolla: return Self.corollaInsuranceGrosz
+        case .camry: return Self.camryInsuranceGrosz
+        }
+    }
+
+    var ownedServiceCostGrosz: Int {
+        switch self {
+        case .yaris: return Self.yarisServiceGrosz
+        case .corolla: return Self.corollaServiceGrosz
+        case .camry: return Self.camryServiceGrosz
+        }
+    }
+
+    var upgradeOptions: [CarModel] {
+        Self.allCases.filter { $0.tierRank > self.tierRank }
+    }
+
+    func netUpgradeCostGrosz(from current: CarModel) -> Int {
+        catalogPriceGrosz - current.resaleValueGrosz
+    }
+}
+
+enum CarUpgradeBlock: Equatable {
+    case notAnnual
+    case gameDone
+    case rentalNotOwned
+    case loanLocked
+    case alreadyTopClass
+    case servicePending
+    case notMonthStart
+    case invalidTarget
+    case insufficientFunds(shortfallGrosz: Int)
+}
+
 enum Vehicle: String, Codable, CaseIterable {
     case easy = "Easy", medium = "Medium", hard = "Hard"
-    var profile: (model: String, tariff: String, percent: Int) {
+
+    var startingCar: CarModel {
         switch self {
-        case .easy: return ("Toyota Yaris", "Basic", 100)
-        case .medium: return ("Toyota Corolla", "Comfort", 105)
-        case .hard: return ("Toyota Camry", "Premium", 110)
+        case .easy: return .yaris
+        case .medium: return .corolla
+        case .hard: return .camry
         }
+    }
+
+    var canTradeCars: Bool { self == .easy }
+
+    var profile: (model: String, tariff: String, percent: Int) {
+        let car = startingCar
+        return (car.rawValue, car.tariff, car.farePercent)
     }
 
     static let rentalGrosz = 7000
     static let installmentGrosz = 200000
-    static let easyInsuranceGrosz = 20000
-    static let hardInsuranceGrosz = 30000
-    static let easyServiceGrosz = 60000
+    static let easyInsuranceGrosz = CarModel.yarisInsuranceGrosz
+    static let hardInsuranceGrosz = CarModel.camryInsuranceGrosz
+    static let easyServiceGrosz = CarModel.yarisServiceGrosz
     static let mediumServiceGrosz = 0
-    static let hardServiceGrosz = 120000
+    static let hardServiceGrosz = CarModel.camryServiceGrosz
+
+    func monthlyInsuranceGrosz(for car: CarModel) -> Int {
+        switch self {
+        case .medium: return 0
+        case .easy, .hard: return car.ownedMonthlyInsuranceGrosz
+        }
+    }
 
     var monthlyInsuranceGrosz: Int {
+        monthlyInsuranceGrosz(for: startingCar)
+    }
+
+    func serviceCostGrosz(for car: CarModel) -> Int {
         switch self {
-        case .easy: return Self.easyInsuranceGrosz
-        case .medium: return 0
-        case .hard: return Self.hardInsuranceGrosz
+        case .medium: return Self.mediumServiceGrosz
+        case .easy, .hard: return car.ownedServiceCostGrosz
         }
     }
 
     var serviceCostGrosz: Int {
-        switch self {
-        case .easy: return Self.easyServiceGrosz
-        case .medium: return Self.mediumServiceGrosz
-        case .hard: return Self.hardServiceGrosz
-        }
+        serviceCostGrosz(for: startingCar)
+    }
+
+    func insuranceCost(for car: CarModel, days: Int, period:Int = Rules.billingPeriodDays, offset:Int = 0) -> Int {
+        let monthly = monthlyInsuranceGrosz(for: car)
+        guard monthly > 0 else { return 0 }
+        return GameCalendar.accrual(monthly, offset:offset, days:days, period:period)
     }
 
     func insuranceCost(days: Int, period:Int = Rules.billingPeriodDays, offset:Int = 0) -> Int {
-        guard monthlyInsuranceGrosz > 0 else { return 0 }
-        return GameCalendar.accrual(monthlyInsuranceGrosz,offset:offset,days:days,period:period)
+        insuranceCost(for: startingCar, days: days, period: period, offset: offset)
     }
 
     func cost(days: Int, shifts: Int, period:Int = Rules.billingPeriodDays, offset:Int = 0) -> Int {
@@ -196,16 +315,133 @@ enum Vehicle: String, Codable, CaseIterable {
 
 struct Game:Equatable {
     private(set) var vehicle: Vehicle = .easy
-    var canSetVehicle: Bool { completed.isEmpty && canSetLifestyle }
+    private(set) var activeCar: CarModel = .yaris
+    private(set) var monthlyCars: [CarModel]
+    private(set) var carTransactions = [CarTransaction]()
+    private(set) var carHistory: [CarHistoryEntry]
+    var canSetVehicle: Bool { completed.isEmpty && carTransactions.isEmpty && canSetLifestyle }
     mutating func setVehicle(_ choice: Vehicle) {
-        if canSetVehicle { vehicle = choice }
+        if canSetVehicle {
+            vehicle = choice
+            activeCar = choice.startingCar
+            for i in 0..<monthlyCars.count { monthlyCars[i] = activeCar }
+            carHistory = [CarHistoryEntry.starting(vehicle: choice)]
+        }
+    }
+    var activeMonthlyInsuranceGrosz: Int { vehicle.monthlyInsuranceGrosz(for: activeCar) }
+    var activeServiceCostGrosz: Int { vehicle.serviceCostGrosz(for: activeCar) }
+    var disposableBalanceGrosz: Int { year.living?.disposableBalanceGrosz ?? 0 }
+    var ownedCarValueGrosz: Int { annual && vehicle == .easy ? activeCar.resaleValueGrosz : 0 }
+    var carMarketBlock: CarUpgradeBlock? {
+        guard annual else { return .notAnnual }
+        guard !done else { return .gameDone }
+        if vehicle == .medium { return .rentalNotOwned }
+        if vehicle == .hard { return .loanLocked }
+        if activeCar.upgradeOptions.isEmpty { return .alreadyTopClass }
+        if servicePending || isServiceToday { return .servicePending }
+        if !(week == monthStart + 1 && day == 0 && shift == nil) { return .notMonthStart }
+        return nil
+    }
+    func carUpgradeBlock(to target: CarModel) -> CarUpgradeBlock? {
+        if let block = carMarketBlock { return block }
+        guard target.tierRank > activeCar.tierRank else { return .invalidTarget }
+        let available = disposableBalanceGrosz
+        let sale = activeCar.resaleValueGrosz
+        let purchase = target.catalogPriceGrosz
+        if available + sale < purchase {
+            return .insufficientFunds(shortfallGrosz: purchase - (available + sale))
+        }
+        return nil
+    }
+    func canUpgradeCar(to target: CarModel) -> Bool {
+        carUpgradeBlock(to: target) == nil
+    }
+    var hasAffordableUpgradeNow: Bool {
+        activeCar.upgradeOptions.contains(where: canUpgradeCar)
+    }
+    @discardableResult
+    mutating func upgradeCar(to target: CarModel) -> Bool {
+        guard carUpgradeBlock(to: target) == nil else { return false }
+        let txId = carTransactions.count / 2 + 1
+        let soldCar = activeCar
+        let salePrice = soldCar.resaleValueGrosz
+        let purchasePrice = target.catalogPriceGrosz
+        let cashBefore = disposableBalanceGrosz
+        let cashAfterSale = cashBefore + salePrice
+        let cashAfterPurchase = cashAfterSale - purchasePrice
+        let currentMonth = monthIndex + 1
+
+        let saleEntry = CarTransaction(
+            transactionId: txId,
+            sequence: carTransactions.count + 1,
+            kind: .sale,
+            week: week,
+            month: currentMonth,
+            day: day,
+            carModel: soldCar,
+            amountGrosz: salePrice,
+            signedCashFlowGrosz: salePrice,
+            carOdometerTenthsKm: activeCarOdometerTenthsKm,
+            totalOdometerTenthsKm: odometerTenthsKm,
+            cashBeforeTransactionGrosz: cashBefore,
+            cashAfterEntryGrosz: cashAfterSale
+        )
+        let purchaseEntry = CarTransaction(
+            transactionId: txId,
+            sequence: carTransactions.count + 2,
+            kind: .purchase,
+            week: week,
+            month: currentMonth,
+            day: day,
+            carModel: target,
+            amountGrosz: purchasePrice,
+            signedCashFlowGrosz: -purchasePrice,
+            carOdometerTenthsKm: 0,
+            totalOdometerTenthsKm: odometerTenthsKm,
+            cashBeforeTransactionGrosz: cashBefore,
+            cashAfterEntryGrosz: cashAfterPurchase
+        )
+        carTransactions.append(saleEntry)
+        carTransactions.append(purchaseEntry)
+
+        let lastIdx = carHistory.count - 1
+        carHistory[lastIdx].soldAtWeek = week
+        carHistory[lastIdx].soldAtMonth = currentMonth
+        carHistory[lastIdx].salePriceGrosz = salePrice
+        carHistory[lastIdx].saleTransactionId = txId
+
+        carHistory.append(CarHistoryEntry(
+            index: carHistory.count + 1,
+            carModel: target,
+            tariff: target.tariff,
+            farePercent: target.farePercent,
+            financing: vehicle,
+            acquisitionKind: .cashPurchase,
+            startWeek: week,
+            startMonth: currentMonth,
+            soldAtWeek: nil,
+            soldAtMonth: nil,
+            odometerTenthsKm: 0,
+            serviceCount: 0,
+            serviceCostGrosz: 0,
+            purchasePriceGrosz: purchasePrice,
+            salePriceGrosz: nil,
+            purchaseTransactionId: txId,
+            saleTransactionId: nil
+        ))
+
+        activeCar = target
+        activeCarOdometerTenthsKm = 0
+        distanceSinceServiceTenthsKm = 0
+        for i in monthIndex..<monthlyCars.count { monthlyCars[i] = target }
+        return true
     }
     var plannedVehicleGrosz: Int {
         let remaining = done ? 0 : plan[day...].filter { $0.shift != nil }.count + (monthStart + monthDays/7 - week)*5
         return vehicle.cost(days:monthDays, shifts:traces.filter{$0.week>monthStart}.count + remaining, period:monthDays)
     }
     var plannedInsuranceGrosz: Int {
-        annual ? vehicle.monthlyInsuranceGrosz : 0
+        annual ? activeMonthlyInsuranceGrosz : 0
     }
     var currentMonthTaxableGrosz: Int {
         let m = month
@@ -215,10 +451,12 @@ struct Game:Equatable {
         annual && !done ? Rules.incomeTax(base: currentMonthTaxableGrosz) : 0
     }
     private(set) var odometerTenthsKm = 0
+    private(set) var activeCarOdometerTenthsKm = 0
     private(set) var distanceSinceServiceTenthsKm = 0
     private(set) var servicePending = false
     private(set) var serviceRecords = [ServiceRecord]()
     var odometerKm: Double { Double(odometerTenthsKm) / 10 }
+    var activeCarOdometerKm: Double { Double(activeCarOdometerTenthsKm) / 10 }
     var distanceSinceServiceKm: Double { Double(distanceSinceServiceTenthsKm) / 10 }
     var remainingToServiceTenthsKm: Int { Rules.remainingToServiceTenthsKm(distanceTenthsKm: distanceSinceServiceTenthsKm) }
     var remainingToServiceKm: Double { Double(remainingToServiceTenthsKm) / 10 }
@@ -297,11 +535,16 @@ struct Game:Equatable {
         let count=shifts.reduce(0){$0+$1.rides}
         let active=shift == nil ? 0 : log.reversed().prefix{$0.week==week && $0.day==day}.count
         let weekServices = annual ? serviceRecords.filter{$0.week==week} : nil
+        let weekTx = annual ? carTransactions.filter{$0.week==week} : []
+        let saleRev = annual ? weekTx.filter{$0.kind == .sale}.reduce(0){$0+$1.amountGrosz} : nil
+        let buyExp = annual ? weekTx.filter{$0.kind == .purchase}.reduce(0){$0+$1.amountGrosz} : nil
         return Summary(Array(log.suffix(count+active)), minutes:shifts.reduce(elapsed){$0+$1.minutes},
                        energy:energy, fatigue:fatigue, traces:shifts, closedDays:day, plans:[lifestyle],
-                       housing:housing, vehicle:vehicle, period:monthDays, offset:(week-1-monthStart)*7,
+                       housing:housing, vehicle:vehicle, carModel: annual ? activeCar : nil,
+                       financing: annual ? vehicle : nil, period:monthDays, offset:(week-1-monthStart)*7,
                        includeInsurance:annual, taxGrosz:taxGrosz, serviceRecords:weekServices,
-                       endRating: annual ? rating : nil)
+                       endRating: annual ? rating : nil,
+                       carSaleRevenueGrosz:saleRev, carPurchaseExpenseGrosz:buyExp)
     }
     static let days=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"]
     var worked=0, off=0, serviced=0, elapsed=0, idle=0
@@ -337,8 +580,11 @@ struct Game:Equatable {
     }
     init(seed:UInt64, season:Season = Season(), forecastSeed:UInt64 = .random(in:.min ... .max), demand:Demand = Demand()) {
         precondition(season.days.count==demand.days.count)
+        let monthCount = season.days.count==GameCalendar.days ? 12 : 1
         lifestyles=Array(repeating:Lifestyle(),count:season.days.count/7)
-        housingHistory=Array(repeating:.premium,count:season.days.count==GameCalendar.days ? 12 : 1)
+        housingHistory=Array(repeating:.premium,count:monthCount)
+        monthlyCars=Array(repeating:.yaris,count:monthCount)
+        carHistory=[CarHistoryEntry.starting(vehicle:.easy)]
         self.demand=demand
         forecast=Forecast.generate(for:season,seed:forecastSeed)
         self.seed=seed
@@ -386,7 +632,7 @@ struct Game:Equatable {
             let adjustedWait = annual ? Demand.wait(baseWait, at:occupancy) : Demand.wait(baseWait, at:todayDemand)
             offers.append(Ride(minutes:conditions.drivingMinutes(minutes), wait:adjustedWait,
                 tenths:Int((Double(minutes*s.speed)/6).rounded()),
-                farePercent:s.farePercent(day:day), conditions:conditions, vehicle:vehicle, surgePercent:todaySurge))
+                farePercent:s.farePercent(day:day), conditions:conditions, vehicle:vehicle, carModel:activeCar, surgePercent:todaySurge))
         }
         if firstAvailable == nil { finish() }
     }
@@ -399,13 +645,18 @@ struct Game:Equatable {
     }
     mutating func completeServiceDay(){
         guard !done, shift==nil, isServiceToday else { return }
+        let svcCost = activeServiceCostGrosz
         serviceRecords.append(ServiceRecord(
             week:week,
             day:day,
             odometerTenthsKm:odometerTenthsKm,
             distanceSincePreviousServiceTenthsKm:distanceSinceServiceTenthsKm,
-            costGrosz:vehicle.serviceCostGrosz
+            costGrosz:svcCost,
+            carModel: annual ? activeCar : nil,
+            activeCarOdometerTenthsKm: annual ? activeCarOdometerTenthsKm : nil
         ))
+        carHistory[carHistory.count - 1].serviceCount += 1
+        carHistory[carHistory.count - 1].serviceCostGrosz += svcCost
         distanceSinceServiceTenthsKm = 0
         servicePending = false
         energy = 100
@@ -445,7 +696,9 @@ struct Game:Equatable {
         advance(r.time,s)
         log.append(Entry(id:log.count+1,week:week,day:day,end:clock,ride:r))
         odometerTenthsKm += r.tenths
+        activeCarOdometerTenthsKm += r.tenths
         distanceSinceServiceTenthsKm += r.tenths
+        carHistory[carHistory.count - 1].odometerTenthsKm += r.tenths
         if annual && Rules.isServiceDue(distanceTenthsKm:distanceSinceServiceTenthsKm) {
             servicePending = true
             if day + 1 < 7 { plan[day + 1] = .service }

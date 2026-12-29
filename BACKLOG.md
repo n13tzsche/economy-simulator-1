@@ -1,5 +1,5 @@
 # Economy Simulator #1 — backlog
-Stan: 29.12.2026 — etap **v0.30 PREVIEW** (ocena kierowcy, jakość zmiany z długotrwałego zmęczenia i efektywne obłożenie) wdrożony lokalnie do odbioru L0. Pozostałe iteracje pozostają otwarte. Szczegóły kolejnych parametrów wymagają decyzji L0 przed wdrożeniem.
+Stan: 29.12.2026 — etap **v0.31 PREVIEW** (rynek samochodów i gotówkowa przesiadka na wyższą klasę dla Easy) wdrożony lokalnie do odbioru L0. Pozostałe iteracje pozostają otwarte. Szczegóły kolejnych parametrów wymagają decyzji L0 przed wdrożeniem.
 
 ## Najbliższa korekta UX (zrealizowana w v0.28 PREVIEW)
 - [x] Zamienić miejscami dolne panele: duży obszar obecnej historii dziennej przeznaczyć na statyczną mapę po lewej na dole, mały obszar obecnej mapy na kompaktowe, czytelnie przewijane podsumowania dzienne, tygodniowe i miesięczne po prawej (bez historii pojedynczych kursów).
@@ -10,11 +10,10 @@ Stan: 29.12.2026 — etap **v0.30 PREVIEW** (ocena kierowcy, jakość zmiany z d
 - [ ] Powrót do trwającej rozgrywki po zamknięciu aplikacji, w tym w środku zmiany. Zachować stan ekonomii, kalendarza, ofert i RNG; odróżnić zapis aktywnej gry od rankingu ukończonych lat.
 - Decyzja L0: pomijamy tę iterację na razie; nie wdrażamy przed kolejnymi elementami modelu.
 
-## v0.28 — ekonomia własności pojazdu i rozwój auta (ETAP 1: koszty własności i podatek WDROŻONY w 0.28 PREVIEW; rozwój auta OTWARTY)
+## v0.28 — ekonomia własności pojazdu i rozwój auta (ETAP 1 WDROŻONY w 0.28 PREVIEW; ETAP 2: rynek aut gotówkowych WDROŻONY w 0.31 PREVIEW; wycena dynamiczna / spłata kredytu OTWARTY)
 - [x] Rozdzielić koszty eksploatacji od fikcyjnego podatku (12% od dodatniego dochodu miesięcznego po paliwie, prowizji, koszcie auta i ubezpieczeniu, przed kosztami życia; half-up do grosza; raz na koniec każdego z 12 miesięcy bez przenoszenia strat; oddzielna prognoza bieżącego miesiąca bez podwójnego odliczania) i ubezpieczenia własnego samochodu (Easy 200 PLN/mies. = 2400 PLN/rok, Medium 0 PLN osobno — wliczone w najem, Hard 300 PLN/mies. = 3600 PLN/rok; narastanie dzienne 28/35 dni, także bez pracy). Zapis JSON `0.28` i rozdzielone rankingi `0.28` vs archiwalne `0.25–0.26`.
-- [ ] Dostępność kupna lub zmiany samochodu zależna od poziomu trudności/formy posiadania. Własny samochód najpierw sprzedać, dopiero potem kupić następny. Dodać możliwość zakupu nowego auta oraz księgowanie sprzedaży i zakupu.
-- [ ] Zachować obecne trzy typy auta i trzy taryfy; ustalić kwalifikację pojazdu do taryfy.
-- Otwarte (kolejny etap): ceny aut, wartość przy odsprzedaży, zasady wcześniejszej spłaty/zmiany kredytu, możliwości najemcy i moment transakcji. Nie kalibrować zysków na siłę.
+- [x] Rozdzielić startowy poziom trudności/finansowanie (niezmienny dla rankingu) od aktywnego modelu i taryfy auta; uruchomić gotówkowy rynek aut w **v0.31 PREVIEW** dla Easy (Yaris→Corolla/Camry, Corolla→Camry na 1. dniu miesiąca przed startem zmiany/zamknięciem dnia, nie przy `servicePending`, atomowy zapis sprzedaży 80% i zakupu katalogowego, bez długu, przepływy kapitałowe poza podstawą 12% podatku, osobna wartość posiadanego auta 80%, reset przebiegu aktywnego auta przy zachowaniu łącznego przebiegu kariery i pełnej historii poprzednich aut; ubezpieczenie 250 PLN/mies. i serwis 900 PLN dla gotówkowej Corolli). Medium (najem) i Hard (rata kredytu) zablokowane do kolejnych etapów. Zapis JSON `0.31` i odrębne rankingi `0.31` / `0.30` / `0.29` / `0.28` / `0.25–0.26`.
+- [ ] v0.32+: wycena dynamiczna przy odsprzedaży zależna od przebiegu/zużycia, zasady wcześniejszej spłaty/zmiany kredytu (Hard) oraz ewentualna ścieżka zmiany formy posiadania dla najemcy (Medium). Nie kalibrować zysków na siłę.
 
 ## v0.29 — przebieg, zużycie i serwis (WDROŻONY w 0.29 PREVIEW do odbioru L0; awarie/wycena OTWARTY)
 - [x] Zapisywać przebieg pojazdu od 0 km (aktualny model jednego nowego auta) w całkowitych dziesiątych km z faktycznie wykonanych kursów, przenosić licznik między dniami/tygodniami/miesiącami i resetować tylko na nową grę.

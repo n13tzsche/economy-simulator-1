@@ -1,6 +1,7 @@
 import Foundation
 @main struct Tests {
  static func main() throws {
+    try v031Tests()
     try v030Tests()
     try v029Tests()
     try v028Tests()
@@ -1155,7 +1156,7 @@ extension Tests {
             g.simulateDay();g.simulateWeek();g.finish();g.startToday()
             precondition(g==closed)
             let result=Result(g,date:date)!
-            precondition(result.version=="0.30" && result.year==g.year && result.monthlyHousing==g.housingHistory && result.finalRating==g.rating && Score(result)?.date==date)
+            precondition(result.version=="0.31" && result.year==g.year && result.monthlyHousing==g.housingHistory && result.finalRating==g.rating && Score(result)?.date==date)
             try result.save(in:folder)
             try result.save(in:folder)
             g.reset()
@@ -1448,7 +1449,7 @@ extension Tests {
         precondition(sNormal.begin(canSimulate:!gNormal.done,now:tN+10) == .ignored)
         precondition(sSkip.begin(canSimulate:!gSkip.done,now:tS+10) == .ignored)
         precondition(sTest.begin(canSimulate:!gTest.done,now:0) == .ignored)
-        precondition(rNormal!.version=="0.30" && rSkip!.version=="0.30" && rTest!.version=="0.30")
+        precondition(rNormal!.version=="0.31" && rSkip!.version=="0.31" && rTest!.version=="0.31")
         precondition(rNormal!.year==rSkip!.year && rSkip!.year==rTest!.year)
         let savedFiles=try FileManager.default.contentsOfDirectory(atPath:folder.path)
         precondition(savedFiles.count==3)
@@ -1569,7 +1570,7 @@ extension Tests {
             precondition(sumMonthlyTax > Rules.incomeTax(base:annualBase))
         }
 
-        // 5. Separated 0.30 vs 0.29 vs 0.28 vs 0.25/0.26 leaderboards + legacy JSON decoding + tamper rejection.
+        // 5. Separated 0.31 vs 0.30 vs 0.29 vs 0.28 vs 0.25/0.26 leaderboards + legacy JSON decoding + tamper rejection.
         let folder = URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
             .appendingPathComponent(".build/v028-rank-"+UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:folder) }
@@ -1577,20 +1578,45 @@ extension Tests {
         let date = Date(timeIntervalSinceReferenceDate:822000000)
 
         for option in Vehicle.allCases {
-            // Low-work year (<15,000 km, 0 services) so we can cleanly derive equivalent 0.29, 0.28 and 0.25/0.26 JSONs too.
+            // Low-work year (<15,000 km, 0 services, 0 trades) so we can cleanly derive equivalent 0.30, 0.29, 0.28 and 0.25/0.26 JSONs too.
             var g = Game(yearSeed:300 + UInt64(Vehicle.allCases.firstIndex(of:option)!), weatherSeed:400, forecastSeed:500, demandSeed:600)
             g.setVehicle(option)
             for _ in 0..<52 {
                 for d in 0..<7 { g.setPlan(d < 1 ? .morning : .off, on:d) }
                 g.simulateWeek()
             }
-            let r30 = Result(g, date:date)!
-            precondition(r30.version == "0.30" && r30.serviceRecords!.isEmpty && r30.odometerTenthsKm! < Rules.serviceIntervalTenthsKm)
-            try r30.save(in:folder)
-            let s30 = Score(r30)!
-            precondition(s30.board == .current && s30.balance == g.year.living!.disposableBalanceGrosz)
+            let r31 = Result(g, date:date)!
+            precondition(r31.version == "0.31" && r31.serviceRecords!.isEmpty && r31.odometerTenthsKm! < Rules.serviceIntervalTenthsKm)
+            try r31.save(in:folder)
+            let s31 = Score(r31)!
+            precondition(s31.board == .current && s31.balance == g.year.living!.disposableBalanceGrosz)
+
+            func stripV31Fields(_ dict: inout [String:Any]) {
+                dict.removeValue(forKey:"startingVehicleModel")
+                dict.removeValue(forKey:"startingTariff")
+                dict.removeValue(forKey:"activeCarModel")
+                dict.removeValue(forKey:"activeCarOdometerTenthsKm")
+                dict.removeValue(forKey:"ownedCarValueGrosz")
+                dict.removeValue(forKey:"monthlyCars")
+                dict.removeValue(forKey:"monthlyFinancing")
+                dict.removeValue(forKey:"carHistory")
+                dict.removeValue(forKey:"carTransactions")
+                func stripCar(_ summaryAny:Any) -> [String:Any] {
+                    var s = summaryAny as! [String:Any]
+                    s.removeValue(forKey:"carSaleRevenueGrosz")
+                    s.removeValue(forKey:"carPurchaseExpenseGrosz")
+                    s.removeValue(forKey:"carModel")
+                    s.removeValue(forKey:"financing")
+                    return s
+                }
+                dict["weeks"] = (dict["weeks"] as! [Any]).map(stripCar)
+                dict["months"] = (dict["months"] as! [Any]).map(stripCar)
+                dict["month"] = stripCar(dict["month"]!)
+                dict["year"] = stripCar(dict["year"]!)
+            }
 
             func stripV30Fields(_ dict: inout [String:Any]) {
+                stripV31Fields(&dict)
                 dict.removeValue(forKey:"finalRating")
                 func stripRating(_ summaryAny:Any) -> [String:Any] {
                     var s = summaryAny as! [String:Any]
@@ -1609,10 +1635,19 @@ extension Tests {
                     return t
                 }
             }
-            // Craft valid 0.29 JSON (without 0.30 rating fields), 0.28 JSON (without 0.29/0.30 fields), and legacy 0.25/0.26 JSON
+            // Craft valid 0.30, 0.29, 0.28, and legacy 0.25/0.26 JSONs
+            func writeV30() throws -> UUID {
+                let id = UUID()
+                var dict = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r31)) as! [String:Any]
+                dict["version"] = "0.30"
+                dict["id"] = id.uuidString
+                stripV31Fields(&dict)
+                try JSONSerialization.data(withJSONObject:dict).write(to:folder.appendingPathComponent(id.uuidString+".json"))
+                return id
+            }
             func writeV29() throws -> UUID {
                 let id = UUID()
-                var dict = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r30)) as! [String:Any]
+                var dict = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r31)) as! [String:Any]
                 dict["version"] = "0.29"
                 dict["id"] = id.uuidString
                 stripV30Fields(&dict)
@@ -1621,7 +1656,7 @@ extension Tests {
             }
             func writeV28() throws -> UUID {
                 let id = UUID()
-                var dict = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r30)) as! [String:Any]
+                var dict = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r31)) as! [String:Any]
                 dict["version"] = "0.28"
                 dict["id"] = id.uuidString
                 stripV30Fields(&dict)
@@ -1645,7 +1680,7 @@ extension Tests {
             }
             func writeLegacy(version:String, deltaBalance:Int) throws -> UUID {
                 let legacyID = UUID()
-                var dict = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r30)) as! [String:Any]
+                var dict = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r31)) as! [String:Any]
                 dict["version"] = version
                 dict["id"] = legacyID.uuidString
                 stripV30Fields(&dict)
@@ -1677,59 +1712,64 @@ extension Tests {
                 try data.write(to:folder.appendingPathComponent(legacyID.uuidString+".json"))
                 return legacyID
             }
+            let id30 = try writeV30()
             let id29 = try writeV29()
             let id28 = try writeV28()
             let id25 = try writeLegacy(version:"0.25", deltaBalance:0)
             let id26 = try writeLegacy(version:"0.26", deltaBalance:0)
+            let dec30 = try JSONDecoder().decode(Result.self, from:Data(contentsOf:folder.appendingPathComponent(id30.uuidString+".json")))
             let dec29 = try JSONDecoder().decode(Result.self, from:Data(contentsOf:folder.appendingPathComponent(id29.uuidString+".json")))
             let dec28 = try JSONDecoder().decode(Result.self, from:Data(contentsOf:folder.appendingPathComponent(id28.uuidString+".json")))
             let dec25 = try JSONDecoder().decode(Result.self, from:Data(contentsOf:folder.appendingPathComponent(id25.uuidString+".json")))
             let dec26 = try JSONDecoder().decode(Result.self, from:Data(contentsOf:folder.appendingPathComponent(id26.uuidString+".json")))
+            precondition(dec30.carTransactions == nil && dec30.activeCarModel == nil && Score(dec30)?.board == .v030)
             precondition(dec29.finalRating == nil && dec29.year!.endRating == nil && Score(dec29)?.board == .v029)
             precondition(dec28.year!.serviceGrosz == nil && dec28.odometerTenthsKm == nil && dec28.finalRating == nil && Score(dec28)?.board == .v028)
             precondition(dec25.year!.insuranceGrosz == nil && dec25.year!.taxGrosz == nil && dec25.year!.serviceGrosz == nil && dec25.finalRating == nil && Score(dec25)?.board == .legacy)
             precondition(dec26.year!.insuranceGrosz == nil && dec26.year!.taxGrosz == nil && dec26.year!.serviceGrosz == nil && dec26.finalRating == nil && Score(dec26)?.board == .legacy)
 
             // Unsupported 0.27 must be ignored
-            var v27Dict = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r30)) as! [String:Any]
+            var v27Dict = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r31)) as! [String:Any]
             v27Dict["version"] = "0.27"
             v27Dict["id"] = UUID().uuidString
             let v27 = try JSONDecoder().decode(Result.self, from:JSONSerialization.data(withJSONObject:v27Dict))
             precondition(Score(v27) == nil)
 
-            // Tampered 0.30 (missing tax) must be rejected
-            var badDict = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r30)) as! [String:Any]
+            // Tampered 0.31 (missing tax) must be rejected
+            var badDict = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r31)) as! [String:Any]
             badDict["id"] = UUID().uuidString
             var badYear = badDict["year"] as! [String:Any]
             badYear.removeValue(forKey:"taxGrosz")
             badDict["year"] = badYear
-            let bad30 = try JSONDecoder().decode(Result.self, from:JSONSerialization.data(withJSONObject:badDict))
-            precondition(Score(bad30) == nil)
+            let bad31 = try JSONDecoder().decode(Result.self, from:JSONSerialization.data(withJSONObject:badDict))
+            precondition(Score(bad31) == nil)
         }
 
         let allScores = try Score.load(in:folder)
-        precondition(allScores.count == 15) // 3 levels × (0.30 + 0.29 + 0.28 + 0.25 + 0.26)
+        precondition(allScores.count == 18) // 3 levels × (0.31 + 0.30 + 0.29 + 0.28 + 0.25 + 0.26)
         for option in Vehicle.allCases {
             let cur = Score.top(allScores, for:option, board:.current)
+            let b30 = Score.top(allScores, for:option, board:.v030)
             let b29 = Score.top(allScores, for:option, board:.v029)
             let b28 = Score.top(allScores, for:option, board:.v028)
             let leg = Score.top(allScores, for:option, board:.legacy)
             precondition(cur.count == 1 && cur.allSatisfy { $0.board == .current })
+            precondition(b30.count == 1 && b30.allSatisfy { $0.board == .v030 })
             precondition(b29.count == 1 && b29.allSatisfy { $0.board == .v029 })
             precondition(b28.count == 1 && b28.allSatisfy { $0.board == .v028 })
             precondition(leg.count == 2 && leg.allSatisfy { $0.board == .legacy })
-            precondition(Set(cur.map(\.id)).isDisjoint(with:Set(b29.map(\.id))))
-            precondition(Set(cur.map(\.id)).isDisjoint(with:Set(b28.map(\.id))))
-            precondition(Set(cur.map(\.id)).isDisjoint(with:Set(leg.map(\.id))))
-            precondition(Set(b29.map(\.id)).isDisjoint(with:Set(b28.map(\.id))))
-            precondition(Set(b29.map(\.id)).isDisjoint(with:Set(leg.map(\.id))))
-            precondition(Set(b28.map(\.id)).isDisjoint(with:Set(leg.map(\.id))))
-            precondition(cur[0].balance == b29[0].balance && b29[0].balance == b28[0].balance)
+            let sets = [cur, b30, b29, b28, leg].map { Set($0.map(\.id)) }
+            for i in sets.indices {
+                for j in (i+1)..<sets.count {
+                    precondition(sets[i].isDisjoint(with: sets[j]))
+                }
+            }
+            precondition(cur[0].balance == b30[0].balance && b30[0].balance == b29[0].balance && b29[0].balance == b28[0].balance)
             if option != .medium || leg[0].balance != b28[0].balance {
                 precondition(leg[0].balance >= b28[0].balance)
             }
         }
-        print("OK: v0.28 12% monthly tax, half-up, insurance 200/0/300, no loss carry-forward, forecast separation, 0.30 vs 0.29 vs 0.28 vs 0.25-0.26 rankings")
+        print("OK: v0.28 12% monthly tax, half-up, insurance 200/0/300, no loss carry-forward, forecast separation, 0.31 vs 0.30 vs 0.29 vs 0.28 vs 0.25-0.26 rankings")
     }
 }
 
@@ -2432,7 +2472,7 @@ extension Tests {
             precondition(manual == byDay && byDay == byWeek)
             precondition(manual.done && manual.year.endRating == manual.rating)
             let res = Result(manual)!
-            precondition(res.version == "0.30" && res.finalRating == manual.rating && Score(res)?.board == .current)
+            precondition(res.version == "0.31" && res.finalRating == manual.rating && Score(res)?.board == .current)
         }
 
         // 7. 28-day 0.24 control MUST NOT apply reputation mechanic.
@@ -2467,7 +2507,7 @@ extension Tests {
             precondition(g.traces.count == 1 && g.traces[0].rides == 0 && g.traces[0].shiftQuality == nil && g.rating == 4.2)
             while !g.done { g.simulateWeek() }
             let res = Result(g)!
-            precondition(res.version == "0.30" && res.finalRating == g.rating && Score(res)?.board == .current)
+            precondition(res.version == "0.31" && res.finalRating == g.rating && Score(res)?.board == .current)
             let baseData = try JSONEncoder().encode(res)
             func tampered(_ mutate: (inout [String:Any]) -> Void) throws -> Result {
                 var d = try JSONSerialization.jsonObject(with: baseData) as! [String:Any]
@@ -2516,11 +2556,465 @@ extension Tests {
                 $0["shifts"] = sh
             }
             precondition(Score(tOrder) == nil)
-            // 0.29 version carrying 0.30 finalRating must be rejected
+            // 0.29 version carrying 0.30/0.31 fields must be rejected
             let tCross = try tampered { $0["version"] = "0.29" }
             precondition(Score(tCross) == nil)
         }
 
         print("OK: v0.30 reputation 4.2 neutral, 4.7/80->90, 4.8/80->92, 3.7/120->95+surge, 3.7/80->75, continuity/monotonicity, half-up, 0 RNG, off/svc/0-ride, manual=auto, 0.24 control, JSON validation")
+    }
+}
+
+extension Tests {
+    static func v031Tests() throws {
+        // 1. Catalog prices, 80% resale, net cash requirements, tariffs, insurance & service rates in Int grosz.
+        precondition(CarModel.resaleRatePercent == 80)
+        precondition(CarModel.yaris.catalogPriceGrosz == 4_000_000 && CarModel.yaris.resaleValueGrosz == 3_200_000)
+        precondition(CarModel.corolla.catalogPriceGrosz == 6_500_000 && CarModel.corolla.resaleValueGrosz == 5_200_000)
+        precondition(CarModel.camry.catalogPriceGrosz == 9_500_000 && CarModel.camry.resaleValueGrosz == 7_600_000)
+        precondition(CarModel.corolla.netUpgradeCostGrosz(from: .yaris) == 3_300_000)
+        precondition(CarModel.camry.netUpgradeCostGrosz(from: .yaris) == 6_300_000)
+        precondition(CarModel.camry.netUpgradeCostGrosz(from: .corolla) == 4_300_000)
+        precondition(CarModel.yaris.farePercent == 100 && CarModel.yaris.tariff == "Basic")
+        precondition(CarModel.corolla.farePercent == 105 && CarModel.corolla.tariff == "Comfort")
+        precondition(CarModel.camry.farePercent == 110 && CarModel.camry.tariff == "Premium")
+        precondition(CarModel.yaris.ownedMonthlyInsuranceGrosz == 20_000 && CarModel.yaris.ownedServiceCostGrosz == 60_000)
+        precondition(CarModel.corolla.ownedMonthlyInsuranceGrosz == 25_000 && CarModel.corolla.ownedServiceCostGrosz == 90_000)
+        precondition(CarModel.camry.ownedMonthlyInsuranceGrosz == 30_000 && CarModel.camry.ownedServiceCostGrosz == 120_000)
+        precondition(Vehicle.easy.monthlyInsuranceGrosz(for: .corolla) == 25_000 && Vehicle.easy.serviceCostGrosz(for: .corolla) == 90_000)
+        precondition(Vehicle.medium.monthlyInsuranceGrosz(for: .corolla) == 0 && Vehicle.medium.serviceCostGrosz(for: .corolla) == 0)
+        precondition(Vehicle.hard.monthlyInsuranceGrosz(for: .camry) == 30_000 && Vehicle.hard.serviceCostGrosz(for: .camry) == 120_000)
+        precondition(Vehicle.easy.canTradeCars && !Vehicle.medium.canTradeCars && !Vehicle.hard.canTradeCars)
+        precondition(CarModel.yaris.upgradeOptions == [.corolla, .camry])
+        precondition(CarModel.corolla.upgradeOptions == [.camry])
+        precondition(CarModel.camry.upgradeOptions.isEmpty)
+
+        // 2. Starting state, asset valuation separation (Easy=80%, Medium=0 rental, Hard=0 loan), Month 1 insufficient funds,
+        //    misclick/cancel (read-only checks = zero mutation), and Medium/Hard permanently blocked across all 12 months.
+        do {
+            var g = Game(yearSeed: 3101, weatherSeed: 3102, forecastSeed: 3103, demandSeed: 3104)
+            precondition(g.vehicle == .easy && g.activeCar == .yaris && g.ownedCarValueGrosz == 3_200_000)
+            precondition(g.disposableBalanceGrosz == 0 && g.carMarketBlock == nil)
+            // Misclick/cancel & insufficient funds on Day 1: 0 + 32,000 < 65,000 -> shortfall 33,000 PLN, zero mutation.
+            let snap = g
+            precondition(g.carUpgradeBlock(to: .corolla) == .insufficientFunds(shortfallGrosz: 3_300_000))
+            precondition(g.carUpgradeBlock(to: .camry) == .insufficientFunds(shortfallGrosz: 6_300_000))
+            precondition(g.carUpgradeBlock(to: .yaris) == .invalidTarget)
+            precondition(!g.upgradeCar(to: .corolla) && !g.upgradeCar(to: .camry) && !g.upgradeCar(to: .yaris))
+            precondition(g == snap)
+
+            // Medium and Hard: ownedCarValueGrosz == 0, blocked on EVERY month start even with high cash.
+            for lvl in [Vehicle.medium, Vehicle.hard] {
+                var m = Game(yearSeed: 3105, weatherSeed: 3106, forecastSeed: 3107, demandSeed: 3108)
+                m.setVehicle(lvl)
+                m.setHousing(.basic)
+                m.setLifestyle(Lifestyle(food: .basic, entertainment: .basic))
+                precondition(m.ownedCarValueGrosz == 0)
+                for _ in 0..<52 {
+                    if m.week == m.monthStart + 1 && m.day == 0 {
+                        let expectedBlock: CarUpgradeBlock = (lvl == .medium) ? .rentalNotOwned : .loanLocked
+                        precondition(m.carMarketBlock == expectedBlock)
+                        let before = m
+                        for target in CarModel.allCases {
+                            precondition(m.carUpgradeBlock(to: target) == expectedBlock)
+                            precondition(!m.upgradeCar(to: target))
+                        }
+                        precondition(m == before)
+                    }
+                    for d in 0..<7 { m.setPlan(d < 5 ? .evening : .off, on: d) }
+                    m.simulateWeek()
+                }
+                precondition(m.done && m.carTransactions.isEmpty && m.carHistory.count == 1 && m.ownedCarValueGrosz == 0)
+                precondition(m.carMarketBlock == .gameDone)
+                let res = Result(m)!
+                precondition(res.version == "0.31" && res.ownedCarValueGrosz == 0 && res.carTransactions!.isEmpty)
+                let sc = Score(res)!
+                precondition(sc.board == .current && sc.level == lvl && sc.ownedCarValueGrosz == 0)
+            }
+        }
+
+        // 3. Full Easy upgrade lifecycle (Yaris -> Corolla):
+        //    - Prefix bit-for-bit identical to no-buy twin up to exact purchase moment
+        //    - Timing boundaries (insufficient funds prior month, mid-shift blocked, Tuesday blocked, week 2 of month blocked, after done blocked)
+        //    - Double-click idempotency / duplicate block / downgrade block / no auto-buy during simulateWeek
+        //    - Rating, energy, fatigue, weather/demand, RNG, career odometer untouched; active odometer & distanceSinceService reset to 0
+        //    - Historical months/weeks keep Yaris (200 PLN ins, 600 PLN svc, 100% fare); post-upgrade uses Corolla (250 PLN ins, 900 PLN svc, 105% fare, 0 financing)
+        //    - Capital flows outside 12% monthly tax base (no double tax, no tax credit for purchase, no tax on sale)
+        //    - Corolla actually reaches 15,000 km and completes a 900 PLN Corolla Service Day!
+        do {
+            var twin = Game(yearSeed: 3110, weatherSeed: 3111, forecastSeed: 3112, demandSeed: 3113)
+            twin.setVehicle(.easy)
+            twin.setHousing(.basic)
+            twin.setLifestyle(Lifestyle(food: .basic, entertainment: .basic))
+            var g = twin
+            let weekPlan: [Choice] = [.off, .morning, .morning, .morning, .morning, .morning, .off]
+
+            var upgraded = false
+            var upgradeMonthIdx = -1
+            var upgradeWeek = -1
+            var cashBeforeUpgrade = 0
+            var testedMidShiftBlock = false
+            var testedDay1Block = false
+            var testedWeek2Block = false
+            var testedNoAutoBuy = false
+
+            while !g.done {
+                let isMonthDay0 = (g.week == g.monthStart + 1 && g.day == 0 && g.shift == nil)
+
+                if !upgraded {
+                    // Prefix MUST stay bit-for-bit identical until the moment of purchase!
+                    precondition(g == twin)
+                }
+
+                if isMonthDay0 && !upgraded {
+                    if g.disposableBalanceGrosz + CarModel.yaris.resaleValueGrosz < CarModel.corolla.catalogPriceGrosz {
+                        // Insufficient funds -> reject without mutation
+                        let snap = g
+                        let expectedShortfall = CarModel.corolla.catalogPriceGrosz - (g.disposableBalanceGrosz + CarModel.yaris.resaleValueGrosz)
+                        precondition(g.carUpgradeBlock(to: .corolla) == .insufficientFunds(shortfallGrosz: expectedShortfall))
+                        precondition(!g.upgradeCar(to: .corolla) && g == snap)
+                    } else if !g.servicePending && !g.isServiceToday {
+                        // Affordable & open! First verify timing blocks on a probe copy without mutating g:
+                        // (a) Mid-shift on Month Day 0 -> blocked
+                        var probeShift = g
+                        probeShift.setPlan(.morning, on: 0)
+                        probeShift.startToday()
+                        precondition(probeShift.shift != nil && probeShift.carMarketBlock == .notMonthStart)
+                        let snapShift = probeShift
+                        precondition(!probeShift.upgradeCar(to: .corolla) && probeShift == snapShift)
+                        testedMidShiftBlock = true
+
+                        // (b) After closing Day 0 (now Tuesday, day == 1) -> blocked
+                        var probeDay1 = g
+                        probeDay1.simulateDay()
+                        precondition(probeDay1.day == 1 && probeDay1.carMarketBlock == .notMonthStart)
+                        let snapDay1 = probeDay1
+                        precondition(!probeDay1.upgradeCar(to: .corolla) && probeDay1 == snapDay1)
+                        testedDay1Block = true
+
+                        // (c) Simulation MUST NOT auto-buy even when affordable!
+                        var probeAuto = g
+                        precondition(probeAuto.hasAffordableUpgradeNow)
+                        probeAuto.simulateWeek()
+                        precondition(probeAuto.carTransactions.isEmpty && probeAuto.activeCar == .yaris)
+                        // And Week 2 Monday of the same month -> blocked (.notMonthStart)
+                        precondition(probeAuto.week == probeAuto.monthStart + 2 && probeAuto.day == 0 && probeAuto.carMarketBlock == .notMonthStart)
+                        precondition(!probeAuto.upgradeCar(to: .corolla))
+                        testedNoAutoBuy = true
+                        testedWeek2Block = true
+
+                        // Now perform the REAL upgrade on g!
+                        upgradeMonthIdx = g.monthIndex
+                        upgradeWeek = g.week
+                        cashBeforeUpgrade = g.disposableBalanceGrosz
+                        let preSeed = g.seed
+                        let preRating = g.rating
+                        let preEnergy = g.energy
+                        let preFatigue = g.fatigue
+                        let preTotalOdo = g.odometerTenthsKm
+                        let preWeeks = g.weeks
+                        let preMonths = g.months
+                        let preLog = g.log
+
+                        precondition(g.canUpgradeCar(to: .corolla))
+                        precondition(g.upgradeCar(to: .corolla) == true)
+                        upgraded = true
+
+                        // Double-click / re-buy / downgrade immediately rejected with zero mutation!
+                        let afterUpgrade = g
+                        precondition(!g.upgradeCar(to: .corolla))
+                        precondition(g.carUpgradeBlock(to: .corolla) == .invalidTarget)
+                        precondition(!g.upgradeCar(to: .yaris))
+                        precondition(g.carUpgradeBlock(to: .yaris) == .invalidTarget)
+                        precondition(g == afterUpgrade)
+
+                        // Verify atomic ledger pair & state invariants right after purchase
+                        precondition(g.carTransactions.count == 2)
+                        let txSale = g.carTransactions[0], txBuy = g.carTransactions[1]
+                        precondition(txSale.transactionId == 1 && txBuy.transactionId == 1)
+                        precondition(txSale.sequence == 1 && txBuy.sequence == 2)
+                        precondition(txSale.kind == .sale && txBuy.kind == .purchase)
+                        precondition(txSale.carModel == .yaris && txBuy.carModel == .corolla)
+                        precondition(txSale.amountGrosz == 3_200_000 && txSale.signedCashFlowGrosz == 3_200_000)
+                        precondition(txBuy.amountGrosz == 6_500_000 && txBuy.signedCashFlowGrosz == -6_500_000)
+                        precondition(txSale.carOdometerTenthsKm == preTotalOdo && txBuy.carOdometerTenthsKm == 0)
+                        precondition(txSale.totalOdometerTenthsKm == preTotalOdo && txBuy.totalOdometerTenthsKm == preTotalOdo)
+                        precondition(txSale.cashBeforeTransactionGrosz == cashBeforeUpgrade && txBuy.cashBeforeTransactionGrosz == cashBeforeUpgrade)
+                        precondition(txSale.cashAfterEntryGrosz == cashBeforeUpgrade + 3_200_000)
+                        precondition(txBuy.cashAfterEntryGrosz == cashBeforeUpgrade - 3_300_000 && txBuy.cashAfterEntryGrosz >= 0)
+                        precondition(g.disposableBalanceGrosz == cashBeforeUpgrade - 3_300_000)
+                        precondition(g.ownedCarValueGrosz == 5_200_000)
+
+                        // Active odometer & service counter reset; career odometer, rating, energy, fatigue, RNG, history UNTOUCHED!
+                        precondition(g.vehicle == .easy && g.activeCar == .corolla)
+                        precondition(g.activeCarOdometerTenthsKm == 0 && g.distanceSinceServiceTenthsKm == 0)
+                        precondition(g.odometerTenthsKm == preTotalOdo)
+                        precondition(g.seed == preSeed && g.rating == preRating && g.energy == preEnergy && g.fatigue == preFatigue)
+                        precondition(g.weeks == preWeeks && g.months == preMonths && g.log == preLog)
+                        precondition(g.log.allSatisfy { $0.ride.carModel == .yaris })
+                        precondition(g.plannedInsuranceGrosz == 25_000 && g.activeServiceCostGrosz == 90_000)
+
+                        // Verify first shift after upgrade draws IDENTICAL RNG durations/waits/distances as twin, with 105% Comfort fare!
+                        var pUp = g, pTw = twin
+                        pUp.setPlan(.morning, on: 0); pTw.setPlan(.morning, on: 0)
+                        pUp.startToday(); pTw.startToday()
+                        precondition(pUp.seed == pTw.seed)
+                        for idx in 0..<3 {
+                            let oUp = pUp.offers[idx], oTw = pTw.offers[idx]
+                            precondition(oUp.minutes == oTw.minutes && oUp.wait == oTw.wait && oUp.tenths == oTw.tenths)
+                            precondition(oUp.carModel == .corolla && oTw.carModel == .yaris)
+                            precondition(oUp.fare > oTw.fare)
+                        }
+                    }
+                }
+
+                // Drive Tue-Sat 5 mornings/week on both g and twin
+                for d in 0..<7 {
+                    g.setPlan(weekPlan[d], on: d)
+                    twin.setPlan(weekPlan[d], on: d)
+                }
+                g.simulateWeek()
+                twin.simulateWeek()
+            }
+
+            precondition(upgraded && testedMidShiftBlock && testedDay1Block && testedWeek2Block && testedNoAutoBuy)
+            precondition(g.done && g.carMarketBlock == .gameDone && !g.upgradeCar(to: .camry))
+            precondition(upgradeMonthIdx > 0 && upgradeMonthIdx < 10)
+
+            // Verify 12 months accounting: NO double tax, capital flows outside tax base, historical months untouched!
+            for mIdx in 0..<12 {
+                let m = g.months[mIdx]
+                if mIdx < upgradeMonthIdx {
+                    precondition(m == twin.months[mIdx])
+                    precondition(m.carModel == .yaris && m.insuranceGrosz == 20_000)
+                    precondition(m.carSaleRevenueGrosz == 0 && m.carPurchaseExpenseGrosz == 0)
+                } else {
+                    precondition(m.carModel == .corolla && m.insuranceGrosz == 25_000 && m.vehicleCostGrosz == 0)
+                    let expectedSale = (mIdx == upgradeMonthIdx) ? 3_200_000 : 0
+                    let expectedBuy = (mIdx == upgradeMonthIdx) ? 6_500_000 : 0
+                    precondition(m.carSaleRevenueGrosz == expectedSale && m.carPurchaseExpenseGrosz == expectedBuy)
+                }
+                let expectedTax = Rules.incomeTax(base: m.netGrosz - m.vehicleCostGrosz! - m.insuranceGrosz! - m.serviceGrosz!)
+                precondition(m.taxGrosz == expectedTax)
+                precondition(m.living!.disposableBalanceGrosz == m.netGrosz - m.vehicleCostGrosz! - m.insuranceGrosz! - m.serviceGrosz! - expectedTax - m.living!.totalLivingCostsGrosz + m.carSaleRevenueGrosz! - m.carPurchaseExpenseGrosz!)
+            }
+
+            // Verify rides & services tagged with actual car model, including at least one 900 PLN Corolla service!
+            precondition(g.log.filter { $0.week < upgradeWeek }.allSatisfy { $0.ride.carModel == .yaris })
+            precondition(g.log.filter { $0.week >= upgradeWeek }.allSatisfy { $0.ride.carModel == .corolla })
+            let corollaServices = g.serviceRecords.filter { $0.carModel == .corolla }
+            precondition(!corollaServices.isEmpty && corollaServices.allSatisfy { $0.costGrosz == 90_000 })
+            let yarisServices = g.serviceRecords.filter { $0.carModel == .yaris }
+            precondition(yarisServices.allSatisfy { $0.costGrosz == 60_000 })
+            precondition(g.carHistory.count == 2)
+            precondition(g.carHistory[0].carModel == .yaris && g.carHistory[0].serviceCount == yarisServices.count && g.carHistory[0].serviceCostGrosz == yarisServices.count * 60_000)
+            precondition(g.carHistory[1].carModel == .corolla && g.carHistory[1].serviceCount == corollaServices.count && g.carHistory[1].serviceCostGrosz == corollaServices.count * 90_000)
+            precondition(g.carHistory[0].odometerTenthsKm + g.carHistory[1].odometerTenthsKm == g.odometerTenthsKm)
+            precondition(g.carHistory[1].odometerTenthsKm == g.activeCarOdometerTenthsKm)
+
+            // Verify Result JSON 0.31 save/load + Score validation + tamper rejections!
+            let res = Result(g)!
+            precondition(res.version == "0.31" && res.vehicle == .easy && res.startingVehicleModel == "Toyota Yaris" && res.startingTariff == "Basic")
+            precondition(res.activeCarModel == .corolla && res.vehicleModel == "Toyota Corolla" && res.tariff == "Comfort")
+            precondition(res.ownedCarValueGrosz == 5_200_000 && res.activeCarOdometerTenthsKm == g.activeCarOdometerTenthsKm && res.odometerTenthsKm == g.odometerTenthsKm)
+            let sc = Score(res)!
+            precondition(sc.board == .current && sc.level == .easy && sc.balance == g.disposableBalanceGrosz && sc.ownedCarValueGrosz == 5_200_000 && sc.activeCarModel == .corolla)
+
+            let baseData = try JSONEncoder().encode(res)
+            func tampered(_ mutate: (inout [String:Any]) -> Void) throws -> Result {
+                var d = try JSONSerialization.jsonObject(with: baseData) as! [String:Any]
+                d["id"] = UUID().uuidString
+                mutate(&d)
+                return try JSONDecoder().decode(Result.self, from: JSONSerialization.data(withJSONObject: d))
+            }
+            // Tamper activeCarOdometerTenthsKm
+            let tActOdo = try tampered { $0["activeCarOdometerTenthsKm"] = g.activeCarOdometerTenthsKm + 1 }
+            precondition(Score(tActOdo) == nil)
+            // Tamper ownedCarValueGrosz
+            let tOwnedVal = try tampered { $0["ownedCarValueGrosz"] = 5_200_001 }
+            precondition(Score(tOwnedVal) == nil)
+            // Tamper standalone sale (odd carTransactions)
+            let tOddTx = try tampered {
+                var txs = $0["carTransactions"] as! [[String:Any]]
+                txs.removeLast()
+                $0["carTransactions"] = txs
+            }
+            precondition(Score(tOddTx) == nil)
+            // Tamper negative cash after buy (-1 grosz boundary!)
+            let tNegCash = try tampered {
+                var txs = $0["carTransactions"] as! [[String:Any]]
+                txs[0]["cashBeforeTransactionGrosz"] = 3_299_999
+                txs[1]["cashBeforeTransactionGrosz"] = 3_299_999
+                txs[0]["cashAfterEntryGrosz"] = 6_499_999
+                txs[1]["cashAfterEntryGrosz"] = -1
+                $0["carTransactions"] = txs
+            }
+            precondition(Score(tNegCash) == nil)
+            // Tamper carHistory odometer
+            let tHistOdo = try tampered {
+                var hist = $0["carHistory"] as! [[String:Any]]
+                hist[0]["odometerTenthsKm"] = (hist[0]["odometerTenthsKm"] as! Int) + 1
+                $0["carHistory"] = hist
+            }
+            precondition(Score(tHistOdo) == nil)
+            // Tamper monthlyCars
+            let tMonthCars = try tampered {
+                var mc = $0["monthlyCars"] as! [String]
+                mc[0] = "Toyota Corolla"
+                $0["monthlyCars"] = mc
+            }
+            precondition(Score(tMonthCars) == nil)
+            // Tamper monthlyFinancing
+            let tMonthFin = try tampered {
+                var mf = $0["monthlyFinancing"] as! [String]
+                mf[0] = "Medium"
+                $0["monthlyFinancing"] = mf
+            }
+            precondition(Score(tMonthFin) == nil)
+            // Tamper serviceRecord carModel
+            let tSvcCar = try tampered {
+                var recs = $0["serviceRecords"] as! [[String:Any]]
+                recs[0]["carModel"] = "Toyota Camry"
+                $0["serviceRecords"] = recs
+            }
+            precondition(Score(tSvcCar) == nil)
+            // Cross-version relabel 0.31 -> 0.30 MUST fail!
+            let tCross30 = try tampered { $0["version"] = "0.30" }
+            precondition(Score(tCross30) == nil)
+            // Medium forged with carTransactions MUST fail!
+            let tMedTx = try tampered { $0["vehicle"] = "Medium" }
+            precondition(Score(tMedTx) == nil)
+        }
+
+        // 4. Mandatory Service Day on Month Day 0 MUST block selling Yaris (cannot dodge pending service!).
+        do {
+            var foundPendingBlock = false
+            let basePlan: [Choice] = [.off, .morning, .morning, .morning, .morning, .morning, .off]
+            for seedIdx in UInt64(1)...UInt64(80) where !foundPendingBlock {
+                var g = Game(yearSeed: seedIdx + 4000, weatherSeed: seedIdx + 4100, forecastSeed: seedIdx + 4200, demandSeed: seedIdx + 4300)
+                g.setVehicle(.easy)
+                g.setHousing(.basic)
+                g.setLifestyle(Lifestyle(food: .basic, entertainment: .basic))
+                while !g.done && !foundPendingBlock {
+                    if g.week == g.monthStart + 1 && g.day == 0 && g.shift == nil && (g.servicePending || g.isServiceToday) {
+                        if g.disposableBalanceGrosz + CarModel.yaris.resaleValueGrosz >= CarModel.corolla.catalogPriceGrosz {
+                            // Affordable AND Month Day 0, YET blocked strictly by .servicePending!
+                            precondition(g.isServiceToday && g.servicePending)
+                            precondition(g.carMarketBlock == .servicePending)
+                            precondition(g.carUpgradeBlock(to: .corolla) == .servicePending)
+                            let frozen = g
+                            precondition(!g.upgradeCar(to: .corolla) && g == frozen)
+                            // After completing Service Day, day == 1 -> blocked by .notMonthStart!
+                            g.completeServiceDay()
+                            precondition(g.day == 1 && !g.servicePending && g.carMarketBlock == .notMonthStart)
+                            precondition(!g.upgradeCar(to: .corolla))
+                            foundPendingBlock = true
+                            break
+                        }
+                    }
+                    // Pace toward crossing 15,000 km on a month-end Sunday once cash is high enough
+                    if g.day == 0 {
+                        let isMonthClosingWeek = (g.week == g.monthStart + g.monthDays / 7)
+                        if g.disposableBalanceGrosz >= 33_000_00 && isMonthClosingWeek && g.remainingToServiceTenthsKm > 1_200 && g.remainingToServiceTenthsKm < 10_000 {
+                            for d in 0..<7 { g.setPlan(.off, on: d) }
+                            let preShifts = min(4, max(0, (g.remainingToServiceTenthsKm - 1_500) / 1_600))
+                            for d in 0..<preShifts { g.setPlan(.morning, on: d) }
+                            g.setPlan(.evening, on: 6) // Cross on Month-end Sunday!
+                        } else {
+                            for d in 0..<7 { g.setPlan(basePlan[d], on: d) }
+                        }
+                    }
+                    g.simulateDay()
+                }
+            }
+            precondition(foundPendingBlock)
+        }
+
+        // 5. Exact 1-grosz price boundaries for ALL THREE transitions (Yaris->Corolla 33k, Yaris->Camry 63k, Corolla->Camry 43k)
+        //    + Camry 110% fare / 300 PLN ins / 1200 PLN svc / 76k asset value / alreadyTopClass lock.
+        do {
+            func gameAtMonth2WithCash(_ cashGrosz: Int) -> Game {
+                var g = Game(yearSeed: 5100, weatherSeed: 5101, forecastSeed: 5102, demandSeed: 5103)
+                g.setVehicle(.easy)
+                for _ in 0..<4 { g.simulateWeek() }
+                precondition(g.week == 5 && g.monthIndex == 1 && g.day == 0 && g.shift == nil)
+                let delta = cashGrosz - g.disposableBalanceGrosz
+                let w3 = g.weeks[3]
+                let adjusted = Summary([], minutes: 0, energy: 100, fatigue: 0, traces: [], closedDays: 7,
+                                       plans: [Lifestyle()], housing: .basic, vehicle: .easy, carModel: .yaris,
+                                       financing: .easy, period: 28, offset: 21, includeInsurance: true,
+                                       taxGrosz: 0, serviceRecords: [], endRating: g.rating,
+                                       carSaleRevenueGrosz: max(0, delta + w3.living!.totalLivingCostsGrosz + w3.insuranceGrosz! - w3.living!.disposableBalanceGrosz),
+                                       carPurchaseExpenseGrosz: 0)
+                // Reconstruct week 3 so exact total disposable cash == cashGrosz
+                let neededNet = cashGrosz - g.weeks.prefix(3).reduce(0) { $0 + $1.living!.disposableBalanceGrosz }
+                let offsetSale = neededNet + adjusted.living!.totalLivingCostsGrosz + adjusted.insuranceGrosz!
+                g.weeks[3] = Summary([], minutes: 0, energy: 100, fatigue: 0, traces: [], closedDays: 7,
+                                     plans: [Lifestyle()], housing: .basic, vehicle: .easy, carModel: .yaris,
+                                     financing: .easy, period: 28, offset: 21, includeInsurance: true,
+                                     taxGrosz: 0, serviceRecords: [], endRating: g.rating,
+                                     carSaleRevenueGrosz: max(0, offsetSale),
+                                     carPurchaseExpenseGrosz: max(0, -offsetSale))
+                precondition(g.disposableBalanceGrosz == cashGrosz)
+                return g
+            }
+
+            // (a) Yaris -> Corolla: 32,999.99 PLN fails with shortfall 1 grosz; 33,000.00 PLN succeeds with cashAfter == 0!
+            var ycShort = gameAtMonth2WithCash(3_299_999)
+            let ycSnap = ycShort
+            precondition(ycShort.carUpgradeBlock(to: .corolla) == .insufficientFunds(shortfallGrosz: 1))
+            precondition(!ycShort.upgradeCar(to: .corolla) && ycShort == ycSnap)
+            var ycExact = gameAtMonth2WithCash(3_300_000)
+            precondition(ycExact.canUpgradeCar(to: .corolla) && ycExact.upgradeCar(to: .corolla))
+            precondition(ycExact.disposableBalanceGrosz == 0 && ycExact.activeCar == .corolla && ycExact.ownedCarValueGrosz == 5_200_000)
+
+            // (b) Yaris -> Camry: 62,999.99 PLN fails (shortfall 1 grosz); 63,000.00 PLN succeeds with cashAfter == 0!
+            var ycamShort = gameAtMonth2WithCash(6_299_999)
+            let ycamSnap = ycamShort
+            precondition(ycamShort.carUpgradeBlock(to: .camry) == .insufficientFunds(shortfallGrosz: 1))
+            precondition(!ycamShort.upgradeCar(to: .camry) && ycamShort == ycamSnap)
+            var ycamExact = gameAtMonth2WithCash(6_300_000)
+            precondition(ycamExact.canUpgradeCar(to: .camry) && ycamExact.upgradeCar(to: .camry))
+            precondition(ycamExact.disposableBalanceGrosz == 0 && ycamExact.activeCar == .camry && ycamExact.ownedCarValueGrosz == 7_600_000)
+            precondition(ycamExact.activeMonthlyInsuranceGrosz == 30_000 && ycamExact.activeServiceCostGrosz == 120_000)
+            precondition(ycamExact.carMarketBlock == .alreadyTopClass)
+            let ycamLocked = ycamExact
+            precondition(!ycamExact.upgradeCar(to: .camry) && !ycamExact.upgradeCar(to: .corolla) && !ycamExact.upgradeCar(to: .yaris))
+            precondition(ycamExact == ycamLocked)
+            // Verify Camry 110% Premium fare on first offer after upgrade & 0 PLN financing!
+            ycamExact.startToday()
+            precondition(ycamExact.offers.allSatisfy { $0.carModel == .camry })
+            ycamExact.finish()
+            precondition(ycamExact.month.vehicleCostGrosz == 0)
+
+            // (c) Corolla -> Camry: 42,999.99 PLN fails (shortfall 1 grosz); 43,000.00 PLN succeeds with cashAfter == 0!
+            var ccShort = gameAtMonth2WithCash(3_300_000 + 4_299_999)
+            precondition(ccShort.upgradeCar(to: .corolla))
+            precondition(ccShort.disposableBalanceGrosz == 4_299_999)
+            let ccSnap = ccShort
+            precondition(ccShort.carUpgradeBlock(to: .camry) == .insufficientFunds(shortfallGrosz: 1))
+            precondition(!ccShort.upgradeCar(to: .camry) && ccShort == ccSnap)
+            var ccExact = gameAtMonth2WithCash(3_300_000 + 4_300_000)
+            precondition(ccExact.upgradeCar(to: .corolla))
+            precondition(ccExact.disposableBalanceGrosz == 4_300_000)
+            precondition(ccExact.canUpgradeCar(to: .camry) && ccExact.upgradeCar(to: .camry))
+            precondition(ccExact.disposableBalanceGrosz == 0 && ccExact.activeCar == .camry && ccExact.carTransactions.count == 4 && ccExact.carHistory.count == 3)
+            precondition(ccExact.carHistory.map(\.carModel) == [.yaris, .corolla, .camry])
+            precondition(ccExact.carTransactions.map(\.sequence) == [1, 2, 3, 4])
+            precondition(ccExact.carTransactions.map(\.transactionId) == [1, 1, 2, 2])
+        }
+
+        // 6. 28-day 0.24 control mode remains completely untouched (no car market fields).
+        do {
+            var ctrl = Game(seed: 3199, season: Season(seed: 3198, month: 5, annual: false), forecastSeed: 3197, demand: Demand(seed: 3196, surgeEnabled: true, count: 28))
+            precondition(ctrl.carMarketBlock == .notAnnual && !ctrl.upgradeCar(to: .corolla) && ctrl.ownedCarValueGrosz == 0)
+            for _ in 0..<4 { ctrl.simulateWeek() }
+            let r24 = Result(ctrl)!
+            precondition(r24.version == "0.24" && r24.carTransactions == nil && r24.carHistory == nil && r24.activeCarModel == nil && r24.ownedCarValueGrosz == nil && r24.activeCarOdometerTenthsKm == nil)
+            precondition(r24.month.carSaleRevenueGrosz == nil && r24.month.carPurchaseExpenseGrosz == nil && r24.month.carModel == nil && r24.month.financing == nil)
+            precondition(Score(r24) == nil)
+        }
+
+        print("OK: v0.31 car market prices/80%/net, Easy/Medium/Hard locks, timing/servicePending/done blocks, double-click/downgrade/no-auto-buy, prefix=twin, 12-mo tax excl. capital, Corolla 250/900 & Camry 300/1200, JSON validation & 0.24 control")
     }
 }

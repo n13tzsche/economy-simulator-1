@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.31 PREVIEW — Car market and cash trade-in upgrades
+
+- Separate starting difficulty and financing mode (immutable for leaderboard classification) from the active car model and fare class: Easy starts debt-free with an owned entry car and can upgrade in cash after selling the current car; Medium remains a rental-only path with no ownership and no trading; Hard remains on the existing loan path with the market locked until future loan-payoff support.
+- Restrict car market trades to strictly higher car classes on the first day of a game month before starting a shift or closing the day, never mid-shift, never after year end, and never while a mandatory Service Day is pending (selling cannot bypass pending service). Record every confirmed trade as two consecutive atomic ledger entries (sale of the active car followed by purchase of the target car) with no standalone sale, no downgrade, no re-buying the same class, no debt, no cash generation, and no automatic purchases during simulation.
+- Keep capital cash flows outside the monthly income tax base while reconciling disposable cash balance across sale proceeds, purchase outlays, and period costs; display sale proceeds, purchase expenses, post-trade cash balance, and separate owned-car simple resale valuation without adding vehicle value to cash and without treating rented cars as player assets or simplified loans as settled equity.
+- Reset the newly acquired car's active odometer and service counter on upgrade while preserving total career odometer across all completed rides, previous car history (mileage, services, tariff, and trade ledger), historical weekly/monthly tariffs and recurring charges, driver rating, energy, fatigue, weather/demand, and RNG without adding any new random draws.
+- Replace the placeholder button in Rides with a compact **Change car** button opening an upgrade dialog with catalog price, trade-in sale proceeds, required net cash, current cash, active block reasons, and explicit confirmation/cancellation; keep the compact layout, test mode, and earlier bundles intact while packaging a separate `0.31 PREVIEW` app bundle.
+- Save annual reports as version `0.31` with strict validation of atomic car transaction ledgers, active and total odometers, car and financing histories, and separate `0.31` / `0.30` / `0.29` / `0.28` / legacy leaderboards, while preserving readable historical reports and leaving the 28-day `0.24` control mode unchanged.
+
 ## 0.30 PREVIEW — Driver rating and effective occupancy
 
 - Add continuous driver rating on a 1–5 scale starting at a neutral threshold, with an achievable cap below the top of the scale reserved for future fleet and amenity investments, and reset to the neutral baseline on a new game.
