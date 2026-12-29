@@ -1,4 +1,4 @@
-# Rejestr zmiennych • Taxi 0.29
+# Rejestr zmiennych • Taxi 0.30
 
 Jeden wiersz oznacza pole, profil albo regułę, także wpisaną wprost w funkcję. Typ przy funkcji oznacza wynik lub typ zmienianego stanu. Nazwy argumentów po init wskazują wejścia. Parametry obejmują fikcyjne ustawienia gry i syntetyczne rozkłady. Jedynymi pomiarami są wagi IMGW. RNG opisuje mechanizm losowania. Wartości po ukośniku dla Shift oznaczają rano / wieczór. Zakresy obustronnie domknięte poza zapisem ..<. Div oznacza dzielenie całkowite. Punkty energii i zmęczenia mają zakres 0…100.
 
@@ -149,7 +149,7 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Model.swift | `Game.drive(_:batch:)` | POCHODNA | `Void` | wybór | indeks Int 0…2 i batch UInt64 równy Game.seed po losowaniu zestawu. Przy kliknięciu ignoruje nieaktualny zestaw i niewykonalny indeks |
 | Model.swift | `Game.canDrive(_:)` | POCHODNA | `Bool` | warunek | aktywna zmiana i poprawny indeks, end = elapsed + ride.time, wymaga end ≤ limit i end × Shift.fatigue ≤ startEnergy × limit, bez zaokrąglenia budżetu |
 | Model.swift | `Ride.minutes` | POCHODNA | `Int` | min | drivingMinutes dla losu duration |
-| Model.swift | `Ride.wait` | POCHODNA | `Int` | min | Demand.wait dla losu z Shift.wait i dzisiejszego popytu |
+| Model.swift | `Ride.wait` | POCHODNA | `Int` | min | w roku gry `Demand.wait` dla losu z `Shift.wait` i `todayEffectiveOccupancy`; w kontroli 0.24 dla `todayDemand` |
 | Model.swift | `Ride.tenths` | POCHODNA | `Int` | 0,1km | round(bazowe min × speed / 6), niezależne od pogody |
 | Model.swift | `Ride.farePercent` | POCHODNA | `Int` | % | Shift.farePercent dla dnia kursu |
 | Model.swift | `Ride.conditions` | STAN | `Conditions` | dzień | domyślnie .dry, w ofercie kopia today |
@@ -224,7 +224,7 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Results.swift | `Summary.endEnergyPercent` | POCHODNA | `Double` | pkt | bieżąca energia na moment zestawienia |
 | Results.swift | `Summary.minimumEnergyPercent` | POCHODNA | `Double` | pkt | minimum z bieżącej energii i endEnergy zmian okresu |
 | Results.swift | `Summary.endFatigue` | POCHODNA | `Double` | pkt | bieżące zmęczenie na moment zestawienia |
-| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.29 dla roku, 0.24 w kontroli 28 dni |
+| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.30 dla roku, 0.24 w kontroli 28 dni |
 | Results.swift | `Result.weeklyLifestyles` | STAN | `[Lifestyle]?` | tygodnie | kopia Game.lifestyles po zakończeniu roku, nil dla starszych zapisów |
 | Results.swift | `Result.shifts` | STAN | `[ShiftTrace]` | zmiany | Game.traces |
 | Results.swift | `Result.forecast` | STAN | `[Weather]` | dni | Game.forecast |
@@ -310,19 +310,20 @@ Zakresy są fikcyjne. Wspólny algorytm SplitMix64 korzysta z osobnego stanu dla
 
 | Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
 |---|---|---|---|---|---|
-| Results.swift | `ScoreBoard` | SYSTEMOWE | `String` | tablica | `current` (`"0.29"`), `v028` (`"0.28"`) i `legacy` (`"0.25–0.26"`), rozdziela rankingi po zmianach zasad bez mieszania wyników |
-| Results.swift | `ScoreBoard.versions` | SYSTEMOWE | `Set<String>` | wersje | `current`: `{"0.29"}`, `v028`: `{"0.28"}`, `legacy`: `{"0.25", "0.26"}` |
+| Results.swift | `ScoreBoard` | SYSTEMOWE | `String` | tablica | `current` (`"0.30"`), `v029` (`"0.29"`), `v028` (`"0.28"`) i `legacy` (`"0.25–0.26"`), rozdziela rankingi po zmianach zasad bez mieszania wyników |
+| Results.swift | `ScoreBoard.versions` | SYSTEMOWE | `Set<String>` | wersje | `current`: `{"0.30"}`, `v029`: `{"0.29"}`, `v028`: `{"0.28"}`, `legacy`: `{"0.25", "0.26"}` |
 | Results.swift | `Score.id` | SYSTEMOWE | `UUID` | klucz | Result.id, jeden wpis na grę, przy remisie rosnący tekst UUID |
 | Results.swift | `Score.level` | STAN | `Vehicle` | klasa | Result.vehicle, oddzielne listy Easy, Medium, Hard |
-| Results.swift | `Score.board` | STAN | `ScoreBoard` | tablica | tablica rankingu przypisana do wersji wyniku (`current` dla 0.29, `v028` dla 0.28, `legacy` dla 0.25–0.26) |
+| Results.swift | `Score.board` | STAN | `ScoreBoard` | tablica | tablica rankingu przypisana do wersji wyniku (`current` dla 0.30, `v029` dla 0.29, `v028` dla 0.28, `legacy` dla 0.25–0.26) |
 | Results.swift | `Score.date` | STAN | `Date` | czas | Result.completedAt, w interfejsie data lokalna |
 | Results.swift | `Score.balance` | POCHODNA | `Int` | gr | Result.year.living.disposableBalanceGrosz, również ujemne |
-| Results.swift | `Score.currentVersions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.29"}`, zestaw wersji bieżącego rankingu z przebiegiem, zużyciem i obowiązkowym serwisem |
-| Results.swift | `Score.v028Versions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.28"}`, zestaw wersji rankingu 0.28 z ubezpieczeniem i 12% podatkiem bez serwisu |
-| Results.swift | `Score.legacyVersions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.25", "0.26"}`, zestaw wersji archiwalnego rankingu bez ubezpieczenia, serwisu i podatku |
-| Results.swift | `Score.init(_:)` | POCHODNA | `Score?` | wpis | Pełny rok `0.29` (weryfikacja odometru, rekordów serwisu, zgodności harmonogramu i zmian, max 5 zmian/tydz., ubezpieczenia, serwisu, 12 rozliczeń podatku i sald co do grosza), `0.28` (bez pól serwisu/odometru) albo archiwalny `0.25`/`0.26`. Inaczej nil |
+| Results.swift | `Score.currentVersions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.30"}`, zestaw wersji bieżącego rankingu z oceną kierowcy i efektywnym obłożeniem |
+| Results.swift | `Score.v029Versions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.29"}`, zestaw wersji rankingu 0.29 z przebiegiem, zużyciem i obowiązkowym serwisem bez reputacji |
+| Results.swift | `Score.v028Versions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.28"}`, zestaw wersji rankingu 0.28 z ubezpieczeniem i 12% podatkiem bez serwisu i reputacji |
+| Results.swift | `Score.legacyVersions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.25", "0.26"}`, zestaw wersji archiwalnego rankingu bez ubezpieczenia, serwisu, podatku i reputacji |
+| Results.swift | `Score.init(_:)` | POCHODNA | `Score?` | wpis | Pełny rok `0.30` (pełna weryfikacja 0.29 oraz chronologicznego odtworzenia oceny po zmianach, `endRating` okresów i `finalRating`), `0.29` (bez pól reputacji), `0.28` (bez pól serwisu/odometru/reputacji) albo archiwalny `0.25`/`0.26`. Inaczej nil |
 | Results.swift | `Score.load(in:board:)` | POCHODNA | `[Score]` | wpisy | Po zapisie odczyt lokalnych JSON wg nazwy pliku (opcjonalny filtr tablicy), pierwszy poprawny wpis UUID, saldo malejąco, remis wg id |
-| Results.swift | `Score.top(_:for:board:)` | PARAMETR | `[Score]` | wpisy | Pierwsze 10 wyników wybranej klasy i tablicy (`current` domyślnie, `v028` lub `legacy`) po sortowaniu |
+| Results.swift | `Score.top(_:for:board:)` | PARAMETR | `[Score]` | wpisy | Pierwsze 10 wyników wybranej klasy i tablicy (`current` domyślnie, `v029`, `v028` lub `legacy`) po sortowaniu |
 
 ## Podsumowanie dzienne
 
@@ -405,12 +406,37 @@ Fikcyjne parametry wersji próbnej 0.29 PREVIEW do odbioru L0 (nie stanowią dan
 | Results.swift | `Result.odometerTenthsKm` | STAN | `Int?` | 0,1km | końcowy przebieg pojazdu w zapisie 0.29 (równy `year.distanceTenthsKm`); nil przed 0.29 i w kontroli 0.24 |
 | Results.swift | `Result.distanceSinceServiceTenthsKm` | STAN | `Int?` | 0,1km | końcowy dystans od ostatniego serwisu w zapisie 0.29; nil przed 0.29 i w kontroli 0.24 |
 | Results.swift | `Result.servicePending` | STAN | `Bool?` | flaga | flaga oczekującego serwisu po ostatnim dniu roku w zapisie 0.29; nil przed 0.29 i w kontroli 0.24 |
-| Results.swift | `Result.serviceRecords` | STAN | `[ServiceRecord]?` | serwisy | kopia `Game.serviceRecords` w zapisie 0.29; nil przed 0.29 i w kontroli 0.24 |
+| Results.swift | `Result.serviceRecords` | STAN | `[ServiceRecord]?` | serwisy | kopia `Game.serviceRecords` w zapisie 0.29+; nil przed 0.29 i w kontroli 0.24 |
+
+## Jakość i reputacja
+
+Deterministyczne parametry robocze wersji próbnej 0.30 PREVIEW do odbioru L0. Brak dodatkowych losowań RNG. Ocena działa wyłącznie w pełnym roku gry (kontrola 28-dniowa 0.24 pozostaje bez mechaniki reputacji). Obłożenie jest modyfikatorem czasu oczekiwania ofert, a surowy popyt pozostaje jedynym źródłem dopłaty surge.
+
+| Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
+|---|---|---|---|---|---|
+| Model.swift | `Rules.minRating` | PARAMETR | `Double` | pkt | 1,0 → dolna granica skali oceny kierowcy |
+| Model.swift | `Rules.maxRating` | PARAMETR | `Double` | pkt | 5,0 → górna granica docelowej skali oceny (5,0 wymaga w przyszłości inwestycji we flotę/udogodnienia) |
+| Model.swift | `Rules.initialRating` | PARAMETR | `Double` | pkt | 4,2 → ocena początkowa i po resecie nowej gry |
+| Model.swift | `Rules.neutralRating` | PARAMETR | `Double` | pkt | 4,2 → próg neutralny obłożenia (efekt identyczny z 0.29) |
+| Model.swift | `Rules.maxAchievableRating` | PARAMETR | `Double` | pkt | 4,8 → maksymalna osiągalna ocena na tym etapie bez inwestycji |
+| Model.swift | `Rules.ratingWeight` | PARAMETR | `Double` | waga | 0,1 → waga bieżącej jakości zmiany w aktualizacji `0,9 × R + 0,1 × Q` |
+| Model.swift | `Rules.qualityFatigueSlope` | PARAMETR | `Double` | pkt/100% | 1,8 → spadek jakości zmiany `Q` przy wzroście `fatigueBeforeSleep` od 0 do 100% |
+| Model.swift | `Rules.effectiveOccupancy(demand:rating:)` | POCHODNA | `Double` | % | baza `min(100, D)`; dla `R ≥ 4,2`: `baza + (100 − baza) × max(0, R − 4,2)`; dla `R < 4,2`: `baza − 10 × (4,2 − R)`; ograniczone do `1…100%` |
+| Model.swift | `Rules.shiftQuality(fatigueBeforeSleep:)` | POCHODNA | `Double` | pkt | `clamp(4,8 − 1,8 × fatigueBeforeSleep / 100, 1, 4,8)`, deterministyczna jakość zakończonej zmiany |
+| Model.swift | `Rules.nextRating(current:fatigueBeforeSleep:completedRides:)` | POCHODNA | `Double` | pkt | dla `completedRides > 0`: `clamp(0,9 × R + 0,1 × Q, 1, 4,8)`; dla 0 kursów brak zmiany (`R`) |
+| Weather.swift | `Demand.wait(_:at:) [Double]` | POCHODNA | `Int` | min | przy ofercie w roku gry: dla obłożenia ≥ 100 zachowuje bazę, inaczej `max(1, roundHalfUp(baza × 100 / O))` |
+| Model.swift | `Game.rating` | STAN | `Double` | pkt | ciągła ocena kierowcy; start i reset 4,2; stała w trakcie zmiany, aktualizowana raz w `finish()` przy ≥ 1 kursie; dni wolne i serwis nie zmieniają jej bezpośrednio |
+| Model.swift | `Game.todayEffectiveOccupancy` | POCHODNA | `Double` | % | w roku gry `Rules.effectiveOccupancy(demand: todayDemand, rating: rating)`; w kontroli 0.24 `min(100, todayDemand)` |
+| Results.swift | `ShiftTrace.ratingBefore` | STAN | `Double?` | pkt | ocena kierowcy obowiązująca przez całą bieżącą zmianę w 0.30; nil przed 0.30 i w kontroli 0.24 |
+| Results.swift | `ShiftTrace.shiftQuality` | STAN | `Double?` | pkt | wyliczona jakość zmiany `Q` w 0.30 dla zmian z ≥ 1 kursem; nil dla zmian bez kursów, przed 0.30 i w kontroli 0.24 |
+| Results.swift | `ShiftTrace.ratingAfter` | STAN | `Double?` | pkt | ocena kierowcy po zamknięciu zmiany w 0.30; nil przed 0.30 i w kontroli 0.24 |
+| Results.swift | `Summary.endRating` | POCHODNA | `Double?` | pkt | ocena kierowcy na zamknięcie tygodnia, miesiąca lub roku w 0.30; nil przed 0.30 i w kontroli 0.24 |
+| Results.swift | `Result.finalRating` | STAN | `Double?` | pkt | końcowa ocena kierowcy na koniec roku w zapisie 0.30 (równa `year.endRating`); nil przed 0.30 i w kontroli 0.24 |
 
 ## Podsumowanie
 
-Liczba unikalnych pozycji — 293. Liczba kategorii — 15.
+Liczba unikalnych pozycji — 312. Liczba kategorii — 16.
 
-Ekonomia — 11, Koszty życia — 21, Czas i kalendarz — 13, Pogoda i prognoza — 16, Losowość i RNG — 6, Gracz i regeneracja — 9, Plan pracy — 15, Kursy i księgowość — 27, Wyniki i zapis — 64, Popyt i dopłata — 13, Rok gry i rozliczenia — 23, Ranking lokalny — 13, Podsumowanie dzienne — 13, Symulacja tygodnia (UI) — 17, Przebieg, zużycie i serwis — 32.
+Ekonomia — 11, Koszty życia — 21, Czas i kalendarz — 13, Pogoda i prognoza — 16, Losowość i RNG — 6, Gracz i regeneracja — 9, Plan pracy — 15, Kursy i księgowość — 27, Wyniki i zapis — 64, Popyt i dopłata — 13, Rok gry i rozliczenia — 23, Ranking lokalny — 14, Podsumowanie dzienne — 13, Symulacja tygodnia (UI) — 17, Przebieg, zużycie i serwis — 32, Jakość i reputacja — 18.
 
-PARAMETR — 51, POCHODNA — 123, STAN — 78, SYSTEMOWE — 27, DANE ZEWNĘTRZNE — 1, ROZKŁAD / RNG — 13.
+PARAMETR — 58, POCHODNA — 129, STAN — 83, SYSTEMOWE — 28, DANE ZEWNĘTRZNE — 1, ROZKŁAD / RNG — 13.

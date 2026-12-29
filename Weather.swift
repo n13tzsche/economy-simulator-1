@@ -118,6 +118,12 @@ struct Demand: Equatable {
         percent >= 100 ? base : max(1, (base*100 + percent/2) / percent)
     }
 
+    static func wait(_ base: Int, at occupancy: Double) -> Int {
+        let clamped = min(100.0, max(1.0, occupancy))
+        if clamped >= 100.0 { return base }
+        return max(1, Int((Double(base * 100) / clamped).rounded(.toNearestOrAwayFromZero)))
+    }
+
     func surge(on index: Int) -> Int {
         surgeEnabled ? max(0, days[index]-100) : 0
     }

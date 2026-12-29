@@ -1,6 +1,7 @@
 import Foundation
 @main struct Tests {
  static func main() throws {
+    try v030Tests()
     try v029Tests()
     try v028Tests()
     try v026Tests()
@@ -1154,7 +1155,7 @@ extension Tests {
             g.simulateDay();g.simulateWeek();g.finish();g.startToday()
             precondition(g==closed)
             let result=Result(g,date:date)!
-            precondition(result.version=="0.29" && result.year==g.year && result.monthlyHousing==g.housingHistory && Score(result)?.date==date)
+            precondition(result.version=="0.30" && result.year==g.year && result.monthlyHousing==g.housingHistory && result.finalRating==g.rating && Score(result)?.date==date)
             try result.save(in:folder)
             try result.save(in:folder)
             g.reset()
@@ -1447,7 +1448,7 @@ extension Tests {
         precondition(sNormal.begin(canSimulate:!gNormal.done,now:tN+10) == .ignored)
         precondition(sSkip.begin(canSimulate:!gSkip.done,now:tS+10) == .ignored)
         precondition(sTest.begin(canSimulate:!gTest.done,now:0) == .ignored)
-        precondition(rNormal!.version=="0.29" && rSkip!.version=="0.29" && rTest!.version=="0.29")
+        precondition(rNormal!.version=="0.30" && rSkip!.version=="0.30" && rTest!.version=="0.30")
         precondition(rNormal!.year==rSkip!.year && rSkip!.year==rTest!.year)
         let savedFiles=try FileManager.default.contentsOfDirectory(atPath:folder.path)
         precondition(savedFiles.count==3)
@@ -1568,7 +1569,7 @@ extension Tests {
             precondition(sumMonthlyTax > Rules.incomeTax(base:annualBase))
         }
 
-        // 5. Separated 0.29 vs 0.28 vs 0.25/0.26 leaderboards + legacy JSON decoding + tamper rejection.
+        // 5. Separated 0.30 vs 0.29 vs 0.28 vs 0.25/0.26 leaderboards + legacy JSON decoding + tamper rejection.
         let folder = URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
             .appendingPathComponent(".build/v028-rank-"+UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:folder) }
@@ -1576,25 +1577,54 @@ extension Tests {
         let date = Date(timeIntervalSinceReferenceDate:822000000)
 
         for option in Vehicle.allCases {
-            // Low-work year (<15,000 km, 0 services) so we can cleanly derive equivalent 0.28 and 0.25/0.26 JSONs too.
+            // Low-work year (<15,000 km, 0 services) so we can cleanly derive equivalent 0.29, 0.28 and 0.25/0.26 JSONs too.
             var g = Game(yearSeed:300 + UInt64(Vehicle.allCases.firstIndex(of:option)!), weatherSeed:400, forecastSeed:500, demandSeed:600)
             g.setVehicle(option)
             for _ in 0..<52 {
                 for d in 0..<7 { g.setPlan(d < 1 ? .morning : .off, on:d) }
                 g.simulateWeek()
             }
-            let r29 = Result(g, date:date)!
-            precondition(r29.version == "0.29" && r29.serviceRecords!.isEmpty && r29.odometerTenthsKm! < Rules.serviceIntervalTenthsKm)
-            try r29.save(in:folder)
-            let s29 = Score(r29)!
-            precondition(s29.board == .current && s29.balance == g.year.living!.disposableBalanceGrosz)
+            let r30 = Result(g, date:date)!
+            precondition(r30.version == "0.30" && r30.serviceRecords!.isEmpty && r30.odometerTenthsKm! < Rules.serviceIntervalTenthsKm)
+            try r30.save(in:folder)
+            let s30 = Score(r30)!
+            precondition(s30.board == .current && s30.balance == g.year.living!.disposableBalanceGrosz)
 
-            // Craft valid 0.28 JSON (without 0.29 fields) and valid legacy 0.25/0.26 JSON (without ins/tax/service)
+            func stripV30Fields(_ dict: inout [String:Any]) {
+                dict.removeValue(forKey:"finalRating")
+                func stripRating(_ summaryAny:Any) -> [String:Any] {
+                    var s = summaryAny as! [String:Any]
+                    s.removeValue(forKey:"endRating")
+                    return s
+                }
+                dict["weeks"] = (dict["weeks"] as! [Any]).map(stripRating)
+                dict["months"] = (dict["months"] as! [Any]).map(stripRating)
+                dict["month"] = stripRating(dict["month"]!)
+                dict["year"] = stripRating(dict["year"]!)
+                dict["shifts"] = (dict["shifts"] as! [Any]).map { item -> [String:Any] in
+                    var t = item as! [String:Any]
+                    t.removeValue(forKey:"ratingBefore")
+                    t.removeValue(forKey:"shiftQuality")
+                    t.removeValue(forKey:"ratingAfter")
+                    return t
+                }
+            }
+            // Craft valid 0.29 JSON (without 0.30 rating fields), 0.28 JSON (without 0.29/0.30 fields), and legacy 0.25/0.26 JSON
+            func writeV29() throws -> UUID {
+                let id = UUID()
+                var dict = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r30)) as! [String:Any]
+                dict["version"] = "0.29"
+                dict["id"] = id.uuidString
+                stripV30Fields(&dict)
+                try JSONSerialization.data(withJSONObject:dict).write(to:folder.appendingPathComponent(id.uuidString+".json"))
+                return id
+            }
             func writeV28() throws -> UUID {
                 let id = UUID()
-                var dict = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r29)) as! [String:Any]
+                var dict = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r30)) as! [String:Any]
                 dict["version"] = "0.28"
                 dict["id"] = id.uuidString
+                stripV30Fields(&dict)
                 dict.removeValue(forKey:"odometerTenthsKm")
                 dict.removeValue(forKey:"distanceSinceServiceTenthsKm")
                 dict.removeValue(forKey:"servicePending")
@@ -1615,9 +1645,10 @@ extension Tests {
             }
             func writeLegacy(version:String, deltaBalance:Int) throws -> UUID {
                 let legacyID = UUID()
-                var dict = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r29)) as! [String:Any]
+                var dict = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r30)) as! [String:Any]
                 dict["version"] = version
                 dict["id"] = legacyID.uuidString
+                stripV30Fields(&dict)
                 dict.removeValue(forKey:"odometerTenthsKm")
                 dict.removeValue(forKey:"distanceSinceServiceTenthsKm")
                 dict.removeValue(forKey:"servicePending")
@@ -1646,51 +1677,59 @@ extension Tests {
                 try data.write(to:folder.appendingPathComponent(legacyID.uuidString+".json"))
                 return legacyID
             }
+            let id29 = try writeV29()
             let id28 = try writeV28()
             let id25 = try writeLegacy(version:"0.25", deltaBalance:0)
             let id26 = try writeLegacy(version:"0.26", deltaBalance:0)
+            let dec29 = try JSONDecoder().decode(Result.self, from:Data(contentsOf:folder.appendingPathComponent(id29.uuidString+".json")))
             let dec28 = try JSONDecoder().decode(Result.self, from:Data(contentsOf:folder.appendingPathComponent(id28.uuidString+".json")))
             let dec25 = try JSONDecoder().decode(Result.self, from:Data(contentsOf:folder.appendingPathComponent(id25.uuidString+".json")))
             let dec26 = try JSONDecoder().decode(Result.self, from:Data(contentsOf:folder.appendingPathComponent(id26.uuidString+".json")))
-            precondition(dec28.year!.serviceGrosz == nil && dec28.odometerTenthsKm == nil && Score(dec28)?.board == .v028)
-            precondition(dec25.year!.insuranceGrosz == nil && dec25.year!.taxGrosz == nil && dec25.year!.serviceGrosz == nil && Score(dec25)?.board == .legacy)
-            precondition(dec26.year!.insuranceGrosz == nil && dec26.year!.taxGrosz == nil && dec26.year!.serviceGrosz == nil && Score(dec26)?.board == .legacy)
+            precondition(dec29.finalRating == nil && dec29.year!.endRating == nil && Score(dec29)?.board == .v029)
+            precondition(dec28.year!.serviceGrosz == nil && dec28.odometerTenthsKm == nil && dec28.finalRating == nil && Score(dec28)?.board == .v028)
+            precondition(dec25.year!.insuranceGrosz == nil && dec25.year!.taxGrosz == nil && dec25.year!.serviceGrosz == nil && dec25.finalRating == nil && Score(dec25)?.board == .legacy)
+            precondition(dec26.year!.insuranceGrosz == nil && dec26.year!.taxGrosz == nil && dec26.year!.serviceGrosz == nil && dec26.finalRating == nil && Score(dec26)?.board == .legacy)
 
             // Unsupported 0.27 must be ignored
-            var v27Dict = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r29)) as! [String:Any]
+            var v27Dict = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r30)) as! [String:Any]
             v27Dict["version"] = "0.27"
             v27Dict["id"] = UUID().uuidString
             let v27 = try JSONDecoder().decode(Result.self, from:JSONSerialization.data(withJSONObject:v27Dict))
             precondition(Score(v27) == nil)
 
-            // Tampered 0.29 (missing tax) must be rejected
-            var badDict = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r29)) as! [String:Any]
+            // Tampered 0.30 (missing tax) must be rejected
+            var badDict = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r30)) as! [String:Any]
             badDict["id"] = UUID().uuidString
             var badYear = badDict["year"] as! [String:Any]
             badYear.removeValue(forKey:"taxGrosz")
             badDict["year"] = badYear
-            let bad29 = try JSONDecoder().decode(Result.self, from:JSONSerialization.data(withJSONObject:badDict))
-            precondition(Score(bad29) == nil)
+            let bad30 = try JSONDecoder().decode(Result.self, from:JSONSerialization.data(withJSONObject:badDict))
+            precondition(Score(bad30) == nil)
         }
 
         let allScores = try Score.load(in:folder)
-        precondition(allScores.count == 12) // 3 levels × (0.29 + 0.28 + 0.25 + 0.26)
+        precondition(allScores.count == 15) // 3 levels × (0.30 + 0.29 + 0.28 + 0.25 + 0.26)
         for option in Vehicle.allCases {
             let cur = Score.top(allScores, for:option, board:.current)
+            let b29 = Score.top(allScores, for:option, board:.v029)
             let b28 = Score.top(allScores, for:option, board:.v028)
             let leg = Score.top(allScores, for:option, board:.legacy)
             precondition(cur.count == 1 && cur.allSatisfy { $0.board == .current })
+            precondition(b29.count == 1 && b29.allSatisfy { $0.board == .v029 })
             precondition(b28.count == 1 && b28.allSatisfy { $0.board == .v028 })
             precondition(leg.count == 2 && leg.allSatisfy { $0.board == .legacy })
+            precondition(Set(cur.map(\.id)).isDisjoint(with:Set(b29.map(\.id))))
             precondition(Set(cur.map(\.id)).isDisjoint(with:Set(b28.map(\.id))))
             precondition(Set(cur.map(\.id)).isDisjoint(with:Set(leg.map(\.id))))
+            precondition(Set(b29.map(\.id)).isDisjoint(with:Set(b28.map(\.id))))
+            precondition(Set(b29.map(\.id)).isDisjoint(with:Set(leg.map(\.id))))
             precondition(Set(b28.map(\.id)).isDisjoint(with:Set(leg.map(\.id))))
-            precondition(cur[0].balance == b28[0].balance) // 0 services -> identical balance
+            precondition(cur[0].balance == b29[0].balance && b29[0].balance == b28[0].balance)
             if option != .medium || leg[0].balance != b28[0].balance {
                 precondition(leg[0].balance >= b28[0].balance)
             }
         }
-        print("OK: v0.28 12% monthly tax, half-up, insurance 200/0/300, no loss carry-forward, forecast separation, 0.29 vs 0.28 vs 0.25-0.26 rankings")
+        print("OK: v0.28 12% monthly tax, half-up, insurance 200/0/300, no loss carry-forward, forecast separation, 0.30 vs 0.29 vs 0.28 vs 0.25-0.26 rankings")
     }
 }
 
@@ -2113,5 +2152,375 @@ extension Tests {
         }
 
         print("OK: v0.29 odometer, wear, 14999.9/15000/15000.1 km boundaries, mid-day/month-end/year-end service, workday/off/max-5, Medium 0 fee, bypass blocks, 2+ services, JSON validation")
+    }
+}
+
+extension Tests {
+    static func v030Tests() throws {
+        // 1. Constants & exact anchor points (4.2 neutral, 4.7/80->90, 4.8/80->92, 3.7/120->95 + 20% surge, 3.7/80->75).
+        precondition(Rules.minRating == 1.0 && Rules.maxRating == 5.0)
+        precondition(Rules.initialRating == 4.2 && Rules.neutralRating == 4.2 && Rules.maxAchievableRating == 4.8)
+        precondition(Rules.ratingWeight == 0.1 && Rules.qualityFatigueSlope == 1.8)
+
+        precondition(Rules.effectiveOccupancy(demand: 80, rating: 4.2) == 80.0)
+        precondition(Rules.effectiveOccupancy(demand: 80, rating: 4.7) == 90.0)
+        precondition(Rules.effectiveOccupancy(demand: 80, rating: 4.8) == 92.0)
+        precondition(Rules.effectiveOccupancy(demand: 120, rating: 3.7) == 95.0)
+        precondition(Rules.effectiveOccupancy(demand: 80, rating: 3.7) == 75.0)
+        precondition(Rules.effectiveOccupancy(demand: 120, rating: 4.2) == 100.0)
+        precondition(Rules.effectiveOccupancy(demand: 120, rating: 4.8) == 100.0)
+        precondition(Rules.effectiveOccupancy(demand: 60, rating: 4.8) == 84.0)
+        precondition(Rules.effectiveOccupancy(demand: 70, rating: 4.8) == 88.0)
+        precondition(Rules.effectiveOccupancy(demand: 60, rating: 1.0) == 28.0)
+        precondition(Rules.effectiveOccupancy(demand: 10, rating: 1.0) == 1.0) // lower clamp 1%
+        precondition(Rules.effectiveOccupancy(demand: 125, rating: 3.7) == 95.0)
+
+        // Neutral R=4.2 must match v0.29 integer wait identically across ALL demand 60...125 and base waits 0...15.
+        for d in 60...125 {
+            let occ = Rules.effectiveOccupancy(demand: d, rating: 4.2)
+            precondition(occ == Double(min(100, d)))
+            for w in 0...15 {
+                precondition(Demand.wait(w, at: occ) == Demand.wait(w, at: d))
+            }
+        }
+        // Exhaustive match between Double and Int Demand.wait across 1...125.
+        for d in 1...125 {
+            for w in 0...15 {
+                precondition(Demand.wait(w, at: Double(d)) == Demand.wait(w, at: d))
+            }
+        }
+        // Half-up tie checks for continuous occupancy.
+        precondition(Demand.wait(2, at: 80.0) == 3)   // 2.5 -> 3
+        precondition(Demand.wait(1, at: 40.0) == 3)   // 2.5 -> 3
+        precondition(Demand.wait(3, at: 40.0) == 8)   // 7.5 -> 8
+        precondition(Demand.wait(9, at: 60.0) == 15)  // 15.0 -> 15
+        precondition(Demand.wait(5, at: 95.0) == 5)   // 5.263 -> 5
+        precondition(Demand.wait(10, at: 95.0) == 11) // 10.526 -> 11
+        precondition(Demand.wait(9, at: 90.0) == 10)  // 10.0 -> 10
+        precondition(Demand.wait(5, at: 92.0) == 5)   // 5.435 -> 5
+        precondition(Demand.wait(6, at: 92.0) == 7)   // 6.522 -> 7
+        precondition(Demand.wait(0, at: 60.0) == 1)
+        precondition(Demand.wait(0, at: 100.0) == 0)
+        precondition(Demand.wait(4, at: 100.0) == 4)
+
+        // 2. Continuity at 4.2 and monotonicity across rating and demand.
+        for d in [60, 70, 80, 85, 99, 100, 101, 110, 120, 125] {
+            let atNeutral = Rules.effectiveOccupancy(demand: d, rating: 4.2)
+            let justBelow = Rules.effectiveOccupancy(demand: d, rating: 4.2 - 1e-6)
+            let justAbove = Rules.effectiveOccupancy(demand: d, rating: 4.2 + 1e-6)
+            precondition(abs(atNeutral - justBelow) < 1e-4 && abs(justAbove - atNeutral) < 1e-4)
+            var prevOcc = Rules.effectiveOccupancy(demand: d, rating: 1.0)
+            for step in 101...500 {
+                let r = Double(step) / 100.0
+                let occ = Rules.effectiveOccupancy(demand: d, rating: r)
+                precondition(occ >= prevOcc - 1e-12 && occ >= 1.0 && occ <= 100.0)
+                for w in 1...10 {
+                    precondition(Demand.wait(w, at: occ) <= Demand.wait(w, at: prevOcc))
+                }
+                prevOcc = occ
+            }
+        }
+        for r in [1.0, 2.5, 3.7, 4.19, 4.2, 4.21, 4.7, 4.8] {
+            var prevOcc = Rules.effectiveOccupancy(demand: 60, rating: r)
+            for d in 61...125 {
+                let occ = Rules.effectiveOccupancy(demand: d, rating: r)
+                precondition(occ >= prevOcc - 1e-12)
+                prevOcc = occ
+            }
+        }
+
+        // 3. Shift quality Q & nextRating update formulas and bounds.
+        precondition(abs(Rules.shiftQuality(fatigueBeforeSleep: 0) - 4.8) < 1e-12)
+        precondition(abs(Rules.shiftQuality(fatigueBeforeSleep: 50) - 3.9) < 1e-12)
+        precondition(abs(Rules.shiftQuality(fatigueBeforeSleep: 100) - 3.0) < 1e-12)
+        precondition(abs(Rules.shiftQuality(fatigueBeforeSleep: 100.0 / 3.0) - 4.2) < 1e-12)
+        precondition(Rules.shiftQuality(fatigueBeforeSleep: -10) == 4.8)
+        precondition(Rules.shiftQuality(fatigueBeforeSleep: 150) == 3.0)
+
+        precondition(Rules.nextRating(current: 4.2, fatigueBeforeSleep: 0, completedRides: 0) == 4.2)
+        precondition(abs(Rules.nextRating(current: 4.2, fatigueBeforeSleep: 0, completedRides: 1) - 4.26) < 1e-12)
+        precondition(abs(Rules.nextRating(current: 4.2, fatigueBeforeSleep: 100, completedRides: 1) - 4.08) < 1e-12)
+        precondition(Rules.nextRating(current: 4.8, fatigueBeforeSleep: 0, completedRides: 5) == 4.8)
+        precondition(Rules.nextRating(current: 1.0, fatigueBeforeSleep: 100, completedRides: 5) >= 1.0)
+        // Convergence checks
+        var rUp = 4.2, rDown = 4.2
+        for _ in 0..<500 {
+            let nextUp = Rules.nextRating(current: rUp, fatigueBeforeSleep: 0, completedRides: 1)
+            let nextDown = Rules.nextRating(current: rDown, fatigueBeforeSleep: 100, completedRides: 1)
+            precondition(nextUp >= rUp && nextUp <= 4.8)
+            precondition(nextDown <= rDown && nextDown >= 1.0)
+            rUp = nextUp
+            rDown = nextDown
+        }
+        precondition(abs(rUp - 4.8) < 1e-9 && abs(rDown - 3.0) < 1e-9)
+
+        // 4. In-game invariants: Day 1 neutral & zero new RNG, rating fixed during shift, updates ONCE at finish,
+        //    zero rides = no opinion, off/service don't change rating, reset restores 4.2.
+        do {
+            var g = Game(yearSeed: 7030, weatherSeed: 8030, forecastSeed: 9030, demandSeed: 10030)
+            let initialSeed = g.seed
+            precondition(g.rating == 4.2)
+            precondition(g.todayEffectiveOccupancy == Double(min(100, g.todayDemand)))
+            g.startToday()
+            // Exact same 6 RNG draws (3 offers * 2 draws) as v0.29!
+            var refSeed = initialSeed
+            func drawRef(_ range: ClosedRange<Int>) -> Int {
+                refSeed = refSeed &* 6364136223846793005 &+ 1
+                return range.lowerBound + Int(refSeed >> 32) % range.count
+            }
+            for offer in g.offers {
+                let dMin = drawRef(Shift.morning.duration)
+                let dWait = drawRef(Shift.morning.wait)
+                precondition(offer.minutes == g.today.drivingMinutes(dMin))
+                precondition(offer.wait == Demand.wait(dWait, at: g.todayDemand))
+                precondition(offer.surgePercent == g.todaySurge)
+            }
+            precondition(g.seed == refSeed)
+
+            // Rating must remain fixed across plan edits and individual drives during the shift.
+            g.setPlan(.evening, on: 1)
+            precondition(g.rating == 4.2)
+            let occDuringShift = g.todayEffectiveOccupancy
+            var droveCount = 0
+            while g.shift != nil && droveCount < 3 {
+                g.drive()
+                droveCount += 1
+                if g.shift != nil {
+                    precondition(g.rating == 4.2 && g.todayEffectiveOccupancy == occDuringShift)
+                }
+            }
+            if g.shift != nil { g.finish() }
+            precondition(g.traces.count == 1)
+            let t0 = g.traces[0]
+            precondition(t0.rides == droveCount && droveCount >= 1)
+            precondition(t0.ratingBefore == 4.2)
+            let expectedQ0 = Rules.shiftQuality(fatigueBeforeSleep: t0.fatigueBeforeSleep)
+            let expectedR1 = Rules.nextRating(current: 4.2, fatigueBeforeSleep: t0.fatigueBeforeSleep, completedRides: t0.rides)
+            precondition(abs(t0.shiftQuality! - expectedQ0) < 1e-12)
+            precondition(abs(t0.ratingAfter! - expectedR1) < 1e-12)
+            precondition(abs(g.rating - expectedR1) < 1e-12 && g.rating > 4.2)
+
+            // Zero-ride shift: start shift and immediately finish -> NO rating change, shiftQuality == nil!
+            let rBeforeZero = g.rating
+            g.startToday()
+            precondition(g.shift != nil)
+            g.finish()
+            let tZero = g.traces.last!
+            precondition(tZero.rides == 0 && tZero.shiftQuality == nil)
+            precondition(tZero.ratingBefore == rBeforeZero && tZero.ratingAfter == rBeforeZero && g.rating == rBeforeZero)
+
+            // Day off does NOT change rating directly (only regenerates fatigue).
+            g.setPlan(.off, on: g.day)
+            let fBeforeOff = g.fatigue
+            g.simulateDay()
+            precondition(g.rating == rBeforeZero && g.fatigue <= fBeforeOff && g.energy == 100)
+
+            // Service Day does NOT change rating directly (only regenerates fatigue).
+            var sGame = Game(yearSeed: 3030, weatherSeed: 3031, forecastSeed: 3032, demandSeed: 3033)
+            while !sGame.done && !sGame.isServiceToday {
+                for d in 0..<7 { if sGame.canPlan(.evening, on: d) { sGame.setPlan(.evening, on: d) } }
+                sGame.simulateDay()
+            }
+            precondition(sGame.isServiceToday)
+            let rBeforeSvc = sGame.rating
+            precondition(rBeforeSvc != 4.2)
+            sGame.completeServiceDay()
+            precondition(sGame.rating == rBeforeSvc && sGame.energy == 100)
+
+            // Reset restores 4.2.
+            sGame.reset()
+            precondition(sGame.rating == 4.2 && sGame.annual)
+        }
+
+        // 5. High-fatigue lifestyle drops rating < 4.2 -> verify R < 4.2 cuts occupancy even when D > 100 AND preserves surge!
+        //    Low-fatigue lifestyle raises rating > 4.2 -> verify R > 4.2 raises occupancy when D < 100!
+        do {
+            var lowRegen = Game(yearSeed: 4030, weatherSeed: 4031, forecastSeed: 4032, demandSeed: 4033)
+            lowRegen.setHousing(.basic)
+            lowRegen.setLifestyle(Lifestyle(food: .basic, entertainment: .basic))
+            var checkedHighDemandPenalty = false
+            while !lowRegen.done {
+                if lowRegen.day == 0 {
+                    for d in 0..<7 { lowRegen.setPlan(d < 5 ? .evening : .off, on: d) }
+                }
+                if lowRegen.rating < 4.2 && lowRegen.todayDemand > 100 && !lowRegen.isServiceToday && lowRegen.plan[lowRegen.day].shift != nil {
+                    let expectedOcc = Rules.effectiveOccupancy(demand: lowRegen.todayDemand, rating: lowRegen.rating)
+                    precondition(expectedOcc < 100.0 && abs(lowRegen.todayEffectiveOccupancy - expectedOcc) < 1e-12)
+                    precondition(lowRegen.todaySurge == lowRegen.todayDemand - 100 && lowRegen.todaySurge > 0)
+                    let seedBefore = lowRegen.seed
+                    lowRegen.startToday()
+                    precondition(lowRegen.offers.allSatisfy { $0.surgePercent == lowRegen.todaySurge })
+                    // Verify wait uses effectiveOccupancy (< 100), NOT raw demand (> 100)!
+                    var refSeed = seedBefore
+                    func drawRef(_ range: ClosedRange<Int>) -> Int {
+                        refSeed = refSeed &* 6364136223846793005 &+ 1
+                        return range.lowerBound + Int(refSeed >> 32) % range.count
+                    }
+                    for offer in lowRegen.offers {
+                        _ = drawRef(Shift.evening.duration)
+                        let baseW = drawRef(Shift.evening.wait)
+                        precondition(offer.wait == Demand.wait(baseW, at: expectedOcc))
+                    }
+                    checkedHighDemandPenalty = true
+                    lowRegen.simulate()
+                } else {
+                    lowRegen.simulateDay()
+                }
+            }
+            precondition(checkedHighDemandPenalty && lowRegen.rating < 4.2)
+
+            var highRegen = Game(yearSeed: 4030, weatherSeed: 4031, forecastSeed: 4032, demandSeed: 4033)
+            highRegen.setHousing(.premium)
+            highRegen.setLifestyle(Lifestyle(food: .premium, entertainment: .premium))
+            var checkedLowDemandBonus = false
+            while !highRegen.done {
+                if highRegen.rating > 4.6 && highRegen.todayDemand < 90 && !highRegen.isServiceToday && highRegen.plan[highRegen.day].shift != nil {
+                    let expectedOcc = Rules.effectiveOccupancy(demand: highRegen.todayDemand, rating: highRegen.rating)
+                    precondition(expectedOcc > Double(highRegen.todayDemand) && expectedOcc < 100.0)
+                    precondition(highRegen.todaySurge == 0)
+                    let seedBefore = highRegen.seed
+                    highRegen.startToday()
+                    var refSeed = seedBefore
+                    func drawRef(_ range: ClosedRange<Int>) -> Int {
+                        refSeed = refSeed &* 6364136223846793005 &+ 1
+                        return range.lowerBound + Int(refSeed >> 32) % range.count
+                    }
+                    for offer in highRegen.offers {
+                        _ = drawRef(Shift.morning.duration)
+                        let baseW = drawRef(Shift.morning.wait)
+                        precondition(offer.wait == Demand.wait(baseW, at: expectedOcc))
+                    }
+                    checkedLowDemandBonus = true
+                    highRegen.simulate()
+                } else {
+                    highRegen.simulateDay()
+                }
+            }
+            precondition(checkedLowDemandBonus && highRegen.rating > 4.7 && highRegen.rating <= 4.8)
+        }
+
+        // 6. Manual vs Autopilot (simulateDay / simulateWeek) exact equivalence under same strategy!
+        for option in Vehicle.allCases {
+            var manual = Game(yearSeed: 5030, weatherSeed: 5031, forecastSeed: 5032, demandSeed: 5033)
+            manual.setVehicle(option)
+            var byDay = manual
+            var byWeek = manual
+            for w in 0..<52 {
+                let schedule: [Choice] = w % 2 == 0
+                    ? [.morning, .evening, .morning, .evening, .morning, .off, .off]
+                    : [.evening, .evening, .off, .morning, .morning, .evening, .off]
+                for d in 0..<7 {
+                    manual.setPlan(schedule[d], on: d)
+                    byDay.setPlan(schedule[d], on: d)
+                    byWeek.setPlan(schedule[d], on: d)
+                }
+                byWeek.simulateWeek()
+                for _ in 0..<7 {
+                    byDay.simulateDay()
+                    if manual.isServiceToday {
+                        manual.completeServiceDay()
+                    } else if manual.plan[manual.day] == .off {
+                        manual.simulateDay()
+                    } else {
+                        manual.startToday()
+                        while manual.next != nil { manual.drive() }
+                        if manual.shift != nil { manual.finish() }
+                    }
+                }
+                precondition(manual.rating == byDay.rating && byDay.rating == byWeek.rating)
+            }
+            precondition(manual == byDay && byDay == byWeek)
+            precondition(manual.done && manual.year.endRating == manual.rating)
+            let res = Result(manual)!
+            precondition(res.version == "0.30" && res.finalRating == manual.rating && Score(res)?.board == .current)
+        }
+
+        // 7. 28-day 0.24 control MUST NOT apply reputation mechanic.
+        do {
+            let season = Season(seed: 1234, month: 3, annual: false)
+            let demand = Demand(seed: 5678, surgeEnabled: true, count: 28)
+            var ctrl = Game(seed: 9012, season: season, forecastSeed: 3456, demand: demand)
+            ctrl.setHousing(.basic)
+            ctrl.setLifestyle(Lifestyle(food: .basic, entertainment: .basic))
+            for _ in 0..<4 {
+                for d in 0..<7 { ctrl.setPlan(d < 5 ? .evening : .off, on: d) }
+                for _ in 0..<7 {
+                    precondition(!ctrl.annual && ctrl.rating == 4.2)
+                    precondition(ctrl.todayEffectiveOccupancy == Double(min(100, ctrl.todayDemand)))
+                    ctrl.simulateDay()
+                }
+            }
+            precondition(ctrl.done && ctrl.rating == 4.2 && ctrl.traces.map(\.fatigueBeforeSleep).max()! > 25)
+            precondition(ctrl.traces.allSatisfy { $0.ratingBefore == nil && $0.shiftQuality == nil && $0.ratingAfter == nil })
+            let r24 = Result(ctrl)!
+            precondition(r24.version == "0.24" && r24.finalRating == nil && r24.month.endRating == nil && r24.weeks.allSatisfy { $0.endRating == nil })
+            precondition(Score(r24) == nil)
+        }
+
+        // 8. JSON 0.30 validation & tamper rejections (including 0-ride shift trace & cross-version rejection).
+        do {
+            var g = Game(yearSeed: 6030, weatherSeed: 6031, forecastSeed: 6032, demandSeed: 6033)
+            g.setVehicle(.hard)
+            // Force a 0-ride shift on W1 Monday, then normal play for the rest of the year!
+            g.startToday()
+            g.finish()
+            precondition(g.traces.count == 1 && g.traces[0].rides == 0 && g.traces[0].shiftQuality == nil && g.rating == 4.2)
+            while !g.done { g.simulateWeek() }
+            let res = Result(g)!
+            precondition(res.version == "0.30" && res.finalRating == g.rating && Score(res)?.board == .current)
+            let baseData = try JSONEncoder().encode(res)
+            func tampered(_ mutate: (inout [String:Any]) -> Void) throws -> Result {
+                var d = try JSONSerialization.jsonObject(with: baseData) as! [String:Any]
+                d["id"] = UUID().uuidString
+                mutate(&d)
+                return try JSONDecoder().decode(Result.self, from: JSONSerialization.data(withJSONObject: d))
+            }
+            // Missing finalRating
+            let tMissRating = try tampered { $0.removeValue(forKey: "finalRating") }
+            precondition(Score(tMissRating) == nil)
+            // finalRating altered
+            let tAltRating = try tampered { $0["finalRating"] = max(1.0, g.rating - 0.01) }
+            precondition(Score(tAltRating) == nil)
+            // finalRating > 4.8
+            let tOverRating = try tampered { $0["finalRating"] = 4.9 }
+            precondition(Score(tOverRating) == nil)
+            // year.endRating altered
+            let tYearRating = try tampered {
+                var y = $0["year"] as! [String:Any]; y["endRating"] = 4.2; $0["year"] = y
+            }
+            precondition(Score(tYearRating) == nil)
+            // weeks[0].endRating altered
+            let tWeekRating = try tampered {
+                var ws = $0["weeks"] as! [[String:Any]]; ws[0]["endRating"] = 4.2; $0["weeks"] = ws
+            }
+            precondition(Score(tWeekRating) == nil)
+            // shifts[1].shiftQuality altered
+            let tShiftQ = try tampered {
+                var sh = $0["shifts"] as! [[String:Any]]; sh[1]["shiftQuality"] = 4.0; $0["shifts"] = sh
+            }
+            precondition(Score(tShiftQ) == nil)
+            // shifts[1].ratingAfter altered
+            let tShiftAfter = try tampered {
+                var sh = $0["shifts"] as! [[String:Any]]; sh[1]["ratingAfter"] = 4.2; $0["shifts"] = sh
+            }
+            precondition(Score(tShiftAfter) == nil)
+            // 0-ride shifts[0] given non-nil shiftQuality
+            let tZeroQ = try tampered {
+                var sh = $0["shifts"] as! [[String:Any]]; sh[0]["shiftQuality"] = 4.5; $0["shifts"] = sh
+            }
+            precondition(Score(tZeroQ) == nil)
+            // Out-of-order shifts
+            let tOrder = try tampered {
+                var sh = $0["shifts"] as! [[String:Any]]
+                sh.swapAt(0, 1)
+                $0["shifts"] = sh
+            }
+            precondition(Score(tOrder) == nil)
+            // 0.29 version carrying 0.30 finalRating must be rejected
+            let tCross = try tampered { $0["version"] = "0.29" }
+            precondition(Score(tCross) == nil)
+        }
+
+        print("OK: v0.30 reputation 4.2 neutral, 4.7/80->90, 4.8/80->92, 3.7/120->95+surge, 3.7/80->75, continuity/monotonicity, half-up, 0 RNG, off/svc/0-ride, manual=auto, 0.24 control, JSON validation")
     }
 }

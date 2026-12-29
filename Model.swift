@@ -61,6 +61,34 @@ enum Rules {
     static let limit=480
     static let taxRatePercent=12
     static let serviceIntervalTenthsKm=150_000
+    static let minRating=1.0
+    static let maxRating=5.0
+    static let initialRating=4.2
+    static let neutralRating=4.2
+    static let maxAchievableRating=4.8
+    static let ratingWeight=0.1
+    static let qualityFatigueSlope=1.8
+    static func effectiveOccupancy(demand:Int, rating:Double) -> Double {
+        let base = Double(min(100, demand))
+        let r = min(maxRating, max(minRating, rating))
+        let raw: Double
+        if r >= neutralRating {
+            raw = base + (100.0 - base) * max(0.0, 10.0 * r - 10.0 * neutralRating) / 10.0
+        } else {
+            raw = base - (10.0 * neutralRating - 10.0 * r)
+        }
+        return min(100.0, max(1.0, raw))
+    }
+    static func shiftQuality(fatigueBeforeSleep:Double) -> Double {
+        let fatigue = min(100.0, max(0.0, fatigueBeforeSleep))
+        return min(maxAchievableRating, max(minRating, maxAchievableRating - qualityFatigueSlope * fatigue / 100.0))
+    }
+    static func nextRating(current:Double, fatigueBeforeSleep:Double, completedRides:Int) -> Double {
+        let clampedCurrent = min(maxAchievableRating, max(minRating, current))
+        guard completedRides > 0 else { return clampedCurrent }
+        let quality = shiftQuality(fatigueBeforeSleep:fatigueBeforeSleep)
+        return min(maxAchievableRating, max(minRating, (1.0 - ratingWeight) * clampedCurrent + ratingWeight * quality))
+    }
     static func incomeTax(base:Int) -> Int {
         base > 0 ? (base * taxRatePercent + 50) / 100 : 0
     }
@@ -243,6 +271,7 @@ struct Game:Equatable {
     var finishedShifts:Int { completed.filter{$0.shift != nil}.count }
     private(set) var traces=[ShiftTrace]()
     private(set) var fatigue=0.0
+    private(set) var rating=Rules.initialRating
     private var startEnergy=100.0
     var month:Summary {
         Summary(parts:Array(weeks.dropFirst(monthStart)) + (done ? [] : [current]))
@@ -271,7 +300,8 @@ struct Game:Equatable {
         return Summary(Array(log.suffix(count+active)), minutes:shifts.reduce(elapsed){$0+$1.minutes},
                        energy:energy, fatigue:fatigue, traces:shifts, closedDays:day, plans:[lifestyle],
                        housing:housing, vehicle:vehicle, period:monthDays, offset:(week-1-monthStart)*7,
-                       includeInsurance:annual, taxGrosz:taxGrosz, serviceRecords:weekServices)
+                       includeInsurance:annual, taxGrosz:taxGrosz, serviceRecords:weekServices,
+                       endRating: annual ? rating : nil)
     }
     static let days=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"]
     var worked=0, off=0, serviced=0, elapsed=0, idle=0
@@ -291,6 +321,9 @@ struct Game:Equatable {
     let demand: Demand
     var todayDemand: Int { demand.days[min(completed.count,demand.days.count-1)] }
     var todaySurge: Int { demand.surge(on:min(completed.count,demand.days.count-1)) }
+    var todayEffectiveOccupancy: Double {
+        annual ? Rules.effectiveOccupancy(demand:todayDemand, rating:rating) : Double(min(100, todayDemand))
+    }
     func shownDemand(_ index: Int) -> String {
         if done || index <= day { return "\(demand.days[(week-1)*7+index])%" }
         let range=Demand.ranges[index]
@@ -345,10 +378,13 @@ struct Game:Equatable {
     private mutating func offer(){
         guard let s=shift else{return}
         let conditions=today
+        let occupancy=todayEffectiveOccupancy
         offers.removeAll(keepingCapacity:true)
         for _ in 0..<3 {
             let minutes=draw(s.duration)
-            offers.append(Ride(minutes:conditions.drivingMinutes(minutes), wait:Demand.wait(draw(s.wait), at:todayDemand),
+            let baseWait=draw(s.wait)
+            let adjustedWait = annual ? Demand.wait(baseWait, at:occupancy) : Demand.wait(baseWait, at:todayDemand)
+            offers.append(Ride(minutes:conditions.drivingMinutes(minutes), wait:adjustedWait,
                 tenths:Int((Double(minutes*s.speed)/6).rounded()),
                 farePercent:s.farePercent(day:day), conditions:conditions, vehicle:vehicle, surgePercent:todaySurge))
         }
@@ -426,11 +462,20 @@ struct Game:Equatable {
         let beforeSleep=Rules.beforeSleep(fatigue:startFatigue,spent:startEnergy-endEnergy)
         fatigue=max(0,beforeSleep-Rules.nightRelief(endEnergy,entertainment:lifestyle.entertainment,housing:housing))
         energy=min(100,endEnergy+Rules.sleepRecovery(beforeSleep,food:lifestyle.food,housing:housing))
+        let shiftRides=log.reversed().prefix{$0.week==week && $0.day==day}.count
+        let ratingBefore=rating
+        let shiftQuality: Double? = annual && shiftRides > 0 ? Rules.shiftQuality(fatigueBeforeSleep:beforeSleep) : nil
+        if annual && shiftRides > 0 {
+            rating=Rules.nextRating(current:ratingBefore, fatigueBeforeSleep:beforeSleep, completedRides:shiftRides)
+        }
         traces.append(ShiftTrace(week:week, day:day, shift:plan[day], minutes:elapsed,
-            rides:log.reversed().prefix{$0.week==week && $0.day==day}.count, startEnergy:startEnergy,
+            rides:shiftRides, startEnergy:startEnergy,
             endEnergy:endEnergy, energyAfterSleep:energy, startFatigue:startFatigue,
             fatigueBeforeSleep:beforeSleep, fatigueAfterSleep:fatigue,
-            reason:endEnergy==0 ? .exhausted : .limit))
+            reason:endEnergy==0 ? .exhausted : .limit,
+            ratingBefore: annual ? ratingBefore : nil,
+            shiftQuality: shiftQuality,
+            ratingAfter: annual ? rating : nil))
         shift=nil
         offers.removeAll()
         elapsed=0

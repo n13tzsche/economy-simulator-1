@@ -13,7 +13,7 @@ enum AppConfig {
 
 @main struct Taxi:App {
     var body: some Scene {
-        Window("Taxi Simulator • 0.29 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }
+        Window("Taxi Simulator • 0.30 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }
             .defaultSize(width:1180,height:780)
     }
 }
@@ -205,6 +205,8 @@ struct Dashboard:View {
             }
             Text("\(Int(ceil(value.endEnergyPercent)))%")
             Text(number(value.endFatigue,1)+"%")
+            Text(value.endRating.map { number($0,2) } ?? "–")
+                .foregroundStyle(value.endRating.map { $0 > Rules.neutralRating ? Color.mint : ($0 < Rules.neutralRating ? Color.orange : Color.primary) } ?? Color.secondary)
         }
     }
 
@@ -237,7 +239,8 @@ struct Dashboard:View {
                 Text("Living")
                 Text("Disposable")
                 Text("Energy")
-                Text("Fatigue").id("col_end")
+                Text("Fatigue")
+                Text("Rating").id("col_end").help("Closing driver rating (1–5, neutral 4.2, max 4.8)")
             }.foregroundStyle(.secondary)
             if mode==1 {
                 ForEach(monthly.indices,id:\.self) { i in
@@ -402,6 +405,23 @@ struct Dashboard:View {
                 meter("Energy",g.energy,gold)
                 meter(compact ? "Fatigue" : "Long-term fatigue",g.fatigue,.orange,"Long-term fatigue")
             }
+            VStack(alignment:.leading,spacing:1) {
+                HStack(spacing:4) {
+                    Label("Rating",systemImage:"star.fill")
+                        .font(.caption.bold())
+                        .foregroundStyle(g.rating >= Rules.neutralRating ? gold : .orange)
+                    Spacer(minLength:2)
+                    Text("\(number(g.rating,2)) / 5")
+                        .font(.caption.bold())
+                        .foregroundStyle(g.rating > Rules.neutralRating ? Color.mint : (g.rating < Rules.neutralRating ? Color.orange : gold))
+                }
+                Text(compact ? "4.2 neutral (max 4.8) · wait mod" : "4.2 neutral (max 4.8) · adjusts occupancy & ride wait")
+                    .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .accessibilityElement(children:.combine)
+            .accessibilityLabel("Driver rating")
+            .accessibilityValue("\(number(g.rating,2)) out of 5")
+            .help("Driver rating (1–5, start & neutral 4.2, max achievable 4.8 here). Updates once after a shift with ≥1 completed ride from pre-sleep fatigue. Above 4.2 recovers 10% of missing occupancy per +0.1 (shorter waits); below 4.2 cuts occupancy by 1 pp per −0.1 even when Demand > 100% (longer waits). Days off and Service Days do not change rating directly.")
             Divider()
             if !g.done {
                 HStack {
@@ -645,7 +665,7 @@ struct Dashboard:View {
                         .frame(maxWidth:.infinity)
                 }
                 .buttonStyle(.bordered).controlSize(.mini).disabled(true)
-                .accessibilityLabel("Change car or fare, unavailable in 0.29 PREVIEW")
+                .accessibilityLabel("Change car or fare, unavailable in 0.30 PREVIEW")
                 .help("Mid-year car and fare changes are planned for a future version.")
             }
             .padding(.horizontal,8).padding(.vertical,5)
@@ -777,21 +797,33 @@ struct Dashboard:View {
             }.frame(maxWidth:.infinity)
             VStack(alignment:.trailing,spacing:1) {
                 if !g.done {
-                    Text("Demand \(g.todayDemand)%"+(g.todaySurge>0 ? "  ·  Surge +\(g.todaySurge)%" : ""))
-                        .font(.caption.bold()).foregroundStyle(gold)
+                    let baseOcc = Double(min(100, g.todayDemand))
+                    let effOcc = g.todayEffectiveOccupancy
+                    let occColor: Color = effOcc > baseOcc + 1e-9 ? .mint : (effOcc < baseOcc - 1e-9 ? .orange : .secondary)
+                    Text("Demand \(g.todayDemand)%"+(g.todaySurge>0 ? " · Surge +\(g.todaySurge)%" : ""))
+                        .font(.caption.bold()).foregroundStyle(gold).lineLimit(1)
+                    Text("Effective occupancy \(number(effOcc,1))%")
+                        .font(.caption.bold()).foregroundStyle(occColor).lineLimit(1)
+                        .help("Effective occupancy modifies ride wait time: roundHalfUp(baseWait × 100 / O). Rating 4.2 is neutral (O = min(100, Demand)). Above 4.2 recovers 10% of missing occupancy per +0.1; below 4.2 cuts occupancy by 1 pp per −0.1 even on high-demand days. Raw Demand remains the sole source of surge.")
                 }
                 if let s=g.shift {
-                    Text(s.name+"   "+time(g.clock)).bold()
-                    Text(time(g.elapsed)+" / "+time(g.shiftLimit)+"   ·   Rides today: \(g.log.filter{$0.week==g.week && $0.day==g.day}.count)").font(.callout)
+                    let ridesToday = g.log.filter{$0.week==g.week && $0.day==g.day}.count
+                    Text("\(s.name) \(time(g.clock)) · \(time(g.elapsed))/\(time(g.shiftLimit)) · \(ridesToday) rides")
+                        .font(.caption.bold()).lineLimit(1)
                 } else if !g.done && g.isServiceToday {
-                    Label("Service Day",systemImage:"wrench.and.screwdriver.fill").font(.callout.bold()).foregroundStyle(.orange)
-                    Label(g.today.weather.rawValue,systemImage:g.today.weather.symbol).font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing:6) {
+                        Label("Service Day",systemImage:"wrench.and.screwdriver.fill").foregroundStyle(.orange)
+                        Label(g.today.weather.rawValue,systemImage:g.today.weather.symbol).foregroundStyle(.secondary)
+                    }.font(.caption.bold()).lineLimit(1)
                 } else if !g.done {
-                    Text("Today's weather").foregroundStyle(.secondary).font(.callout)
-                    Label(g.today.weather.rawValue,systemImage:g.today.weather.symbol).bold()
+                    Label("Weather: \(g.today.weather.rawValue)",systemImage:g.today.weather.symbol)
+                        .font(.caption.bold()).lineLimit(1)
+                } else {
+                    Text("Final rating \(number(g.rating,2)) / 5")
+                        .font(.caption.bold()).foregroundStyle(gold)
                 }
-            }.frame(width:235,alignment:.trailing)
-        }.frame(height:48)
+            }.frame(width:260,alignment:.trailing)
+        }.frame(height:52)
     }
 
     var mapPanel:some View {
@@ -843,7 +875,7 @@ struct Dashboard:View {
                             .help("Finish waiting and run the weekly simulation now")
                     } else {
                         Text("Map area reserved").font(.callout.bold())
-                        Text("Static placeholder · No live map in 0.29 PREVIEW")
+                        Text("Static placeholder · No live map in 0.30 PREVIEW")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -857,7 +889,7 @@ struct Dashboard:View {
                 Text(g.done ? "Year complete" : "\(Game.days[g.day]) · \(g.today.weather.rawValue)")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Text(g.done ? "\(g.log.count) rides · \(number(g.odometerKm,1)) km" : "Demand \(g.todayDemand)% · Odo \(number(g.odometerKm,1)) km")
+                Text(g.done ? "\(g.log.count) rides · \(number(g.odometerKm,1)) km · Rating \(number(g.rating,2))/5" : "Demand \(g.todayDemand)% · Eff. occ \(number(g.todayEffectiveOccupancy,1))% · Odo \(number(g.odometerKm,1)) km")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -935,7 +967,7 @@ struct Dashboard:View {
                 Text("Could not save or verify result: "+error).foregroundColor(.orange)
             }
             if let result=finalResult {
-                Text("Odometer \(number(g.odometerKm,1)) km · Services \(g.serviceRecords.count) (\(money(g.year.serviceGrosz ?? 0)))" + (g.servicePending ? " · Service pending after year end" : ""))
+                Text("Odometer \(number(g.odometerKm,1)) km · Services \(g.serviceRecords.count) (\(money(g.year.serviceGrosz ?? 0))) · Rating \(number(g.rating,2)) / 5" + (g.servicePending ? " · Service pending" : ""))
                     .font(.caption.bold())
                     .foregroundStyle(g.servicePending ? Color.orange : Color.secondary)
                 Text(saved ? "Result saved and verified" : "Result file").font(.headline)
@@ -946,10 +978,10 @@ struct Dashboard:View {
                     Text("Local top 10").bold()
                     Picker("Rules",selection:$rankingBoard) {
                         ForEach(ScoreBoard.allCases,id:\.self) { board in Text(board.rawValue).tag(board) }
-                    }.labelsHidden().pickerStyle(.segmented).frame(width:215)
+                    }.labelsHidden().pickerStyle(.segmented).frame(width:265)
                     Picker("Level",selection:$rankingLevel) {
                         ForEach(Vehicle.allCases,id:\.self) { level in Text(level.rawValue).tag(level) }
-                    }.labelsHidden().pickerStyle(.segmented).frame(width:200)
+                    }.labelsHidden().pickerStyle(.segmented).frame(width:185)
                 }
                 let leaders=Score.top(scores,for:rankingLevel,board:rankingBoard)
                 if rankingError { Text("Could not read local results.") }
@@ -1009,7 +1041,8 @@ struct Dashboard:View {
                 }
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
                 HStack {
-                    Text("8 L/100 km · 6.50 PLN/L · Fee 10% · Tax 12%/mo · Ins. 200/0/300 · Svc 15k km (600/0/1200) · Fictional").foregroundStyle(.secondary)
+                    Text("8 L/100 km · 6.50 PLN/L · Fee 10% · Tax 12%/mo · Ins 200/0/300 · Svc 15k · Rating 4.2 neutral (max 4.8) · Fictional")
+                        .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85)
                     Spacer()
                     Button("Weather info"){showSource.toggle()}
                         .popover(isPresented:$showSource){

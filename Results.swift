@@ -8,6 +8,9 @@ struct ShiftTrace: Codable, Equatable {
     let startEnergy, endEnergy, energyAfterSleep: Double
     let startFatigue, fatigueBeforeSleep, fatigueAfterSleep: Double
     let reason: Reason
+    let ratingBefore: Double? // Absent before 0.30
+    let shiftQuality: Double? // Absent before 0.30, nil on 0-ride shifts
+    let ratingAfter: Double?  // Absent before 0.30
 }
 
 struct LivingCosts: Codable, Equatable {
@@ -75,6 +78,7 @@ struct Summary: Codable, Equatable {
     let insuranceGrosz, taxGrosz: Int? // Absent before 0.28
     let serviceGrosz, serviceDays: Int? // Absent before 0.29
     let serviceRecords: [ServiceRecord]? // Absent before 0.29
+    let endRating: Double? // Absent before 0.30
     let living: LivingCosts? // Absent in pre-0.18 reports.
     let rides, minutes, distanceTenthsKm: Int
     let revenueGrosz, fuelGrosz, feesGrosz, netGrosz: Int
@@ -84,6 +88,7 @@ struct Summary: Codable, Equatable {
         let last=parts.last!
         endEnergyPercent=last.endEnergyPercent
         endFatigue=last.endFatigue
+        endRating=last.endRating
         minimumEnergyPercent=parts.map(\.minimumEnergyPercent).min()!
         rides=parts.reduce(0){$0+$1.rides}
         minutes=parts.reduce(0){$0+$1.minutes}
@@ -103,8 +108,9 @@ struct Summary: Codable, Equatable {
         living=LivingCosts(parts:parts.compactMap(\.living))
     }
 
-    init(_ entries: [Entry], minutes: Int, energy: Double, fatigue: Double, traces: [ShiftTrace], closedDays: Int, plans: [Lifestyle], housing: Tier = .premium, vehicle: Vehicle = .easy, period:Int = Rules.billingPeriodDays, offset:Int = 0, includeInsurance:Bool = false, taxGrosz:Int? = nil, serviceRecords:[ServiceRecord]? = nil) {
+    init(_ entries: [Entry], minutes: Int, energy: Double, fatigue: Double, traces: [ShiftTrace], closedDays: Int, plans: [Lifestyle], housing: Tier = .premium, vehicle: Vehicle = .easy, period:Int = Rules.billingPeriodDays, offset:Int = 0, includeInsurance:Bool = false, taxGrosz:Int? = nil, serviceRecords:[ServiceRecord]? = nil, endRating:Double? = nil) {
         endFatigue = fatigue
+        self.endRating = endRating
         minimumEnergyPercent = traces.reduce(energy) { min($0, $1.endEnergy) }
         rides = entries.count
         self.minutes = minutes
@@ -140,6 +146,7 @@ struct Result: Codable, Equatable {
     let odometerTenthsKm, distanceSinceServiceTenthsKm: Int? // Absent before 0.29
     let servicePending: Bool? // Absent before 0.29
     let serviceRecords: [ServiceRecord]? // Absent before 0.29
+    let finalRating: Double? // Absent before 0.30
     let dailyDemandPercent: [Int]? // Absent through 0.23
     let vehicle: Vehicle?
     let vehicleModel, tariff: String? // Absent through 0.22
@@ -155,7 +162,7 @@ struct Result: Codable, Equatable {
 
     init?(_ game: Game, date:Date = Date()) {
         guard game.done else { return nil }
-        version = game.annual ? "0.29" : "0.24"
+        version = game.annual ? "0.30" : "0.24"
         completedAt = game.annual ? date : nil
         monthlyHousing = game.annual ? game.housingHistory : nil
         months = game.annual ? game.months : nil
@@ -164,6 +171,7 @@ struct Result: Codable, Equatable {
         distanceSinceServiceTenthsKm = game.annual ? game.distanceSinceServiceTenthsKm : nil
         servicePending = game.annual ? game.servicePending : nil
         serviceRecords = game.annual ? game.serviceRecords : nil
+        finalRating = game.annual ? game.rating : nil
         dailyDemandPercent = game.demand.days
         vehicle = game.vehicle
         vehicleModel = game.vehicle.profile.model
@@ -204,13 +212,15 @@ struct Result: Codable, Equatable {
 }
 
 enum ScoreBoard: String, CaseIterable, Equatable {
-    case current = "0.29"
+    case current = "0.30"
+    case v029 = "0.29"
     case v028 = "0.28"
     case legacy = "0.25–0.26"
 
     var versions: Set<String> {
         switch self {
-        case .current: return ["0.29"]
+        case .current: return ["0.30"]
+        case .v029: return ["0.29"]
         case .v028: return ["0.28"]
         case .legacy: return ["0.25", "0.26"]
         }
@@ -219,6 +229,7 @@ enum ScoreBoard: String, CaseIterable, Equatable {
 
 struct Score: Identifiable, Equatable {
     static let currentVersions: Set<String> = ScoreBoard.current.versions
+    static let v029Versions: Set<String> = ScoreBoard.v029.versions
     static let v028Versions: Set<String> = ScoreBoard.v028.versions
     static let legacyVersions: Set<String> = ScoreBoard.legacy.versions
     let id: UUID
@@ -231,6 +242,8 @@ struct Score: Identifiable, Equatable {
         let resolvedBoard: ScoreBoard
         if Self.currentVersions.contains(result.version) {
             resolvedBoard = .current
+        } else if Self.v029Versions.contains(result.version) {
+            resolvedBoard = .v029
         } else if Self.v028Versions.contains(result.version) {
             resolvedBoard = .v028
         } else if Self.legacyVersions.contains(result.version) {
@@ -249,9 +262,16 @@ struct Score: Identifiable, Equatable {
               year==Summary(parts:months), year==Summary(parts:result.weeks)
         else { return nil }
 
+        let hasNoRatingFields = result.finalRating == nil &&
+            year.endRating == nil &&
+            result.weeks.allSatisfy({ $0.endRating == nil }) &&
+            months.allSatisfy({ $0.endRating == nil }) &&
+            result.shifts.allSatisfy({ $0.ratingBefore == nil && $0.shiftQuality == nil && $0.ratingAfter == nil })
+
         switch resolvedBoard {
         case .legacy:
-            guard year.insuranceGrosz==nil, year.taxGrosz==nil,
+            guard hasNoRatingFields,
+                  year.insuranceGrosz==nil, year.taxGrosz==nil,
                   year.serviceGrosz==nil, year.serviceDays==nil, year.serviceRecords==nil,
                   result.odometerTenthsKm==nil, result.distanceSinceServiceTenthsKm==nil,
                   result.servicePending==nil, result.serviceRecords==nil,
@@ -261,7 +281,8 @@ struct Score: Identifiable, Equatable {
                   costs.disposableBalanceGrosz==year.netGrosz-(year.vehicleCostGrosz ?? 0)-costs.totalLivingCostsGrosz
             else { return nil }
         case .v028:
-            guard let yearIns=year.insuranceGrosz, let yearTax=year.taxGrosz,
+            guard hasNoRatingFields,
+                  let yearIns=year.insuranceGrosz, let yearTax=year.taxGrosz,
                   yearIns==level.monthlyInsuranceGrosz*12,
                   year.serviceGrosz==nil, year.serviceDays==nil, year.serviceRecords==nil,
                   result.odometerTenthsKm==nil, result.distanceSinceServiceTenthsKm==nil,
@@ -290,7 +311,7 @@ struct Score: Identifiable, Equatable {
             }
             guard costs.disposableBalanceGrosz==year.netGrosz-(year.vehicleCostGrosz ?? 0)-yearIns-yearTax-costs.totalLivingCostsGrosz
             else { return nil }
-        case .current:
+        case .v029, .current:
             guard let odometer=result.odometerTenthsKm,
                   let sinceService=result.distanceSinceServiceTenthsKm,
                   let pending=result.servicePending,
@@ -344,6 +365,56 @@ struct Score: Identifiable, Equatable {
             }
             let workedCount = result.completedSchedule.filter { $0.shift != nil }.count
             guard result.shifts.count == workedCount else { return nil }
+
+            if resolvedBoard == .v029 {
+                guard hasNoRatingFields else { return nil }
+            } else {
+                // Validate 0.30 driver rating replay across shifts, weeks, months and final result.
+                guard let finalRating = result.finalRating, finalRating.isFinite,
+                      (Rules.minRating...Rules.maxAchievableRating).contains(finalRating),
+                      let yearEndRating = year.endRating, yearEndRating.isFinite,
+                      abs(yearEndRating - finalRating) <= 1e-12
+                else { return nil }
+                var runningRating = Rules.initialRating
+                var prevShiftIdx = -1
+                var shiftIndex = 0
+                for wIndex in 0..<52 {
+                    let weekNum = wIndex + 1
+                    while shiftIndex < result.shifts.count && result.shifts[shiftIndex].week == weekNum {
+                        let trace = result.shifts[shiftIndex]
+                        let idx = (trace.week - 1) * 7 + trace.day
+                        guard idx > prevShiftIdx else { return nil }
+                        prevShiftIdx = idx
+                        guard trace.fatigueBeforeSleep.isFinite,
+                              (0.0...100.0).contains(trace.fatigueBeforeSleep),
+                              trace.rides >= 0,
+                              let rBefore = trace.ratingBefore, rBefore.isFinite,
+                              let rAfter = trace.ratingAfter, rAfter.isFinite,
+                              abs(rBefore - runningRating) <= 1e-12
+                        else { return nil }
+                        if trace.rides > 0 {
+                            let expectedQ = Rules.shiftQuality(fatigueBeforeSleep: trace.fatigueBeforeSleep)
+                            let expectedAfter = Rules.nextRating(current: runningRating, fatigueBeforeSleep: trace.fatigueBeforeSleep, completedRides: trace.rides)
+                            guard let q = trace.shiftQuality, q.isFinite,
+                                  abs(q - expectedQ) <= 1e-12,
+                                  abs(rAfter - expectedAfter) <= 1e-12
+                            else { return nil }
+                            runningRating = expectedAfter
+                        } else {
+                            guard trace.shiftQuality == nil,
+                                  abs(rAfter - runningRating) <= 1e-12
+                            else { return nil }
+                        }
+                        shiftIndex += 1
+                    }
+                    guard let wEndRating = result.weeks[wIndex].endRating, wEndRating.isFinite,
+                          abs(wEndRating - runningRating) <= 1e-12
+                    else { return nil }
+                }
+                guard shiftIndex == result.shifts.count,
+                      abs(finalRating - runningRating) <= 1e-12
+                else { return nil }
+            }
 
             var start=0
             for (mIndex, length) in GameCalendar.lengths.enumerated() {

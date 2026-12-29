@@ -1,5 +1,5 @@
 # Economy Simulator #1 — backlog
-Stan: 29.12.2026 — etap **v0.29 PREVIEW** (przebieg, zużycie okresowe i obowiązkowy serwis pojazdów) wdrożony lokalnie do odbioru L0. Pozostałe iteracje pozostają otwarte. Szczegóły kolejnych parametrów wymagają decyzji L0 przed wdrożeniem.
+Stan: 29.12.2026 — etap **v0.30 PREVIEW** (ocena kierowcy, jakość zmiany z długotrwałego zmęczenia i efektywne obłożenie) wdrożony lokalnie do odbioru L0. Pozostałe iteracje pozostają otwarte. Szczegóły kolejnych parametrów wymagają decyzji L0 przed wdrożeniem.
 
 ## Najbliższa korekta UX (zrealizowana w v0.28 PREVIEW)
 - [x] Zamienić miejscami dolne panele: duży obszar obecnej historii dziennej przeznaczyć na statyczną mapę po lewej na dole, mały obszar obecnej mapy na kompaktowe, czytelnie przewijane podsumowania dzienne, tygodniowe i miesięczne po prawej (bez historii pojedynczych kursów).
@@ -23,11 +23,12 @@ Stan: 29.12.2026 — etap **v0.29 PREVIEW** (przebieg, zużycie okresowe i obowi
 - [ ] Później rozważyć awarie losowe i kolizje o realistycznych częstościach, wpływ przebiegu/zużycia na spalanie lub wycenę przy odsprzedaży oraz przebieg startowy używanych aut.
 - Otwarte: ewentualna korekta fikcyjnych stawek/interwału po odbiorze L0, wpływ zużycia na ekonomikę i cenę sprzedaży.
 
-## v0.30 — jakość i reputacja
-- [ ] Ocena kierowcy lub korporacji w skali do 5, powiązana z jakością usług, inwestycjami we flotę/udogodnienia oraz długoterminowym zmęczeniem kierowcy.
-- [ ] Im bliżej 5, tym mniejszy wpływ niskiego popytu na obłożenie; dodatnia premia rynkowa za wysoki popyt pozostaje.
-- [ ] Długotrwałe zmęczenie ma wpływać na jakość, nie tylko energię i czas pracy; uniknąć dublowania tych samych kar w innych mechanikach.
-- Otwarte: startowa ocena, tempo zmian, zależność jakości od zmęczenia i inwestycji, dokładna funkcja popytu i oceny.
+## v0.30 — jakość i reputacja (ETAP 1: ocena kierowcy i obłożenie WDROŻONY w 0.30 PREVIEW do odbioru L0; inwestycje/opinie OTWARTY)
+- [x] Ciągła ocena kierowcy 1–5 (start i próg neutralny 4.2, maksimum osiągalne 4.8 na tym etapie — 5.0 zarezerwowane pod przyszłe inwestycje we flotę/udogodnienia), reset do 4.2 na nową grę, bez dodatkowego RNG.
+- [x] Deterministyczna jakość zmiany zależna od istniejącego długotrwałego zmęczenia przed snem (`Q = clamp(4.8 − 1.8 × fatigueBeforeSleep/100, 1, 4.8)`), stopniowa aktualizacja raz po zamknięciu zmiany z co najmniej jednym wykonanym kursem (`R_next = clamp(0.9 × R + 0.1 × Q, 1, 4.8)`), brak bezpośredniej zmiany w dni wolne, serwisowe i zmiany bez kursów, stała ocena w trakcie bieżącej zmiany.
+- [x] Efektywne obłożenie od bazy `min(100, D)`: powyżej 4.2 odzyskuje 10% brakującego obłożenia na każde +0.1 oceny, poniżej 4.2 obniża obłożenie o 1 pp na każde −0.1 także w dniach wysokiego popytu (surowy popyt pozostaje jedynym źródłem surge); modyfikuje wyłącznie czas oczekiwania (`roundHalfUp(baseWait × 100 / O)`), bez zmian taryf, kosztów, energii, regeneracji, podatku i serwisu. Zapis JSON `0.30` ze śladem aktualizacji, rozdzielone rankingi `0.30` vs `0.29` vs `0.28` vs `0.25–0.26`, kontrola 28-dniowa `0.24` bez reputacji.
+- [ ] Przyszłe etapy: inwestycje we flotę/udogodnienia odblokowujące zakres 4.8–5.0, ewentualny wpływ marki/taryfy oraz zdarzeń/opinii po odbiorze L0.
+- Otwarte: ewentualna korekta parametrów roboczych po odbiorze L0 na podstawie paired Monte Carlo.
 
 ## Późniejsze kroki
 - [ ] Chillowa animacja 2D mapy i animacje interfejsu niezależne od silnika gospodarki; tryb testowy bez opóźnień.

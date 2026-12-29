@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.30 PREVIEW — Driver rating and effective occupancy
+
+- Add continuous driver rating on a 1–5 scale starting at a neutral threshold, with an achievable cap below the top of the scale reserved for future fleet and amenity investments, and reset to the neutral baseline on a new game.
+- Link service quality deterministically to long-term pre-sleep fatigue without adding any new RNG: rating stays fixed for the entire active shift and updates gradually once at shift close only when at least one ride was actually completed; zero-ride shifts produce no review, and days off or mandatory Service Days only recover fatigue without altering rating directly.
+- Derive effective occupancy from raw daily demand and driver rating: neutral rating reproduces previous behavior identically, higher rating recovers a share of missing occupancy on slower days, and lower rating reduces occupancy even on high-demand days; effective occupancy modifies ride wait times using half-up whole-minute rounding while raw demand remains the sole source of surge pricing and all existing fares, costs, energy, recovery, tax and service rules stay unchanged.
+- Display a compact driver rating indicator with neutral-threshold and wait-modifier context in Player, today's actual Demand and Effective occupancy in the header and map footer (without revealing future days in Weekly Calendar), and a closing Rating column in period summaries while preserving the compact dashboard layout, three offers, static Map/Skip/test mode and earlier bundles.
+- Save annual reports as version `0.30` with final rating, period closing ratings and per-shift rating update traces validated by the leaderboard loader; separate `0.30`, `0.29`, `0.28` and `0.25–0.26` rankings cleanly while keeping historical JSON files readable and keeping the 28-day `0.24` control mode free of the reputation mechanic.
+
 ## 0.29 PREVIEW — Odometer, periodic wear and mandatory vehicle service
 
 - Add vehicle odometer (`odometerTenthsKm`, integer tenths of km, starting at 0 km for all three cars) summing only actually completed rides across days, weeks and months (reset only on a new game) and display-only periodic wear (`0…100%` of distance since last service / 15,000 km) without modifying fuel consumption, fares or energy.
