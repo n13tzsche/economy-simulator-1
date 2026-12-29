@@ -5,7 +5,7 @@ func time(_ x:Int)->String { String(format:"%02d:%02d",x/60,x%60) }
 let gold=Color(red:1,green:0.76,blue:0.16)
 @main struct Taxi:App {
     var body: some Scene {
-        Window("Taxi Simulator • 0.24 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }.defaultSize(width:1080,height:765)
+        Window("Taxi Simulator • 0.25 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }.defaultSize(width:1080,height:765)
     }
 }
 private struct PrimaryAction:ButtonStyle {
@@ -22,11 +22,30 @@ struct Dashboard:View {
     @State private var saved=false
     @State private var notice=""
 
+    @State private var finalResult:Result?
+    @State private var scores=[Score]()
+    @State private var rankingLevel=Vehicle.easy
+    @State private var history=0
+    @State private var rankingError=false
+
+    func restart(){
+        g.reset()
+        finalResult=nil
+        notice=""
+        saved=false
+        saveError=nil
+        scores=[]
+        rankingError=false
+        history=0
+    }
+
     func saveResult(){
-        guard let result=Result(g) else { return }
+        guard let result=finalResult else { return }
         do {
             try result.save(in: Result.folder)
             saved=true
+            do { scores=try Score.load(in:Result.folder) }
+            catch { rankingError=true }
             saveError=nil
         } catch {
             saveError=error.localizedDescription
@@ -38,7 +57,12 @@ struct Dashboard:View {
         let exhausted=g.traces.dropFirst(count).filter{$0.reason == .exhausted}
         notice=exhausted.isEmpty ? "" : "Energy depleted. Shift ended: " +
             exhausted.map{Game.days[$0.day]+" after "+time($0.minutes)}.joined(separator:", ")
-        if g.done { saveResult() }
+        if g.done && finalResult==nil {
+            finalResult=Result(g)
+            rankingLevel=g.vehicle
+            history=1
+            saveResult()
+        }
     }
 
     func row(_ label:String, _ value:Summary) -> some View {
@@ -54,6 +78,7 @@ struct Dashboard:View {
             Text(value.vehicleCostGrosz.map { number(Double($0)/100) } ?? "–")
             Text(value.afterVehicleGrosz.map { number(Double($0)/100) } ?? "–")
             Text("\(Int(ceil(value.endEnergyPercent)))%")
+            Text(number(value.endFatigue,1)+"%")
             if let costs=value.living {
                 Text(number(Double(costs.housingGrosz)/100))
                 Text(number(Double(costs.foodGrosz)/100))
@@ -63,10 +88,10 @@ struct Dashboard:View {
             }
         }
     }
-    var report:some View {
-        VStack(alignment:.leading,spacing:4){
-            Text("RESULTS   /   PLN     ·     Living costs accrue after each completed day, including days off.").font(.caption.bold()).foregroundStyle(.secondary)
-            Grid(alignment:.trailing,horizontalSpacing:6,verticalSpacing:4){
+    func report(_ mode:Int) -> some View {
+        let monthly=g.months
+        return ScrollView(.horizontal) {
+            Grid(alignment:.trailing,horizontalSpacing:5,verticalSpacing:3){
                 GridRow {
                     Text("Period").gridColumnAlignment(.leading)
                     Text("Rides")
@@ -79,21 +104,28 @@ struct Dashboard:View {
                     Text("Car")
                     Text("After car")
                     Text("Energy")
+                    Text("Fatigue")
                     Text("Housing")
                     Text("Food")
                     Text("Leisure")
                     Text("Living")
                     Text("Disposable")
                 }.foregroundStyle(.secondary)
-                ForEach(g.weeks.indices,id:\.self){ i in
-                    row("Week \(i+1)",g.weeks[i])
+                if mode==1 {
+                    ForEach(monthly.indices,id:\.self) { i in
+                        row(String(Season.monthName(i+1).prefix(3)),monthly[i])
+                    }
+                } else if mode==2 {
+                    ForEach(g.weeks.indices,id:\.self) { i in row("W\(i+1)",g.weeks[i]) }
+                } else {
+                    if !g.done { row("W\(g.week)",g.current) }
+                    row(String(Season.monthName(g.monthIndex+1).prefix(3)),g.month)
+                    row("Year",g.year).bold()
                 }
-                if !g.done { row("Week \(g.week) so far",g.current).bold() }
-                Divider().gridCellUnsizedAxes(.horizontal)
-                row(g.done ? "Month" : "Month so far",g.month).bold()
             }.font(.system(size:11)).lineLimit(1).fixedSize()
-        }
+        }.fixedSize(horizontal:false,vertical:true)
     }
+
     func meter(_ name:String,_ value:Double,_ tint:Color) -> some View {
         VStack(spacing:5) {
             HStack {
@@ -109,8 +141,8 @@ struct Dashboard:View {
         let food=field == \Lifestyle.food
         let selected=field.map {g.lifestyle[keyPath:$0]} ?? g.housing
         let price=field == nil ? tier.housingPlan.grosz : (food ? tier.foodPlan.grosz : tier.entertainmentPlan.grosz)
-        let unit=field == nil ? "per 28 days":"per day"
-        let hint=field == nil ? "Sleep quality affects overnight energy and fatigue relief. Choose before day one." : (food ? "Base energy restored after work":"Fatigue relief after work and on days off")
+        let unit=field == nil ? "per game month":"per day"
+        let hint=field == nil ? "Sleep quality affects overnight energy and fatigue relief. Choose before each month starts." : (food ? "Base energy restored after work":"Fatigue relief after work and on days off")
         let active = selected == tier
         let amount = String(price/100)
         let background:Color = active ? gold : Color.white.opacity(0.10)
@@ -152,7 +184,7 @@ struct Dashboard:View {
     var housingRow:some View {
         VStack(spacing:2) {
             HStack {
-                Text("Housing · PLN/28d").bold()
+                Text("Housing · PLN/mo").bold()
                 if !g.canSetHousing { Image(systemName:"lock.fill") }
                 Spacer()
                 Text(number(100*g.housing.housingPlan.quality,g.housing == .standard ? 1:0)+"% sleep").foregroundStyle(.mint)
@@ -186,18 +218,23 @@ struct Dashboard:View {
                 tierRow("Food", \.food)
                 tierRow("Entertainment", \.entertainment)
             } else {
-                Text("Month complete").font(.headline)
+                Text("Year complete").font(.headline)
                 Text("\(g.finishedShifts) shifts   ·   "+time(g.totalMinutes)+" h")
             }
             Spacer(minLength:0)
             if let costs=g.month.living {
                 Divider()
-                Text("Living costs · \(costs.closedDays)/28 days").font(.callout.bold())
+                Text("Living costs · \(costs.closedDays)/\(g.monthDays) days").font(.callout.bold())
                 Text(money(costs.totalLivingCostsGrosz)+" of "+String(g.plannedCosts/100)+" PLN planned").font(.caption)
                 HStack {
-                    Text("Disposable").font(.callout)
+                    Text("Month").font(.callout)
                     Spacer()
-                    Text(money(costs.disposableBalanceGrosz)).bold().foregroundStyle(gold)
+                    Text(money(costs.disposableBalanceGrosz)).bold()
+                }
+                HStack {
+                    Text("Year")
+                    Spacer()
+                    Text(money(g.year.living!.disposableBalanceGrosz)).bold().foregroundStyle(gold)
                 }
             }
         }.padding(.horizontal,12).padding(.vertical,8).frame(width:216,alignment:.topLeading)
@@ -272,7 +309,7 @@ struct Dashboard:View {
 
     var restTitle:String {
         if g.day < 6 { return "Rest & next day" }
-        return g.week == 4 ? "Finish month" : "Rest & start next week"
+        return g.week == 52 ? "Finish year" : "Rest & start next week"
     }
 
     var rides:some View {
@@ -314,7 +351,7 @@ struct Dashboard:View {
                 Button(restTitle){run{$0.simulateDay()}}
                     .buttonStyle(PrimaryAction()).keyboardShortcut(.return,modifiers:.command)
                 if g.day < 6 && g.plan[g.day...].allSatisfy({$0 == .off}) {
-                    Button(g.week == 4 ? "Finish month" : "Finish week"){run{$0.simulateWeek()}}
+                    Button(g.week == 52 ? "Finish year" : "Finish week"){run{$0.simulateWeek()}}
                     Text("Rest for all remaining days this week.").font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -328,7 +365,7 @@ struct Dashboard:View {
         switch option {
         case .easy: return "Own car"
         case .medium: return "Rent \(Vehicle.rentalGrosz/100)/shift"
-        case .hard: return "Loan \(Vehicle.installmentGrosz/100)/28d"
+        case .hard: return "Loan \(Vehicle.installmentGrosz/100)/mo"
         }
     }
 
@@ -337,8 +374,9 @@ struct Dashboard:View {
             HStack(spacing:9) {
                 Text("TAXI").font(.title2.bold().italic()).foregroundColor(.black).padding(6).background(gold,in:RoundedRectangle(cornerRadius:6))
                 VStack(alignment:.leading,spacing:2) {
-                    Text(g.done ? "Monthly summary" : Game.days[g.day]).font(.title3.bold())
-                    Text(g.season.name+(g.done ? "" : "   ·   Week \(g.week) of 4")).foregroundStyle(.secondary).font(.callout)
+                    Text(g.done ? "Year summary" : Game.days[g.day]).font(.title3.bold())
+                    Text(Season.monthName(g.monthIndex+1)+"  \(g.monthIndex+1)/12 · W\(g.week)/52").font(.caption.bold())
+                    Text("Game calendar · 4/4/5 weeks").font(.caption2).foregroundStyle(.secondary)
                 }
             }.frame(width:225,alignment:.leading)
             VStack(spacing:1) {
@@ -358,7 +396,7 @@ struct Dashboard:View {
                 }
                 Text(g.vehicle.profile.model+" · "+g.vehicle.profile.tariff+" fare")
                     .font(.callout.bold()).foregroundStyle(gold)
-                Text("Car · "+money(g.month.vehicleCostGrosz ?? 0)+" accrued · "+money(g.plannedVehicleGrosz)+" planned")
+                Text("Car / month · "+money(g.month.vehicleCostGrosz ?? 0)+" accrued · "+money(g.plannedVehicleGrosz)+" planned")
                     .font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth:.infinity)
             VStack(alignment:.trailing,spacing:1) {
@@ -379,22 +417,44 @@ struct Dashboard:View {
     @ViewBuilder var actions:some View {
         if g.done {
             HStack {
-                Text("Month complete").font(.title2.bold())
+                Text("Year complete").font(.title2.bold())
                 Spacer()
 
                 if saved {
-                    Button("New game"){g.reset();notice="";saved=false;saveError=nil}
+                    Button("New game"){restart()}
                 } else {
                     Button("Retry save"){saveResult()}
-                    Button("New game without saving"){g.reset();notice="";saveError=nil}
+                    Button("New game without saving"){restart()}
                 }
             }
             if let error=saveError {
                 Text("Could not save or verify result: "+error).foregroundColor(.orange)
             }
-            if let result=Result(g) {
+            if let result=finalResult {
                 Text(saved ? "Result saved and verified" : "Result file").font(.headline)
-                Text(result.file(in:Result.folder).path).font(.callout).textSelection(.enabled)
+                Text(result.file(in:Result.folder).path).font(.caption).textSelection(.enabled)
+            }
+            if saved {
+                HStack {
+                    Text("Local top 10 · Year balance").bold()
+                    Picker("Level",selection:$rankingLevel) {
+                        ForEach(Vehicle.allCases,id:\.self) { level in Text(level.rawValue).tag(level) }
+                    }.labelsHidden().pickerStyle(.segmented).frame(width:235)
+                }
+                let leaders=Score.top(scores,for:rankingLevel)
+                if rankingError { Text("Could not read local results.") }
+                else if leaders.isEmpty { Text("No completed years for this level.") }
+                LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:3) {
+                    ForEach(Array(leaders.enumerated()),id:\.element.id) { index,score in
+                        HStack {
+                            Text("#\(index+1)")
+                            Text(score.date,format:.dateTime.year().month().day())
+                            Spacer()
+                            Text(money(score.balance)).bold()
+                        }.font(.caption).foregroundColor(score.id==g.id ? gold : .primary)
+                            .padding(.horizontal,4)
+                    }
+                }
             }
         }
     }
@@ -413,9 +473,20 @@ struct Dashboard:View {
                 }
             }.fixedSize(horizontal:false,vertical:true)
             if !notice.isEmpty { Text(notice).foregroundColor(gold).font(.callout) }
-            report
+            report(0)
             Divider()
-            Text("Ride log").font(.headline)
+            HStack {
+                Picker("History",selection:$history) {
+                    Text("Ride log").tag(0)
+                    Text("Months (\(g.months.count))").tag(1)
+                    Text("Weeks (\(g.weeks.count))").tag(2)
+                }.labelsHidden().pickerStyle(.segmented).frame(width:310)
+                Spacer()
+                Text("PLN · Completed periods · Energy and fatigue at close").font(.caption).foregroundStyle(.secondary)
+            }
+            if history != 0 {
+                ScrollView(.vertical) { report(history) }.frame(maxWidth:.infinity,maxHeight:.infinity)
+            } else {
             Table(Array(g.log.reversed())){
                 TableColumn("#"){e in Text(String(e.id))}.width(40)
                 TableColumn("Day"){e in Text("W\(e.week) · "+Game.days[e.day].prefix(3))}.width(64)
@@ -426,7 +497,8 @@ struct Dashboard:View {
                 TableColumn("Fare"){e in Text(money(e.ride.fare))}.width(min:78,ideal:96)
                 TableColumn("Corp. fee"){e in Text(money(e.ride.fee))}.width(min:78,ideal:96)
                 TableColumn("Fuel"){e in Text(money(e.ride.fuel))}.width(min:78,ideal:96)
-            }.frame(minHeight:76)
+            }.frame(minHeight:60)
+            }
             HStack {
                 Text("8 L/100 km at 6.50 PLN/L   •   Corporation fee: 10%   •   Fictional rates").foregroundStyle(.secondary)
                 Spacer()

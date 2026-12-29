@@ -1,4 +1,4 @@
-# Rejestr zmiennych • Taxi 0.24
+# Rejestr zmiennych • Taxi 0.25
 
 Jeden wiersz oznacza pole, profil albo regułę, także wpisaną wprost w funkcję. Typ przy funkcji oznacza wynik lub typ zmienianego stanu. Nazwy argumentów po init wskazują wejścia. Parametry obejmują fikcyjne ustawienia gry i syntetyczne rozkłady. Jedynymi pomiarami są wagi IMGW. RNG opisuje mechanizm losowania. Wartości po ukośniku dla Shift oznaczają rano / wieczór. Zakresy obustronnie domknięte poza zapisem ..<. Div oznacza dzielenie całkowite. Punkty energii i zmęczenia mają zakres 0…100.
 
@@ -27,27 +27,27 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 
 | Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
 |---|---|---|---|---|---|
-| Model.swift | `Rules.billingPeriodDays` | PARAMETR | `Int` | dni | 28, mianownik kosztu mieszkania i horyzont planu |
+| Model.swift | `Rules.billingPeriodDays` | PARAMETR | `Int` | dni | 28 dni dla kontroli 0.24 i domyślnych argumentów. W grze okres wyznacza monthDays |
 | Model.swift | `Tier.housingPlan` | PARAMETR | `(grosz:Int, quality:Double)` | gr/okres, mnożnik | Basic (150000,0.75), Standard (225000,0.875), Premium (300000,1). Jakość dotyczy obu efektów snu po pracy |
-| Model.swift | `Game.housing` | STAN | `Tier` | klasa | Premium po resecie, setHousing tylko przed pierwszym dniem |
-| Model.swift | `Game.canSetHousing` | POCHODNA | `Bool` | dostęp | completed puste i canSetLifestyle, blokada na cały okres po starcie pracy lub zamknięciu wolnego |
+| Model.swift | `Game.housing` | POCHODNA | `Tier` | klasa | housingHistory[monthIndex], Premium po resecie, wybór na początku miesiąca |
+| Model.swift | `Game.canSetHousing` | POCHODNA | `Bool` | dostęp | week == monthStart + 1 i canSetLifestyle. Blokada do następnego miesiąca od pierwszej zmiany lub zamkniętego dnia |
 | Results.swift | `Result.housing` | STAN | `Tier?` | klasa | kopia Game.housing po finale, nil do 0.20 włącznie |
 | Model.swift | `Tier` | SYSTEMOWE | `String` | poziom | Basic, Standard lub Premium, niezależnie dla każdej kategorii |
 | Model.swift | `Tier.foodPlan` | PARAMETR | `(grosz:Int, energy:Double)` | gr/dzień, pkt/noc | (6000,40) / (8000,50) / (10000,60), baza snu po pracy |
 | Model.swift | `Tier.entertainmentPlan` | PARAMETR | `(grosz:Int, relief:Double)` | gr/dzień, mnożnik | (0,0.8) / (2000,1) / (4000,1.2), ulga po pracy i w wolne |
 | Model.swift | `Lifestyle.food` | STAN | `Tier` | poziom | domyślnie Standard, wybór tygodniowy → foodPlan |
 | Model.swift | `Lifestyle.entertainment` | STAN | `Tier` | poziom | domyślnie Standard, wybór tygodniowy → entertainmentPlan |
-| Model.swift | `Game.lifestyles` | STAN | `[Lifestyle]` | 4 tygodnie | start i reset Standard, setLifestyle aktualizuje bieżący tydzień i kolejne, wcześniejsze bez zmian |
+| Model.swift | `Game.lifestyles` | STAN | `[Lifestyle]` | 52 tygodnie | start i reset Standard, setLifestyle aktualizuje bieżący tydzień i kolejne, wcześniejsze bez zmian |
 | Model.swift | `Game.lifestyle` | POCHODNA | `Lifestyle` | tydzień | lifestyles[week − 1], do naliczania kosztów i odpoczynku |
 | Model.swift | `Game.canSetLifestyle` | POCHODNA | `Bool` | blokada | gra trwa, poniedziałek przed rozpoczęciem zmiany lub rozliczeniem wolnego |
-| Model.swift | `Game.plannedCosts` | POCHODNA | `Int` | gr | suma kosztów dla 28 dni wg lifestyles, 318000…692000, domyślnie 580000 |
-| Results.swift | `LivingCosts.closedDays` | POCHODNA | `Int` | dni | miesiąc 0…28 z completed.count, tydzień 0…7 z day, po finale 7 dla ostatniego tygodnia |
-| Results.swift | `LivingCosts.housingGrosz` | POCHODNA | `Int` | gr | (housingPlan.grosz × closedDays + billingPeriodDays/2) div billingPeriodDays, zaokrąglenie skumulowane, 37500 / 56250 / 75000 gr na tydzień |
+| Model.swift | `Game.plannedCosts` | POCHODNA | `Int` | gr | bieżący miesiąc wg housing i lifestyles, 28 lub 35 dni, domyślnie 580000 lub 650000 |
+| Results.swift | `LivingCosts.closedDays` | POCHODNA | `Int` | dni | dzień tygodnia 0…7, suma w miesiącu 0…28 lub 35 i roku 0…364 |
+| Results.swift | `LivingCosts.housingGrosz` | POCHODNA | `Int` | gr | GameCalendar.accrual od ceny miesięcznej, także dni wolne. Suma za rok obejmuje 12 czynszów |
 | Results.swift | `LivingCosts.foodGrosz` | POCHODNA | `Int` | gr | suma foodPlan.grosz × liczba zamkniętych dni danego tygodnia |
 | Results.swift | `LivingCosts.entertainmentGrosz` | POCHODNA | `Int` | gr | suma entertainmentPlan.grosz × liczba zamkniętych dni danego tygodnia |
-| Results.swift | `LivingCosts.totalLivingCostsGrosz` | POCHODNA | `Int` | gr | suma trzech kategorii, 0…173000 za tydzień, 0…692000 za miesiąc |
+| Results.swift | `LivingCosts.totalLivingCostsGrosz` | POCHODNA | `Int` | gr | suma trzech kategorii, 0…173000 za tydzień, 0…790000 za miesiąc, 0…8696000 za rok |
 | Results.swift | `LivingCosts.disposableBalanceGrosz` | POCHODNA | `Int` | gr | Summary.afterVehicleGrosz − totalLivingCostsGrosz (do 0.21 od netGrosz), może być ujemne, bez wpływu na pracę i sen |
-| Results.swift | `Summary.living` | POCHODNA | `LivingCosts?` | okres | zestawienie tygodnia lub miesiąca przy odczycie i zapisie, nil w starszym JSON 0.17 |
+| Results.swift | `Summary.living` | POCHODNA | `LivingCosts?` | okres | zestawienie tygodnia, miesiąca lub roku przy odczycie i zapisie, nil w starszym JSON 0.17 |
 
 ## Czas i kalendarz
 
@@ -57,13 +57,13 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Model.swift | `Shift.start` | PARAMETR | `Int` | h | 7 / 16 → początek zegara i identyfikacja taryfy |
 | Model.swift | `Game.days` | SYSTEMOWE | `[String]` | dni | Monday…Sunday, indeks 0…6 |
 | Model.swift | `Game.closeDay()` | PARAMETR | `Int` | dni | 7 → zamknięcie po niedzieli, zerowanie worked i off, nowy plan gdy gra trwa |
-| Model.swift | `Game.done` | PARAMETR | `Bool` | — | false → true po 4 wpisach weeks, blokada dalszej gry |
-| Model.swift | `Game.week` | POCHODNA | `Int` | tydz. | min(weeks.count + 1, 4) |
+| Model.swift | `Game.done` | POCHODNA | `Bool` | — | weeks.count == lifestyles.count, po 52 tygodniach (4 w kontroli) blokuje dalsze działania |
+| Model.swift | `Game.week` | POCHODNA | `Int` | tydz. | min(weeks.count + 1, 52) |
 | Model.swift | `Game.day` | POCHODNA | `Int` | dzień | worked + off, chwilowo 7 przy zamykaniu, po finale 0 |
 | Model.swift | `Game.elapsed` | STAN | `Int` | min | 0 → czas jazdy i czekania do shiftLimit, reset przy końcu zmiany |
 | Model.swift | `Game.idle` | STAN | `Int` | min | 0 → suma pozostałych minut dopisanych przez finish bez kursu |
 | Model.swift | `Game.clock` | POCHODNA | `Int` | min | start × 60 + elapsed od północy, bez zmiany 0 |
-| Model.swift | `Game.totalMinutes` | POCHODNA | `Int` | min | suma traces.minutes + elapsed, 0…9600 |
+| Model.swift | `Game.totalMinutes` | POCHODNA | `Int` | min | suma traces.minutes + elapsed, 0…124800 |
 | Model.swift | `Shift.availableMinutes(energy:)` | POCHODNA | `Int` | min | min(limit, ceil(energia × limit / fatigue zmiany)) |
 | Model.swift | `Game.shiftLimit` | POCHODNA | `Int` | min | bez zmiany 0, inaczej availableMinutes dla startEnergy |
 
@@ -74,18 +74,18 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Weather.swift | `Weather.counts` | DANE ZEWNĘTRZNE | `[(dry:Int,rain:Int,snow:Int)]` | dni | wagi od stycznia do grudnia, patrz tabela IMGW |
 | Weather.swift | `Weather.credits` | SYSTEMOWE | `String` | tekst | dwie formuły źródłowe IMGW w informacji o pogodzie |
 | Weather.swift | `Weather` | SYSTEMOWE | `String` | klasa | dry/rain/snow → Dry/Rain/Snow |
-| Weather.swift | `Season.monthNumber` | ROZKŁAD / RNG | `Int` | miesiąc | start gry, równomiernie 1…12 lub wskazany month → wybór wag |
+| Weather.swift | `Season.monthNumber` | SYSTEMOWE | `Int` | miesiąc | 1 dla roku (styczeń), los 1…12 lub wskazany miesiąc w kontroli |
 | Weather.swift | `Season.name` | POCHODNA | `String` | tekst | angielska nazwa pod indeksem monthNumber − 1 |
-| Weather.swift | `Season.days` | STAN | `[Conditions]` | dni | 28 niezależnych losowań ze zwracaniem przy starcie, stałe przez grę |
+| Weather.swift | `Season.days` | STAN | `[Conditions]` | dni | 364 niezależne losowania wg miesiąca gry ze zwracaniem przy starcie, stałe przez grę |
 | Weather.swift | `Conditions.weather` | ROZKŁAD / RNG | `Weather` | klasa | start, los 0..<suma wag, kolejno przedziały dry, rain, snow |
 | Weather.swift | `Conditions.farePercent` | PARAMETR | `Int` | % | start, dry wg Conditions.dry, rain 105…115, snow 115…130 jednostajnie na dzień → fare |
 | Weather.swift | `Conditions.dry` | PARAMETR | `Conditions` | % | Dry i 100 → neutralny wariant |
 | Weather.swift | `Conditions.drivingMinutes(_:)` | PARAMETR | `Int` | min | przy ofercie Dry/Rain/Snow odpowiednio 100/110/120%, (bazowe min × procent + 99) div 100 |
 | Weather.swift | `Forecast.accuracy` | PARAMETR | `[Int]` | % | pon.–niedz. 100/90/85/80/75/70/65, indeks dnia modulo 7 |
 | Weather.swift | `Forecast.generate(for:seed:)` | ROZKŁAD / RNG | `[Weather]` | dni | start, los 0…99 poniżej accuracy daje trafienie, inaczej wagi bez klasy faktycznej, przy zerowej sumie wynik faktyczny |
-| Model.swift | `Game.season` | STAN | `Season` | miesiąc | nowa Season przy starcie, źródło warunków |
-| Model.swift | `Game.forecast` | STAN | `[Weather]` | dni | wynik Forecast.generate dla sezonu, stały przez 28 dni |
-| Model.swift | `Game.today` | POCHODNA | `Conditions` | dzień | season.days[weeks.count × 7 + day], po finale indeks 27 |
+| Model.swift | `Game.season` | STAN | `Season` | miesiąc | warunki roku generowane przy starcie, 28 dni tylko w kontroli |
+| Model.swift | `Game.forecast` | STAN | `[Weather]` | dni | wynik Forecast.generate dla sezonu, stały przez 364 dni |
+| Model.swift | `Game.today` | POCHODNA | `Conditions` | dzień | season.days[weeks.count × 7 + day], po finale indeks 363 |
 | Model.swift | `Game.shownWeather(_:)` | POCHODNA | `Weather` | klasa | (week − 1) × 7 + indeks, do dziś i po finale faktyczna, później prognoza |
 
 ## Losowość i RNG
@@ -95,7 +95,7 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Model.swift | `Game.seed` | ROZKŁAD / RNG | `UInt64` | ziarno | start 1…UInt64.max losowo lub podane, zmienia się przy draw |
 | Model.swift | `Game.draw(_:)` | ROZKŁAD / RNG | `Int` | los | przy ofercie czas bazowy potem czekanie, seed ← seed × 6364136223846793005 + 1 modulo 2⁶⁴, dolny kraniec + (seed >> 32) modulo liczebność |
 | Model.swift | `Game.init.forecastSeed` | ROZKŁAD / RNG | `UInt64` | ziarno | start, pełny zakres losowo lub podane → osobny generator prognozy |
-| Weather.swift | `Season.init.seed` | ROZKŁAD / RNG | `UInt64` | ziarno | start, pełny zakres losowo lub podane → generator miesiąca i pogody |
+| Weather.swift | `Season.init.seed` | ROZKŁAD / RNG | `UInt64` | ziarno | start, pełny zakres losowo lub podane → generator pogody wg miesiąca |
 | Weather.swift | `WeatherRandom.state` | ROZKŁAD / RNG | `UInt64` | stan | początkowo ziarno danego strumienia, każdy next dodaje 0x9E3779B97F4A7C15 modulo 2⁶⁴ |
 | Weather.swift | `WeatherRandom.next()` | ROZKŁAD / RNG | `UInt64` | los | SplitMix64, kolejne XOR z przesunięciem w prawo 30/27/31, po pierwszych dwóch mnożenie modulo 2⁶⁴ przez 0xBF58476D1CE4E5B9 i 0x94D049BB133111EB |
 
@@ -124,14 +124,14 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Model.swift | `Shift.evening` | PARAMETR | `Shift` | profil | stały zestaw drugich wartości pól Shift |
 | Model.swift | `Game.defaultPlan` | PARAMETR | `[Choice]` | tydzień | pięć poranków i dwa dni wolne → początek tygodnia |
 | Model.swift | `Game.plan` | STAN | `[Choice]` | dni | defaultPlan → zmiana przez setPlan, siedem pozycji |
-| Model.swift | `Game.completed` | STAN | `[Choice]` | dni | puste → dopisz rzeczywistą decyzję przy closeDay, do 28 |
+| Model.swift | `Game.completed` | STAN | `[Choice]` | dni | puste → dopisz rzeczywistą decyzję przy closeDay, do 364 |
 | Model.swift | `Game.planned` | POCHODNA | `Int` | zmiany | liczba pozycji plan poza off, 0…5, obejmuje minione |
 | Model.swift | `Game.editable(_:)` | POCHODNA | `Bool` | — | w trakcie gry poprawny indeks przyszły albo dziś przed startem |
 | Model.swift | `Game.canPlan(_:on:)` | PARAMETR | `Bool` | — | editable i (wolne lub już praca lub planned < 5), startToday także wymaga worked < 5 |
 | Model.swift | `Game.shift` | STAN | `Shift?` | profil | nil → plan[day].shift przy starcie → nil po finish |
 | Model.swift | `Game.worked` | STAN | `Int` | zmiany | 0…5, +1 po pracy, reset tygodniowy |
 | Model.swift | `Game.off` | STAN | `Int` | dni | 0…7, +1 po odpoczynku, reset tygodniowy |
-| Model.swift | `Game.finishedShifts` | POCHODNA | `Int` | zmiany | completed bez off, 0…20 |
+| Model.swift | `Game.finishedShifts` | POCHODNA | `Int` | zmiany | completed bez off, 0…260 |
 
 ## Kursy i księgowość
 
@@ -170,10 +170,10 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
 |---|---|---|---|---|---|
 | Model.swift | `Game.id` | SYSTEMOWE | `UUID` | klucz | nowy UUID przy starcie i resecie → nazwa pliku |
-| Model.swift | `Game.weeks` | STAN | `[Summary]` | tygodnie | puste → dopisz current po niedzieli, do 4 |
-| Model.swift | `Game.traces` | STAN | `[ShiftTrace]` | zmiany | puste → dopisz po finish, do 20 |
+| Model.swift | `Game.weeks` | STAN | `[Summary]` | tygodnie | puste → dopisz current po niedzieli, do 52 |
+| Model.swift | `Game.traces` | STAN | `[ShiftTrace]` | zmiany | puste → dopisz po finish, do 260 |
 | Model.swift | `Game.current` | POCHODNA | `Summary` | tydzień | log i traces bieżącego tygodnia, minuty zmian + elapsed, aktualne wskaźniki |
-| Model.swift | `Game.month` | POCHODNA | `Summary` | miesiąc | cały log, traces, totalMinutes i bieżące wskaźniki |
+| Model.swift | `Game.month` | POCHODNA | `Summary` | miesiąc | zamknięte tygodnie od monthStart oraz current podczas gry, po finale grudzień |
 | Results.swift | `ShiftTrace.Reason` | SYSTEMOWE | `String` | kod | limit lub exhausted |
 | Results.swift | `ShiftTrace.week` | STAN | `Int` | tydz. | Game.week |
 | Results.swift | `ShiftTrace.day` | STAN | `Int` | dzień | Game.day |
@@ -201,27 +201,27 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Results.swift | `Result.vehicleModel` | STAN | `String?` | model | Kopia vehicle.profile.model na koniec gry, wcześniej niż 0.23 nil |
 | Results.swift | `Result.tariff` | STAN | `String?` | klasa | Kopia vehicle.profile.tariff na koniec gry, wcześniej niż 0.23 nil |
 | Model.swift | `Vehicle.rentalGrosz` | PARAMETR | `Int` | gr/zmianę | 7000 za zamkniętą zmianę, również krótką lub bez kursów |
-| Model.swift | `Vehicle.installmentGrosz` | PARAMETR | `Int` | gr/okres | 200000 za Rules.billingPeriodDays, także bez pracy |
-| Model.swift | `Vehicle.cost(days:shifts:)` | POCHODNA | `Int` | gr | Easy 0, Medium rentalGrosz × zmiany, Hard (installmentGrosz × dni + okres div 2) div okres. Dni wolne wliczane do raty |
-| Model.swift | `Game.vehicle` | STAN | `Vehicle` | wariant | Start i reset Easy, setVehicle przed rozpoczęciem okresu. Określa koszt auta i profil taryfy |
+| Model.swift | `Vehicle.installmentGrosz` | PARAMETR | `Int` | gr/okres | 200000 za miesiąc gry, także bez pracy |
+| Model.swift | `Vehicle.cost(days:shifts:period:offset:)` | POCHODNA | `Int` | gr | Easy 0, Medium rentalGrosz × zmiany, Hard GameCalendar.accrual od installmentGrosz. Okres 28 lub 35 dni, offset to pełne dni miesiąca przed tygodniem |
+| Model.swift | `Game.vehicle` | STAN | `Vehicle` | wariant | Start i reset Easy, setVehicle przed rozpoczęciem roku. Określa koszt auta i profil taryfy |
 | Model.swift | `Game.canSetVehicle` | POCHODNA | `Bool` | blokada | Początkowo true, completed.isEmpty i canSetLifestyle. Blokada po starcie pracy lub pierwszym wolnym |
-| Model.swift | `Game.plannedVehicleGrosz` | POCHODNA | `Int` | gr/okres | Vehicle.cost dla pełnego okresu, finishedShifts + pozostałe zmiany planu z aktywną + 5 za każdy przyszły tydzień. Po zakończeniu tylko faktyczne zmiany |
-| Results.swift | `Summary.vehicleCostGrosz` | POCHODNA | `Int?` | gr | Vehicle.cost dla zamkniętych dni i liczby śladów zmian tygodnia lub miesiąca. Od 0.22, wcześniej nil |
+| Model.swift | `Game.plannedVehicleGrosz` | POCHODNA | `Int` | gr/okres | bieżący miesiąc, zamknięte zmiany miesiąca + reszta planu z aktywną + 5 za każdy dalszy tydzień miesiąca |
+| Results.swift | `Summary.vehicleCostGrosz` | POCHODNA | `Int?` | gr | Vehicle.cost dla zamkniętych dni i liczby śladów zmian tygodnia, miesiąca lub roku. Od 0.22, wcześniej nil |
 | Results.swift | `Summary.afterVehicleGrosz` | POCHODNA | `Int?` | gr | netGrosz − vehicleCostGrosz, podstawa salda po utrzymaniu. Do 0.21 nil |
-| Results.swift | `Result.vehicle` | STAN | `Vehicle?` | wariant | Kopia Game.vehicle po 28 dniach. Do 0.21 nil |
+| Results.swift | `Result.vehicle` | STAN | `Vehicle?` | wariant | Kopia Game.vehicle po 364 dniach. Do 0.21 nil |
 | Results.swift | `Summary.netGrosz` | POCHODNA | `Int` | gr | revenueGrosz − fuelGrosz − feesGrosz |
 | Results.swift | `Summary.endEnergyPercent` | POCHODNA | `Double` | pkt | bieżąca energia na moment zestawienia |
 | Results.swift | `Summary.minimumEnergyPercent` | POCHODNA | `Double` | pkt | minimum z bieżącej energii i endEnergy zmian okresu |
 | Results.swift | `Summary.endFatigue` | POCHODNA | `Double` | pkt | bieżące zmęczenie na moment zestawienia |
-| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.24, dodano dailyDemandPercent |
-| Results.swift | `Result.weeklyLifestyles` | STAN | `[Lifestyle]?` | tygodnie | kopia Game.lifestyles po zakończeniu miesiąca, nil dla starszych zapisów |
+| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.25 dla roku, 0.24 w kontroli 28 dni |
+| Results.swift | `Result.weeklyLifestyles` | STAN | `[Lifestyle]?` | tygodnie | kopia Game.lifestyles po zakończeniu roku, nil dla starszych zapisów |
 | Results.swift | `Result.shifts` | STAN | `[ShiftTrace]` | zmiany | Game.traces |
 | Results.swift | `Result.forecast` | STAN | `[Weather]` | dni | Game.forecast |
 | Results.swift | `Result.completedSchedule` | STAN | `[Choice]` | dni | Game.completed |
 | Results.swift | `Result.season` | STAN | `Season` | miesiąc | Game.season |
 | Results.swift | `Result.id` | SYSTEMOWE | `UUID` | klucz | Game.id |
 | Results.swift | `Result.weeks` | STAN | `[Summary]` | tygodnie | Game.weeks |
-| Results.swift | `Result.month` | STAN | `Summary` | miesiąc | Game.month |
+| Results.swift | `Result.month` | STAN | `Summary` | miesiąc | ostatni miesiąc Game.month, w 0.25 grudzień |
 | Results.swift | `Result.folder` | SYSTEMOWE | `URL` | katalog | Application Support/Economy Simulator 1/Results w profilu użytkownika |
 | Results.swift | `Result.file(in:)` | SYSTEMOWE | `URL` | plik | folder + id.uuidString + .json, przy zapisie bez nadpisania, odczyt i sprawdzenie równości |
 
@@ -247,7 +247,7 @@ Klasyfikacja i źródło w README. Liczebności obserwacji, łącznie 3651 dni.
 | 11 | 177 | 105 | 18 |
 | 12 | 146 | 115 | 49 |
 
-## Popyt i dopłata • 0.24
+## Popyt i dopłata
 
 Zakresy są fikcyjne. Wspólny algorytm SplitMix64 korzysta z osobnego stanu dla popytu. D oznacza dzienny popyt w procentach.
 
@@ -255,22 +255,62 @@ Zakresy są fikcyjne. Wspólny algorytm SplitMix64 korzysta z osobnego stanu dla
 |---|---|---|---|---|---|
 | Weather.swift | `Demand.ranges` | PARAMETR | `[ClosedRange<Int>]` | % | Pon. 60…100, wt.–czw. i niedz. 70…110, pt.–sob. 85…125, indeks dnia 0…6. Źródło losowań i zakresów w planie |
 | Weather.swift | `Demand.init.seed` | ROZKŁAD / RNG | `UInt64` | ziarno | Start lub reset, los z pełnego zakresu lub podane ziarno, niezależna instancja WeatherRandom |
-| Weather.swift | `Demand.days` | ROZKŁAD / RNG | `[Int]` | % | Przy starcie jeden jednostajny los na każdy z 28 dni, także wolnych. Stałe dla wszystkich zmian i ofert |
+| Weather.swift | `Demand.days` | ROZKŁAD / RNG | `[Int]` | % | Przy starcie jeden jednostajny los na każdy z 364 dni, także wolnych. Stałe dla wszystkich zmian i ofert |
 | Weather.swift | `Demand.surgeEnabled` | SYSTEMOWE | `Bool` | flaga | true w grze, false w kontroli bez dopłat, ustalone przy inicjalizacji |
 | Weather.swift | `Demand.neutral` | SYSTEMOWE | `Demand` | kontrola | Testy zgodności z 0.23, wszystkie dni 100%, dopłaty wyłączone, brak wyboru w UI |
 | Weather.swift | `Demand.wait(_:at:)` | POCHODNA | `Int` | min | Przy ofercie D ≥ 100 zachowuje bazę, inaczej max(1, (baza × 100 + D div 2) div D). Wpływa na czas i wykonalność |
 | Weather.swift | `Demand.surge(on:)` | POCHODNA | `Int` | % | max(0, D − 100), zakres 0…25, zero przy wyłączonej dopłacie |
 | Model.swift | `Game.demand` | STAN | `Demand` | okres | Ustalony przy tworzeniu gry. Edycja grafiku i jazda nie zmieniają losowań |
-| Model.swift | `Game.todayDemand` | POCHODNA | `Int` | % | days pod indeksem liczby zamkniętych dni, maksymalnie 27. Oczekiwanie i nagłówek |
+| Model.swift | `Game.todayDemand` | POCHODNA | `Int` | % | days pod indeksem liczby zamkniętych dni, maksymalnie 363. Oczekiwanie i nagłówek |
 | Model.swift | `Game.todaySurge` | POCHODNA | `Int` | % | Dopłata dla tego samego dnia przy generowaniu ofert i w nagłówku |
 | Model.swift | `Game.shownDemand(_:)` | POCHODNA | `String` | % | Plan pokazuje D do dziś włącznie, potem tylko granice z ranges |
 | Model.swift | `Ride.surgePercent` | STAN | `Int` | % | Kopia todaySurge przy ofercie, domyślnie 0. Ostatni krok ceny przed prowizją |
 | Results.swift | `Result.dailyDemandPercent` | STAN | `[Int]?` | % | Kopia days przy zamknięciu okresu, nil do 0.23 włącznie |
 
+## Rok gry i rozliczenia
+
+| Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
+|---|---|---|---|---|---|
+| Model.swift | `GameCalendar.lengths` | PARAMETR | `[Int]` | tyg./mies. | Od stycznia do grudnia cztery powtórzenia 4/4/5 |
+| Model.swift | `GameCalendar.monthsByWeek` | POCHODNA | `[Int]` | indeks | 52 pozycje, numer miesiąca 0…11 powtórzony wg lengths, również do pogody i prognozy |
+| Model.swift | `GameCalendar.days` | POCHODNA | `Int` | dni | monthsByWeek.count × 7 = 364 |
+| Model.swift | `GameCalendar.accrual(_:offset:days:period:)` | POCHODNA | `Int` | gr | C(offset + days) − C(offset), gdzie C(n) = (amount × n + period div 2) div period. Kwota czynszu lub raty, okres i przesunięcie w dniach |
+| Model.swift | `Game.annual` | POCHODNA | `Bool` | tryb | season.days.count == GameCalendar.days, rozróżnia grę i kontrolę przy resecie i zapisie |
+| Model.swift | `Game.monthIndex` | POCHODNA | `Int` | indeks | monthsByWeek[week − 1], 0…11 |
+| Model.swift | `Game.monthStart` | POCHODNA | `Int` | tygodnie | Suma lengths przed monthIndex, 0…47 |
+| Model.swift | `Game.monthDays` | POCHODNA | `Int` | dni | lengths[monthIndex] × 7, 28 lub 35 |
+| Model.swift | `Game.housingHistory` | STAN | `[Tier]` | miesiące | 12 × Premium przy starcie, edycja aktualnego miesiąca i następnych bez zmian w historii |
+| Model.swift | `Game.year` | POCHODNA | `Summary` | rok | Wszystkie weeks oraz current do końca gry, bez ponownego naliczania kosztów lub odpoczynku |
+| Model.swift | `Game.months` | POCHODNA | `[Summary]` | miesiące | 0…12 pełnych grup weeks zgodnie z lengths |
+| Model.swift | `Game.init.yearSeed` | ROZKŁAD / RNG | `UInt64` | ziarno | Los 1…UInt64.max lub podane, inicjuje Game.seed przy starcie roku |
+| Model.swift | `Game.init.weatherSeed` | ROZKŁAD / RNG | `UInt64` | ziarno | Pełny zakres lub podane, inicjuje Season.init.seed niezależnie od prognozy |
+| Model.swift | `Game.init.demandSeed` | ROZKŁAD / RNG | `UInt64` | ziarno | Pełny zakres lub podane, inicjuje Demand.init.seed na cały rok |
+| Weather.swift | `Season.init.annual` | SYSTEMOWE | `Bool` | tryb | true w grze, false w kontroli. Steruje długością i doborem wag dziennych |
+| Weather.swift | `Season.monthName(_:)` | POCHODNA | `String` | tekst | Angielska nazwa dla numeru 1…12 |
+| Weather.swift | `Demand.init.count` | SYSTEMOWE | `Int` | dni | GameCalendar.days dla roku, domyślnie 28 w kontroli |
+| Results.swift | `LivingCosts.init(parts:)` | POCHODNA | `LivingCosts` | okres | Sumy zamkniętych dni, kwot i sald z części okresu |
+| Results.swift | `Summary.init(parts:)` | POCHODNA | `Summary` | okres | Sumy czasu, kursów, odległości i kwot. Energia i zmęczenie z ostatniej części, minimum energii z minimów |
+| Results.swift | `Result.monthlyHousing` | STAN | `[Tier]?` | miesiące | Kopia 12 wyborów na końcu roku, wcześniej nil |
+| Results.swift | `Result.months` | STAN | `[Summary]?` | miesiące | 12 podsumowań od stycznia do grudnia przy zamknięciu roku, wcześniej nil |
+| Results.swift | `Result.year` | STAN | `Summary?` | rok | Końcowe Game.year, wcześniej nil |
+| Results.swift | `Result.completedAt` | SYSTEMOWE | `Date?` | czas | Lokalny moment utworzenia wyniku po ostatnim dniu, w JSON sekundy od 2001-01-01 UTC, wcześniej nil |
+
+## Ranking lokalny
+
+| Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
+|---|---|---|---|---|---|
+| Results.swift | `Score.id` | SYSTEMOWE | `UUID` | klucz | Result.id, jeden wpis na grę, przy remisie rosnący tekst UUID |
+| Results.swift | `Score.level` | STAN | `Vehicle` | klasa | Result.vehicle, oddzielne listy Easy, Medium, Hard |
+| Results.swift | `Score.date` | STAN | `Date` | czas | Result.completedAt, w interfejsie data lokalna |
+| Results.swift | `Score.balance` | POCHODNA | `Int` | gr | Result.year.living.disposableBalanceGrosz, również ujemne |
+| Results.swift | `Score.init(_:)` | POCHODNA | `Score?` | wpis | Tylko pełny rok 0.25, zgodna długość danych i sumy tygodni, miesięcy i roku. Inaczej nil |
+| Results.swift | `Score.load(in:)` | POCHODNA | `[Score]` | wpisy | Po zapisie odczyt lokalnych JSON wg nazwy pliku, pierwszy poprawny wpis UUID, saldo malejąco, remis wg id |
+| Results.swift | `Score.top(_:for:)` | PARAMETR | `[Score]` | wpisy | Pierwsze 10 wyników wybranej klasy po sortowaniu |
+
 ## Podsumowanie
 
-184 unikalne pozycje w 10 kategoriach.
+Liczba unikalnych pozycji — 214. Liczba kategorii — 12.
 
-Ekonomia — 9, Koszty życia — 21, Czas i kalendarz — 13, Pogoda i prognoza — 16, Losowość i RNG — 6, Gracz i regeneracja — 9, Plan pracy — 15, Kursy i księgowość — 27, Wyniki i zapis — 55, Popyt i dopłata — 13.
+Ekonomia — 9, Koszty życia — 21, Czas i kalendarz — 13, Pogoda i prognoza — 16, Losowość i RNG — 6, Gracz i regeneracja — 9, Plan pracy — 15, Kursy i księgowość — 27, Wyniki i zapis — 55, Popyt i dopłata — 13, Rok gry i rozliczenia — 23, Ranking lokalny — 7.
 
-PARAMETR — 38, POCHODNA — 67, STAN — 52, SYSTEMOWE — 15, DANE ZEWNĘTRZNE — 1, ROZKŁAD / RNG — 11.
+PARAMETR — 39, POCHODNA — 84, STAN — 57, SYSTEMOWE — 20, DANE ZEWNĘTRZNE — 1, ROZKŁAD / RNG — 13.

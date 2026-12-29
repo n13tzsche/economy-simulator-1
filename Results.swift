@@ -11,16 +11,23 @@ struct ShiftTrace: Codable, Equatable {
 }
 
 struct LivingCosts: Codable, Equatable {
+    init(parts:[LivingCosts]) {
+        closedDays=parts.reduce(0){$0+$1.closedDays}
+        housingGrosz=parts.reduce(0){$0+$1.housingGrosz}
+        foodGrosz=parts.reduce(0){$0+$1.foodGrosz}
+        entertainmentGrosz=parts.reduce(0){$0+$1.entertainmentGrosz}
+        totalLivingCostsGrosz=parts.reduce(0){$0+$1.totalLivingCostsGrosz}
+        disposableBalanceGrosz=parts.reduce(0){$0+$1.disposableBalanceGrosz}
+    }
+
 
     let closedDays: Int
     let housingGrosz, foodGrosz, entertainmentGrosz: Int
     let totalLivingCostsGrosz, disposableBalanceGrosz: Int
 
-    init(days: Int, operatingNet: Int, plans: [Lifestyle], housing: Tier = .premium) {
+    init(days: Int, operatingNet: Int, plans: [Lifestyle], housing: Tier = .premium, period:Int = Rules.billingPeriodDays, offset:Int = 0) {
         closedDays = days
-        // Every seven-day boundary is exact, so weekly accrual can restart at zero.
-        let period=Rules.billingPeriodDays
-        housingGrosz = (housing.housingPlan.grosz * days + period/2) / period
+        housingGrosz = GameCalendar.accrual(housing.housingPlan.grosz,offset:offset,days:days,period:period)
         precondition((0...plans.count*7).contains(days))
         var food=0, entertainment=0
         for (index,plan) in plans.enumerated() {
@@ -42,7 +49,25 @@ struct Summary: Codable, Equatable {
     let revenueGrosz, fuelGrosz, feesGrosz, netGrosz: Int
     let endEnergyPercent, minimumEnergyPercent, endFatigue: Double
 
-    init(_ entries: [Entry], minutes: Int, energy: Double, fatigue: Double, traces: [ShiftTrace], closedDays: Int, plans: [Lifestyle], housing: Tier = .premium, vehicle: Vehicle = .easy) {
+    init(parts:[Summary]) {
+        let last=parts.last!
+        endEnergyPercent=last.endEnergyPercent
+        endFatigue=last.endFatigue
+        minimumEnergyPercent=parts.map(\.minimumEnergyPercent).min()!
+        rides=parts.reduce(0){$0+$1.rides}
+        minutes=parts.reduce(0){$0+$1.minutes}
+        distanceTenthsKm=parts.reduce(0){$0+$1.distanceTenthsKm}
+        revenueGrosz=parts.reduce(0){$0+$1.revenueGrosz}
+        feesGrosz=parts.reduce(0){$0+$1.feesGrosz}
+        fuelGrosz=parts.reduce(0){$0+$1.fuelGrosz}
+        netGrosz=revenueGrosz-feesGrosz-fuelGrosz
+        let cost=parts.reduce(0){$0+($1.vehicleCostGrosz ?? 0)}
+        vehicleCostGrosz=cost
+        afterVehicleGrosz=netGrosz-cost
+        living=LivingCosts(parts:parts.compactMap(\.living))
+    }
+
+    init(_ entries: [Entry], minutes: Int, energy: Double, fatigue: Double, traces: [ShiftTrace], closedDays: Int, plans: [Lifestyle], housing: Tier = .premium, vehicle: Vehicle = .easy, period:Int = Rules.billingPeriodDays, offset:Int = 0) {
         endFatigue = fatigue
         minimumEnergyPercent = traces.reduce(energy) { min($0, $1.endEnergy) }
         rides = entries.count
@@ -52,17 +77,21 @@ struct Summary: Codable, Equatable {
         fuelGrosz = entries.reduce(0) { $0 + $1.ride.fuel }
         feesGrosz = entries.reduce(0) { $0 + $1.ride.fee }
         netGrosz = revenueGrosz - fuelGrosz - feesGrosz
-        let cost = vehicle.cost(days: closedDays, shifts: traces.count)
+        let cost = vehicle.cost(days: closedDays, shifts: traces.count, period:period, offset:offset)
         vehicleCostGrosz = cost
         let available = netGrosz - cost
         afterVehicleGrosz = available
-        living = LivingCosts(days: closedDays, operatingNet: available, plans: plans, housing: housing)
+        living = LivingCosts(days: closedDays, operatingNet: available, plans: plans, housing: housing, period:period, offset:offset)
         endEnergyPercent = energy
     }
 }
 
 struct Result: Codable, Equatable {
     let version: String
+    let completedAt: Date?
+    let monthlyHousing: [Tier]?
+    let months: [Summary]?
+    let year: Summary?
     let dailyDemandPercent: [Int]? // Absent through 0.23
     let vehicle: Vehicle?
     let vehicleModel, tariff: String? // Absent through 0.22
@@ -76,9 +105,13 @@ struct Result: Codable, Equatable {
     let weeks: [Summary]
     let month: Summary
 
-    init?(_ game: Game) {
+    init?(_ game: Game, date:Date = Date()) {
         guard game.done else { return nil }
-        version = "0.24"
+        version = game.annual ? "0.25" : "0.24"
+        completedAt = game.annual ? date : nil
+        monthlyHousing = game.annual ? game.housingHistory : nil
+        months = game.annual ? game.months : nil
+        year = game.annual ? game.year : nil
         dailyDemandPercent = game.demand.days
         vehicle = game.vehicle
         vehicleModel = game.vehicle.profile.model
@@ -112,5 +145,49 @@ struct Result: Codable, Equatable {
         }
         let stored = try JSONDecoder().decode(Result.self, from: Data(contentsOf: url))
         guard stored == self else { throw CocoaError(.fileReadCorruptFile) }
+    }
+}
+
+struct Score: Identifiable, Equatable {
+    let id: UUID
+    let level: Vehicle
+    let date: Date
+    let balance: Int
+
+    init?(_ result:Result) {
+        guard result.version=="0.25", let level=result.vehicle, let date=result.completedAt,
+              result.completedSchedule.count==GameCalendar.days, result.weeks.count==52,
+              result.dailyDemandPercent?.count==GameCalendar.days, result.season.days.count==GameCalendar.days,
+              result.forecast.count==GameCalendar.days, result.weeklyLifestyles?.count==52,
+              result.monthlyHousing?.count==12, let months=result.months, months.count==12,
+              let year=result.year, let costs=year.living, costs.closedDays==GameCalendar.days,
+              result.weeks.allSatisfy({$0.living?.closedDays==7}),
+              zip(months,GameCalendar.lengths).allSatisfy({$0.living?.closedDays==$1*7}),
+              year==Summary(parts:months), year==Summary(parts:result.weeks),
+              costs.disposableBalanceGrosz==year.netGrosz-(year.vehicleCostGrosz ?? 0)-costs.totalLivingCostsGrosz
+        else { return nil }
+        id=result.id
+        self.level=level
+        self.date=date
+        balance=costs.disposableBalanceGrosz
+    }
+
+    static func load(in folder:URL) throws -> [Score] {
+        let files=try FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil)
+        var seen=Set<UUID>()
+        var scores=[Score]()
+        for file in files.sorted(by:{$0.lastPathComponent<$1.lastPathComponent}) where file.pathExtension=="json" {
+            guard let data=try? Data(contentsOf:file),
+                  let result=try? JSONDecoder().decode(Result.self,from:data),
+                  let score=Score(result), seen.insert(score.id).inserted else {continue}
+            scores.append(score)
+        }
+        return scores.sorted {
+            $0.balance == $1.balance ? $0.id.uuidString < $1.id.uuidString : $0.balance > $1.balance
+        }
+    }
+
+    static func top(_ scores:[Score], for level:Vehicle) -> [Score] {
+        Array(scores.filter{$0.level==level}.prefix(10))
     }
 }

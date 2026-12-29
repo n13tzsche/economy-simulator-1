@@ -1,6 +1,6 @@
-# Economy Simulator #1 — Taxi 0.24 PREVIEW
+# Economy Simulator #1 — Taxi 0.25 PREVIEW
 
-Open **Taxi 0.24 PREVIEW.app** on macOS. Play four Monday-to-Sunday weeks. Each week starts with morning shifts on weekdays and a free weekend.
+Open **Taxi 0.25 PREVIEW.app** on macOS. Play one January–December game year of 52 Monday-to-Sunday weeks (364 days). Each quarter follows a 4/4/5-week calendar. March, June, September and December have 35 days. The other eight months have 28. Energy, fatigue, finances and ride history carry across boundaries. Each week starts with morning shifts on weekdays and a free weekend.
 
 ## Plan your week
 
@@ -10,7 +10,7 @@ The panel shows actual conditions for today and past days. Future days show a si
 
 ## Daily demand and surge
 
-Each new game draws 28 independent integer percentages using a separate random stream. The synthetic ranges are uniform and inclusive. Monday uses 60–100%, Friday and Saturday 85–125%, and all other days 70–110%. The planner reveals the actual percentage today and on past days. Future rows show only the possible range. Hover over the weather to distinguish a forecast from actual conditions.
+Each new game draws 364 independent integer percentages using a separate random stream. The synthetic ranges are uniform and inclusive. Monday uses 60–100%, Friday and Saturday 85–125%, and all other days 70–110%. The planner reveals the actual percentage today and on past days. Future rows show only the possible range. Hover over the weather to distinguish a forecast from actual conditions.
 
 Both shifts and all offers share one value D for the day. Below 100%, multiply the base wait by 100/D and round half up to whole minutes with a one-minute minimum. Fares keep their existing adjustments. At or above 100%, the base wait stays unchanged. Above 100%, surge adds D minus 100 percent to the class-adjusted fare. For example, 111% adds 11%. Commission uses the final price.
 
@@ -31,7 +31,7 @@ The ride log shows completed fares and costs. Taxi net is revenue less fuel and 
 
 ## Vehicle financing
 
-Choose in the header before starting work or closing day one. The choice locks for 28 days. New games default to Easy. Each level fixes the car and fare class together. Fuel consumption and the 10% corporation fee rate are shared.
+Choose in the header before starting work or closing day one. The choice locks for the year. New games default to Easy. Each level fixes the car and fare class together. Fuel consumption and the 10% corporation fee rate are shared.
 
 | Level | Car | Fare | Multiplier |
 |---|---|---|---|
@@ -42,10 +42,10 @@ Choose in the header before starting work or closing day one. The choice locks f
 Apply the class multiplier to the fare after weekday and weather adjustments. Apply any surge last. Round each step half up to whole grosz, then calculate and round the commission from the final price. Class affects all three offers equally in percentage terms. It leaves their order, availability and the automatic choice unchanged. Reports from 0.23 record vehicleModel and tariff. Earlier files retain their original amounts and omit both fields.
 
 - Easy — own car, no financing charge.
-- Medium — rent for PLN 70 per completed shift, including short shifts and shifts without rides. Days off are free. The estimate counts completed shifts, the remaining weekly plan and five shifts per future week. Only closed shifts accrue rent, up to PLN 1,400.
-- Hard — PLN 2,000 per 28 days regardless of work. Each closed day, including rest, brings the cumulative charge to 200,000 grosz times closed days divided by 28, rounded half up. Each full week costs PLN 500.
+- Medium — rent for PLN 70 per completed shift, including short shifts and shifts without rides. Days off are free. The monthly estimate counts shifts completed this month, the remaining weekly plan and five shifts per remaining week of this month. Only closed shifts accrue rent, at most PLN 18,200 per year.
+- Hard — PLN 2,000 every game month, including months without work. The charge is PLN 500 per week in four-week months and PLN 400 in five-week months. Twelve installments total PLN 24,000.
 
-The header compares accrued charges with the projected total. Car is the financing charge. After car equals Taxi net less Car. Reports store vehicle and optional weekly/monthly vehicleCostGrosz and afterVehicleGrosz. These fields are absent through 0.21.
+The header compares this month's accrued charges with the projected total. Car is the financing charge. After car equals Taxi net less Car. Reports store vehicle and optional weekly/monthly vehicleCostGrosz and afterVehicleGrosz. These fields are absent through 0.21.
 
 Future corporation design goal only: rental income plus commission should reach about 110–120% of the installment under representative utilization. Actual totals depend on shifts and fares.
 
@@ -53,7 +53,7 @@ Future corporation design goal only: rental income plus commission should reach 
 
 Player shows accrued costs against the full plan and the disposable balance. Each completed day counts once, including days off. An open shift contributes completed fares to taxi net while its daily living costs wait until closing.
 
-Choose housing before starting the first shift or closing day one. It locks for all 28 days. Basic costs PLN 1,500 at 75% sleep quality, Standard PLN 2,250 at 87.5%, and Premium PLN 3,000 at 100% (default). Multiply the period price in grosz by closed days, divide by 28 and round the cumulative amount half up. Weekly totals are exactly PLN 375, 562.50 or 750. The default combination costs PLN 5,800 per period.
+Choose housing before starting work or closing the first day of each game month. Your choice carries forward and locks only for that month. Basic costs PLN 1,500 at 75% sleep quality, Standard PLN 2,250 at 87.5%, and Premium PLN 3,000 at 100% (default). For both rent and loan installments, multiply the monthly charge in grosz by elapsed closed days and divide by that month's length. Round the cumulative amount half up. Charge the difference from the previous day, including on days off. The default living budget costs PLN 5,800 or 6,500 per month, totaling PLN 72,400 per year.
 
 Before the first shift or first day off each week, select food and entertainment amounts independently in Player. Choices lock when work starts or Monday closes. Your selections carry over to the next Monday, when you can change them. The projected monthly total assumes the current choices continue. Completed weeks keep their original costs. New games start at Standard for both categories.
 
@@ -65,9 +65,9 @@ Before the first shift or first day off each week, select food and entertainment
 
 The selected relief percentage scales the reduction in fatigue after work and on days off. Food changes only the base sleep recovery after work. Both daily charges apply on days off.
 
-Disposable balance equals After car minus accrued living costs. Negative balances do not affect work or recovery. Weekly and monthly JSON summaries keep netGrosz as taxi net and add a living object with closedDays and integer amounts in grosz. The housing field records the period choice and is absent in earlier reports. The weeklyLifestyles array records the four weekly choices in order. Earlier reports lack that array and remain unchanged. Older 0.17 results decode with this object absent. They are never backfilled.
+Disposable balance equals After car minus accrued living costs. Negative balances do not affect work or recovery. Weekly and monthly JSON summaries keep netGrosz as taxi net and add a living object with closedDays and integer amounts in grosz. Housing first appeared in 0.21 and weeklyLifestyles in 0.20. Results from 0.17 lack the living object. Missing fields are never backfilled.
 
-Player shows your energy and estimated recovery. Use Rides in the center to start, drive or rest with Command–Return. Rest & next day processes one day off. On Sundays the same button starts the next week or finishes the month. When only rest days remain, Finish week or Finish month processes them in order. The Work planner on the right keeps simulation controls below the schedule. On Saturday with a free weekend, **Simulate week** processes both rest days and advances to Monday.
+Player shows your energy and estimated recovery. Use Rides in the center to start, drive or rest with Command–Return. Rest & next day processes one day off. On Sundays the same button starts the next week or finishes the year. When only rest days remain, Finish week or Finish year processes them in order. The Work planner on the right keeps simulation controls below the schedule. On Saturday with a free weekend, **Simulate week** processes both rest days and advances to Monday.
 
 ## Energy and long-term fatigue
 
@@ -77,7 +77,7 @@ At shift close, before sleep, long-term fatigue increases by one tenth of the en
 
 ## Weather
 
-Each game picks one month uniformly. The month sets the season for four simulated weeks, independent of the actual calendar. All days are sampled independently with replacement from that month's observations before play starts. Choosing a shift, taking time off or simulating rides cannot redraw a day. Ride generation uses a separate random stream.
+The game draws weather in advance from the station weights for each game month. Forecast errors also use the corresponding month's weights. Conditions remain fixed when a player changes the work plan. Ride, weather, forecast and demand draws use independent streams.
 
 Rain and snow can affect fares and driving time. Weather leaves distance and base wait unchanged. The weekday fare is rounded before the daily adjustment, then the fee is calculated from the rounded final fare. Driving time rounds up to whole minutes. These game rules are fictional and do not describe IMGW findings.
 
@@ -95,15 +95,19 @@ Dane Instytutu Meteorologii i Gospodarki Wodnej – Państwowego Instytutu Badaw
 
 ## Reports and local files
 
-The table shows each week and the month to date. Hours include waiting. Energy is the current reading for an unfinished period and the Sunday closing reading for a completed week. The month ends with the final week's energy. Closing readings include the final night's sleep or day off. Minimum energy includes pre-sleep lows.
+The live table shows the current week, month and year to date. Switch between Ride log, Months and Weeks for completed periods. Scroll for additional rows or columns. Hours include waiting. Money and activity accumulate. Energy and fatigue show closing values. Minimum energy uses the lowest reading across the period.
 
 The shifts array records each worked shift in order. Weeks start at 1 and weekdays at 0 (Monday). Each record includes shift type, elapsed minutes, completed rides, energy and fatigue at the start, before sleep and after sleep, and the closing reason (limit or exhausted). Weekly and monthly summaries include minimum energy and closing fatigue.
 
-After the fourth Sunday the app writes one JSON file per game under
+After the 52nd Sunday the app writes one JSON file per game under
 `~/Library/Application Support/Economy Simulator 1/Results/`.
 The report shows the file path and confirms that the saved data matches the result. If verification fails, check the message and retry before leaving the report.
 
-Each new file contains a version, a season (month number and all 28 daily conditions in order, including rest days), the original daily forecasts, the completed daily schedule including days off, a game ID, four weekly summaries in calendar order and the monthly summary. Money is in grosz, distance in tenths of a kilometre and time in minutes. Restarting starts a fresh game. In-progress games are not saved.
+The annual JSON includes 364 days of actual weather, forecasts, demand and schedule, 52 weekly budgets and summaries, 12 housing choices and monthly summaries, shifts, the annual summary, completion date and game UUID. The season starts at month number 1. The compatibility fields month and housing describe December. Money is in grosz, distance in tenths of a kilometre and time in minutes. In-progress games are not saved.
+
+## Local top 10
+
+Finish the last Sunday to save and verify your result. The leaderboard reads completed 0.25 years from the local results folder. Choose Easy, Medium or Hard to view the ten highest annual disposable balances in that class, including negative scores. Entries show the local completion date. A UUID counts once and breaks ties in ascending order. Older 28-day reports remain readable and are excluded. New game starts a fresh January.
 
 ## Build and test
 
@@ -111,7 +115,7 @@ Use the macOS Command Line Tools from the project directory.
 
 ~~~sh
 sh build.sh
-open "Taxi 0.24 PREVIEW.app"
+open "Taxi 0.25 PREVIEW.app"
 swiftc -O -module-cache-path .cache Weather.swift Model.swift Results.swift Tests.swift -o .tests && ./.tests
 ~~~
 

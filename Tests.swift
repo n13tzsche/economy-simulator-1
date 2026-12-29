@@ -1,6 +1,7 @@
 import Foundation
 @main struct Tests {
  static func main() throws {
+    try yearTests()
     try demandTests()
     tariffTests()
     try vehicleTests()
@@ -1040,5 +1041,134 @@ extension Tests {
             }
         }
         print("OK: 4500 surge cases, 96 paired months, visibility, reset, RNG, JSON")
+    }
+}
+
+extension Tests {
+    static func yearTests() throws {
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:folder) }
+        let date=Date(timeIntervalSinceReferenceDate:820000000)
+        let base=Game(yearSeed:7,weatherSeed:101,forecastSeed:9,demandSeed:13)
+        precondition(base.annual && base.week==1 && base.monthIndex==0 && Result(base)==nil)
+        precondition(GameCalendar.lengths == [4,4,5,4,4,5,4,4,5,4,4,5])
+        for seed in 1...100 {
+            let g=Game(yearSeed:7,weatherSeed:UInt64(seed),forecastSeed:9,demandSeed:13)
+            precondition(g.demand==base.demand && g.season.days.count==364 && g.forecast.count==364)
+            for i in 0..<364 {
+                let m=GameCalendar.monthsByWeek[i/7]
+                precondition(Demand.ranges[i%7].contains(g.demand.days[i]))
+                if i%7==0 {precondition(g.forecast[i]==g.season.days[i].weather)}
+                if (5...8).contains(m) {precondition(g.forecast[i] != .snow && g.season.days[i].weather != .snow)}
+            }
+        }
+        for option in Vehicle.allCases {
+            var g=Game(yearSeed:7,weatherSeed:101,forecastSeed:9,demandSeed:13)
+            g.setVehicle(option)
+            var rent=0,food=0,fun=0,n=0
+            for m in 0..<12 {
+                let tier=Tier.allCases[m%3]
+                let days=(m%3==2 ? 35:28)
+                precondition(g.canSetHousing && g.monthDays==days && g.monthIndex==m)
+                g.setHousing(tier)
+                let price=tier.housingPlan.grosz
+                for w in 0..<(days/7) {
+                    precondition(g.canSetLifestyle && g.canSetHousing==(w==0))
+                    let life=Lifestyle(food:Tier.allCases[g.week%3],entertainment:Tier.allCases[(g.week+1)%3])
+                    g.setLifestyle(life)
+                    for i in 0..<7 {g.setPlan(.off,on:i)}
+                    for i in 2..<7 {g.setPlan(.evening,on:i)}
+                    var week=g, daily=g
+                    week.simulateWeek()
+                    for i in 0..<7 {
+                        precondition(g.day==i && g.completed.count==n && g.today==g.season.days[n])
+                        daily.simulateDay()
+                        if i<2 {g.simulateDay()} else {
+                            let energy=g.energy,fatigue=g.fatigue
+                            g.startToday()
+                            precondition(!g.canSetVehicle && !g.canSetHousing)
+                            if g.next != nil {g.drive()}
+                            if i==4 && g.shift != nil {g.simulateDay()}
+                            while g.next != nil {g.drive()}
+                            precondition(g.traces.last!.startEnergy==energy && g.traces.last!.startFatigue==fatigue)
+                        }
+                        n+=1
+                        if !g.canSetHousing {g.setHousing(tier == .premium ? .basic : .premium)}
+                        g.setVehicle(option == .easy ? .hard : .easy)
+                        precondition(g==daily && g.housing==tier && g.lifestyle==life && g.vehicle==option)
+                        let t=w*7+i+1
+                        let y=g.year, l=y.living!
+                        food+=life.food.foodPlan.grosz
+                        fun+=life.entertainment.entertainmentPlan.grosz
+                        let h=Int((Double(t*price)/Double(days)).rounded())
+                        let loan=200000*m+Int((Double(t*200000)/Double(days)).rounded())
+                        precondition(l.closedDays==n && l.housingGrosz==rent+h && l.foodGrosz==food && l.entertainmentGrosz==fun)
+                        precondition(y.vehicleCostGrosz==(option == .easy ? 0 : option == .medium ? g.finishedShifts*7000 : loan))
+                        precondition(y.netGrosz==g.net && y.revenueGrosz==g.revenue && y.fuelGrosz==g.cost && y.feesGrosz==g.fees)
+                        precondition(l.disposableBalanceGrosz==g.net-y.vehicleCostGrosz!-rent-h-food-fun)
+                        precondition(y.minutes==g.totalMinutes && y.rides==g.log.count && y.endEnergyPercent==g.energy && y.endFatigue==g.fatigue)
+                        if t<days {precondition(g.month.living!.housingGrosz==h)}
+                        if i==6 {precondition(g.energy==g.traces.last!.energyAfterSleep && g.fatigue==g.traces.last!.fatigueAfterSleep)}
+                    }
+                    precondition(g==week && g.weeks.last!.living!.housingGrosz==price/(days/7))
+                }
+                rent+=price
+                let month=g.months[m]
+                precondition(month.living!.closedDays==days && month.living!.housingGrosz==price)
+                if option == .hard {precondition(month.vehicleCostGrosz==200000)}
+                precondition(g.year==Summary(parts:g.months))
+            }
+            precondition(g.done && n==364 && g.finishedShifts==260 && g.weeks.count==52 && g.months.count==12)
+            let closed=g
+            g.simulateDay();g.simulateWeek();g.finish();g.startToday()
+            precondition(g==closed)
+            let result=Result(g,date:date)!
+            precondition(result.year==g.year && result.monthlyHousing==g.housingHistory && Score(result)?.date==date)
+            try result.save(in:folder)
+            try result.save(in:folder)
+            g.reset()
+            precondition(g.annual && g.id != closed.id && g.monthIndex==0 && g.energy==100 && g.fatigue==0 && g.year.minutes==0)
+        }
+        try rankingTests(folder,date)
+        print("OK: 1092 daily reconciliations, 52 weeks, 12 charges, 260 shifts, seasonal year, carry, manual/day/week, ranking")
+    }
+
+    static func rankingTests(_ folder:URL,_ date:Date) throws {
+        let fm=FileManager.default
+        var legacy=neutralGame(seed:1)
+        for _ in 0..<4 {legacy.simulateWeek()}
+        let old=Result(legacy)!
+        try old.save(in:folder)
+        precondition(Score(old)==nil)
+        var ids=[String]()
+        for i in 0..<14 {
+            var g=Game()
+            g.setVehicle(i<12 ? .hard : i==12 ? .medium : .easy)
+            for _ in 0..<52 {
+                for j in 0..<7 {g.setPlan(.off,on:j)}
+                g.simulateWeek()
+            }
+            let r=Result(g,date:date)!
+            let l=r.year!.living!
+            precondition(g.finishedShifts==0 && l.housingGrosz==3600000 && l.foodGrosz==2912000 && l.entertainmentGrosz==728000)
+            precondition(l.disposableBalanceGrosz==(i<12 ? -9640000 : -7240000))
+            try r.save(in:folder)
+            if i<12 { ids.append(r.id.uuidString) }
+            if i==0 {
+                try fm.copyItem(at:r.file(in:folder),to:folder.appendingPathComponent("copy.json"))
+                var json=try JSONSerialization.jsonObject(with:JSONEncoder().encode(r)) as! [String:Any]
+                json["id"]=UUID().uuidString
+                json["weeks"]=[]
+                try JSONSerialization.data(withJSONObject:json).write(to:folder.appendingPathComponent("partial.json"))
+                try Data("invalid".utf8).write(to:folder.appendingPathComponent("broken.json"))
+            }
+        }
+        let scores=try Score.load(in:folder)
+        let again=try Score.load(in:folder)
+        precondition(scores==again && scores.count==17)
+        let hard=Score.top(scores,for:.hard)
+        precondition(hard.count==10 && hard[0].balance > hard[1].balance)
+        precondition(hard.dropFirst().map{$0.id.uuidString}==Array(ids.sorted().prefix(9)))
+        for v in [Vehicle.easy,.medium] {precondition(Score.top(scores,for:v).count==2)}
     }
 }

@@ -46,16 +46,18 @@ struct Conditions: Codable, Equatable {
 struct Season: Codable, Equatable {
     let monthNumber: Int
     let days: [Conditions]
-    var name: String {
+    var name: String { Self.monthName(monthNumber) }
+    static func monthName(_ monthNumber:Int) -> String {
         ["January","February","March","April","May","June","July","August",
          "September","October","November","December"][monthNumber-1]
     }
-    init(seed:UInt64 = .random(in: .min ... .max), month:Int? = nil) {
+    init(seed:UInt64 = .random(in: .min ... .max), month:Int? = nil, annual:Bool = false) {
         var rng = WeatherRandom(state:seed)
         monthNumber = month ?? Int.random(in:1...12,using:&rng)
-        let weights = Weather.counts[monthNumber-1]
-        let total = weights.dry + weights.rain + weights.snow
-        days = (0..<28).map { _ in
+        let first = monthNumber-1
+        days = (0..<(annual ? GameCalendar.days : 28)).map { i in
+            let weights = Weather.counts[annual ? GameCalendar.monthsByWeek[i/7] : first]
+            let total = weights.dry + weights.rain + weights.snow
             let draw = Int.random(in:0..<total,using:&rng)
             if draw < weights.dry { return .dry }
             if draw < weights.dry + weights.rain {
@@ -77,8 +79,8 @@ enum Forecast {
 
     static func generate(for season:Season, seed:UInt64) -> [Weather] {
         var rng=WeatherRandom(state:seed)
-        let weights=Weather.counts[season.monthNumber-1]
         return season.days.enumerated().map { index, conditions in
+            let weights=Weather.counts[season.days.count==GameCalendar.days ? GameCalendar.monthsByWeek[index/7] : season.monthNumber-1]
             let actual=conditions.weather
             guard Int.random(in:0..<100,using:&rng) >= accuracy[index%7] else { return actual }
             let dry=actual == .dry ? 0 : weights.dry
@@ -99,9 +101,9 @@ struct Demand: Equatable {
     let days: [Int]
     let surgeEnabled: Bool
 
-    init(seed: UInt64 = .random(in: .min ... .max), surgeEnabled: Bool = true) {
+    init(seed: UInt64 = .random(in: .min ... .max), surgeEnabled: Bool = true, count:Int = Rules.billingPeriodDays) {
         var rng = WeatherRandom(state: seed)
-        days = (0..<Rules.billingPeriodDays).map { Int.random(in: Self.ranges[$0%7], using: &rng) }
+        days = (0..<count).map { Int.random(in: Self.ranges[$0%7], using: &rng) }
         self.surgeEnabled = surgeEnabled
     }
 

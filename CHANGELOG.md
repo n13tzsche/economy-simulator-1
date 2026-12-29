@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.25 PREVIEW — Game year and local leaderboard
+
+Play 52 weeks across 12 game months in a repeating 4/4/5 pattern. Choose a car for the year, housing monthly and daily budgets weekly. Track monthly and annual balances, browse completed weeks and months, and compare finished years in separate local top tens by level. Existing short reports remain intact.
+
 ## 0.24 PREVIEW — Daily demand and surge
 
 Low demand can extend waits. High demand raises fares after the vehicle adjustment. The planner shows future ranges, and the header shows today’s demand and any surge. Completed reports include all daily percentages.

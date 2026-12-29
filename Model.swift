@@ -1,5 +1,15 @@
 import Foundation
 
+enum GameCalendar {
+    static let lengths = [4,4,5,4,4,5,4,4,5,4,4,5]
+    static let monthsByWeek = lengths.enumerated().flatMap { Array(repeating:$0.offset,count:$0.element) }
+    static let days = monthsByWeek.count * 7
+    static func accrual(_ amount:Int, offset:Int, days:Int, period:Int) -> Int {
+        func cumulative(_ n:Int) -> Int { (amount*n + period/2)/period }
+        return cumulative(offset+days)-cumulative(offset)
+    }
+}
+
 struct Shift:Equatable {
     let name:String, start:Int, duration:ClosedRange<Int>, wait:ClosedRange<Int>, speed:Int, fatigue:Double
     func availableMinutes(energy:Double) -> Int {
@@ -106,13 +116,12 @@ enum Vehicle: String, Codable, CaseIterable {
     static let rentalGrosz = 7000
     static let installmentGrosz = 200000
 
-    func cost(days: Int, shifts: Int) -> Int {
+    func cost(days: Int, shifts: Int, period:Int = Rules.billingPeriodDays, offset:Int = 0) -> Int {
         switch self {
         case .easy: return 0
         case .medium: return shifts * Self.rentalGrosz
         case .hard:
-            let period = Rules.billingPeriodDays
-            return (days * Self.installmentGrosz + period/2) / period
+            return GameCalendar.accrual(Self.installmentGrosz,offset:offset,days:days,period:period)
         }
     }
 }
@@ -124,19 +133,24 @@ struct Game:Equatable {
         if canSetVehicle { vehicle = choice }
     }
     var plannedVehicleGrosz: Int {
-        let remaining = done ? 0 : plan[day...].filter { $0 != .off }.count + (4-week)*5
-        return vehicle.cost(days: Rules.billingPeriodDays, shifts: finishedShifts + remaining)
+        let remaining = done ? 0 : plan[day...].filter { $0 != .off }.count + (monthStart + monthDays/7 - week)*5
+        return vehicle.cost(days:monthDays, shifts:traces.filter{$0.week>monthStart}.count + remaining, period:monthDays)
     }
 
     static let defaultPlan:[Choice]=[.morning,.morning,.morning,.morning,.morning,.off,.off]
     private(set) var plan=Game.defaultPlan
     private(set) var completed=[Choice]()
-    private(set) var housing:Tier = .premium
-    var canSetHousing:Bool { completed.isEmpty && canSetLifestyle }
+    var annual:Bool { season.days.count==GameCalendar.days }
+    var monthIndex:Int { GameCalendar.monthsByWeek[week-1] }
+    var monthStart:Int { GameCalendar.lengths.prefix(monthIndex).reduce(0,+) }
+    var monthDays:Int { GameCalendar.lengths[monthIndex]*7 }
+    private(set) var housingHistory:[Tier]
+    var housing:Tier { housingHistory[monthIndex] }
+    var canSetHousing:Bool { week==monthStart+1 && canSetLifestyle }
     mutating func setHousing(_ tier:Tier) {
-        if canSetHousing {housing=tier}
+        if canSetHousing { for i in monthIndex..<housingHistory.count { housingHistory[i]=tier } }
     }
-    private(set) var lifestyles=Array(repeating:Lifestyle(),count:4)
+    private(set) var lifestyles:[Lifestyle]
     var lifestyle:Lifestyle { lifestyles[week-1] }
     var canSetLifestyle:Bool { !done && day==0 && shift==nil }
     mutating func setLifestyle(_ choice:Lifestyle) {
@@ -145,7 +159,7 @@ struct Game:Equatable {
         for i in (week-1)..<lifestyles.count { lifestyles[i]=choice }
     }
     var plannedCosts:Int {
-        LivingCosts(days:Rules.billingPeriodDays,operatingNet:0,plans:lifestyles,housing:housing).totalLivingCostsGrosz
+        LivingCosts(days:monthDays,operatingNet:0,plans:Array(lifestyles[monthStart..<(monthStart+monthDays/7)]),housing:housing,period:monthDays).totalLivingCostsGrosz
     }
     let forecast:[Weather]
     var planned:Int { plan.filter{$0 != .off}.count }
@@ -165,18 +179,34 @@ struct Game:Equatable {
     }
     let id=UUID()
     var weeks=[Summary]()
-    var week:Int { min(weeks.count+1,4) }
+    var week:Int { min(weeks.count+1,lifestyles.count) }
     var finishedShifts:Int { completed.filter{$0 != .off}.count }
     private(set) var traces=[ShiftTrace]()
     private(set) var fatigue=0.0
     private var startEnergy=100.0
     var month:Summary {
-        Summary(log, minutes:totalMinutes, energy:energy, fatigue:fatigue, traces:traces, closedDays:completed.count, plans:lifestyles,housing:housing,vehicle:vehicle)
+        Summary(parts:Array(weeks.dropFirst(monthStart)) + (done ? [] : [current]))
+    }
+    var year:Summary {
+        Summary(parts:weeks + (done ? [] : [current]))
+    }
+    var months:[Summary] {
+        var start=0, results=[Summary]()
+        for length in GameCalendar.lengths {
+            guard start+length<=weeks.count else { break }
+            results.append(Summary(parts:Array(weeks[start..<(start+length)])))
+            start+=length
+        }
+        return results
     }
     var current:Summary {
+        if done { return weeks[week-1] }
         let shifts=traces.filter{$0.week==week}
-        return Summary(log.filter{$0.week==week}, minutes:shifts.reduce(elapsed){$0+$1.minutes},
-                       energy:energy, fatigue:fatigue, traces:shifts, closedDays:done ? 7 : day, plans:[lifestyle],housing:housing,vehicle:vehicle)
+        let count=shifts.reduce(0){$0+$1.rides}
+        let active=shift == nil ? 0 : log.reversed().prefix{$0.week==week && $0.day==day}.count
+        return Summary(Array(log.suffix(count+active)), minutes:shifts.reduce(elapsed){$0+$1.minutes},
+                       energy:energy, fatigue:fatigue, traces:shifts, closedDays:day, plans:[lifestyle],
+                       housing:housing,vehicle:vehicle,period:monthDays,offset:(week-1-monthStart)*7)
     }
     static let days=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"]
     var worked=0, off=0, elapsed=0, idle=0
@@ -202,15 +232,23 @@ struct Game:Equatable {
         return "\(range.lowerBound)–\(range.upperBound)%"
     }
     let season:Season
-    init(seed:UInt64 = .random(in:1...UInt64.max), season:Season = Season(), forecastSeed:UInt64 = .random(in:.min ... .max), demand:Demand = Demand()) {
+    init(yearSeed:UInt64 = .random(in:1...UInt64.max), weatherSeed:UInt64 = .random(in:.min ... .max),
+         forecastSeed:UInt64 = .random(in:.min ... .max), demandSeed:UInt64 = .random(in:.min ... .max)) {
+        self.init(seed:yearSeed,season:Season(seed:weatherSeed,month:1,annual:true),
+                  forecastSeed:forecastSeed,demand:Demand(seed:demandSeed,count:GameCalendar.days))
+    }
+    init(seed:UInt64, season:Season = Season(), forecastSeed:UInt64 = .random(in:.min ... .max), demand:Demand = Demand()) {
+        precondition(season.days.count==demand.days.count)
+        lifestyles=Array(repeating:Lifestyle(),count:season.days.count/7)
+        housingHistory=Array(repeating:.premium,count:season.days.count==GameCalendar.days ? 12 : 1)
         self.demand=demand
         forecast=Forecast.generate(for:season,seed:forecastSeed)
         self.seed=seed
         self.season=season
     }
-    var today:Conditions { season.days[done ? 27 : weeks.count*7+day] }
+    var today:Conditions { season.days[done ? season.days.count-1 : weeks.count*7+day] }
     var day:Int { worked+off }
-    var done:Bool { weeks.count==4 }
+    var done:Bool { weeks.count==lifestyles.count }
     var clock:Int { (shift?.start ?? 0)*60+elapsed }
     var totalMinutes:Int { traces.reduce(elapsed){$0+$1.minutes} }
     var revenue:Int { log.reduce(0){$0+$1.ride.fare} }
@@ -313,5 +351,5 @@ struct Game:Equatable {
         while next != nil { drive() }
         finish()
     }
-    mutating func reset(){self=Game()}
+    mutating func reset(){self = annual ? Game() : Game(seed:.random(in:1...UInt64.max))}
 }
