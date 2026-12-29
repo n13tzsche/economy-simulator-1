@@ -1,6 +1,7 @@
 import Foundation
 @main struct Tests {
  static func main() throws {
+    try demandTests()
     tariffTests()
     try vehicleTests()
     try housingTests()
@@ -20,7 +21,7 @@ import Foundation
     let calendar=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"]
     for day in calendar.indices {
         for morning in [true,false] {
-            var g=Game(seed:42,season:dry)
+            var g=neutralGame(seed:42,season:dry)
             for _ in 0..<min(day,2) { g.skip() }
             while g.day<day { g.start(.evening);g.finish() }
             precondition(Game.days[g.day]==calendar[day])
@@ -40,7 +41,7 @@ import Foundation
     }
     for i in 1...100 {
         var gross=0, fees=0, fuel=0
-        var g=Game(seed:UInt64(i),season:dry)
+        var g=neutralGame(seed:UInt64(i),season:dry)
         for _ in 0..<(i%3){g.skip()}
 
         var morning=0
@@ -85,7 +86,7 @@ import Foundation
         .appendingPathComponent(".build/tests-"+UUID().uuidString)
     defer { try? FileManager.default.removeItem(at:folder) }
     for i in 1...12 {
-        var g=Game(seed:UInt64(i),season:dry)
+        var g=neutralGame(seed:UInt64(i),season:dry)
         precondition(Result(g)==nil)
         var energy=100.0
         for w in 1...4 {
@@ -208,21 +209,21 @@ extension Tests {
             let season=Season(month:1,days:Array(repeating:condition,count:28))
             for i in 1...100 {
                 let shift:Shift=i%2==0 ? .morning : .evening
-                var a=Game(seed:UInt64(i),season:dry)
-                var b=Game(seed:UInt64(i),season:season)
+                var a=neutralGame(seed:UInt64(i),season:dry)
+                var b=neutralGame(seed:UInt64(i),season:season)
                 a.start(shift);b.start(shift)
                 let x=a.next!, y=b.next!
                 precondition(x.tenths==y.tenths && x.wait==y.wait && x.fuel==y.fuel && a.seed==b.seed)
                 let extra=condition==wet ? 10 : 20
                 precondition(y.minutes==x.minutes+Int(ceil(Double(x.minutes*extra)/100)))
                 precondition(y.fare==(x.fare*condition.farePercent+50)/100 && y.fee==(y.fare+5)/10)
-                var boundary=Game(seed:UInt64(i),season:season)
+                var boundary=neutralGame(seed:UInt64(i),season:season)
                 boundary.elapsed=480-y.time
                 boundary.start(shift)
                 precondition(boundary.next==y)
                 boundary.drive()
                 precondition(boundary.traces.last!.minutes==480 && boundary.shift==nil && boundary.next==nil)
-                var over=Game(seed:UInt64(i),season:season)
+                var over=neutralGame(seed:UInt64(i),season:season)
                 over.elapsed=480-x.time
                 over.start(shift)
                 precondition(!over.canDrive(0) && over.log.isEmpty)
@@ -236,7 +237,7 @@ extension Tests {
         for m in 1...12 {
             let season=Season(seed:UInt64(m),month:m)
             precondition(season==Season(seed:UInt64(m),month:m))
-            var game=Game(seed:UInt64(m),season:season)
+            var game=neutralGame(seed:UInt64(m),season:season)
             for week in 0..<4 {
                 for _ in 0..<(week%3) {
                     let before=game.seed
@@ -277,7 +278,7 @@ extension Tests {
             try result.save(in:folder)
             try result.save(in:folder)
             let stored=try JSONDecoder().decode(Result.self,from:Data(contentsOf:result.file(in:folder)))
-            precondition(stored.version=="0.23" && stored.season==season && stored==result)
+            precondition(stored.version=="0.24" && stored.season==season && stored==result)
             game.reset()
             precondition(game.id != result.id && game.day==0 && game.season.days.count==28 && game.log.isEmpty)
         }
@@ -328,7 +329,7 @@ extension Tests {
         defer {try? FileManager.default.removeItem(at:folder)}
         var mismatch=false
         for count in 0...5 {
-            var g=Game(seed:42,season:Season(seed:73,month:1),forecastSeed:UInt64(123+count))
+            var g=neutralGame(seed:42,season:Season(seed:73,month:1),forecastSeed:UInt64(123+count))
             let initial=g
             precondition(g.forecast==Forecast.generate(for:g.season,seed:UInt64(123+count)))
             for w in 0..<4 {
@@ -391,7 +392,7 @@ extension Tests {
         }
         precondition(mismatch)
         for n in 1...3 {
-            var g=Game(seed:76,season:Season(seed:32),forecastSeed:9)
+            var g=neutralGame(seed:76,season:Season(seed:32),forecastSeed:9)
             for _ in 0..<n {g.simulateDay()}
             g.setPlan(.off,on:n-1)
             g.setPlan(.evening,on:6)
@@ -408,7 +409,7 @@ extension Tests {
             g.simulateWeek()
             precondition(g.completed==plan)
         }
-        var capped=Game(seed:77,season:Season(seed:1),forecastSeed:2)
+        var capped=neutralGame(seed:77,season:Season(seed:1),forecastSeed:2)
         for _ in 0..<5 { capped.simulateDay() }
         capped.setPlan(.evening,on:5);capped.startToday()
         precondition(capped.shift==nil && capped.worked==5 && capped.day==5)
@@ -433,7 +434,7 @@ extension Tests {
             precondition(Rules.nightRelief(energy)==relief)
         }
         let dry=Season(month:1,days:Array(repeating:.dry,count:28))
-        let initial=Game(seed:21,season:dry,forecastSeed:5)
+        let initial=neutralGame(seed:21,season:dry,forecastSeed:5)
         precondition(initial.energy==100 && initial.fatigue==0)
         var morning=initial
         morning.simulateWeek()
@@ -582,7 +583,7 @@ extension Tests {
 extension Tests {
     static func livingTests() throws {
         for count in 0...5 {
-            var game=Game(seed:42,season:Season(seed:7),forecastSeed:5)
+            var game=neutralGame(seed:42,season:Season(seed:7),forecastSeed:5)
             for week in 0..<4 {
                 for j in 0..<7 { game.setPlan(.off,on:j) }
                 for j in 0..<count { game.setPlan(j%2==0 ? .evening:.morning,on:6-j) }
@@ -636,9 +637,9 @@ extension Tests {
         var seen=Set<Int>()
         for i in 1...150 {
             let seed=UInt64(i)
-            var game=Game(seed:seed,season:Season(seed:seed+100),forecastSeed:seed)
+            var game=neutralGame(seed:seed,season:Season(seed:seed+100),forecastSeed:seed)
             game.startToday()
-            var expected=Game(seed:seed,season:game.season,forecastSeed:seed)
+            var expected=neutralGame(seed:seed,season:game.season,forecastSeed:seed)
             precondition(game.offers.count==3)
             for index in 0..<3 {
                 let minutes=expected.draw(Shift.morning.duration)
@@ -691,7 +692,7 @@ extension Tests {
     static func lifestyleTests() throws {
         func check(_ a:Double,_ b:Double) { precondition(abs(a-b)<1e-10) }
         let levels=Tier.allCases
-        let initial=Game(seed:2020,season:Season(seed:11),forecastSeed:7)
+        let initial=neutralGame(seed:2020,season:Season(seed:11),forecastSeed:7)
         for (i,food) in levels.enumerated() {
             for (j,ent) in levels.enumerated() {
                 let plan=Lifestyle(food:food,entertainment:ent)
@@ -773,7 +774,7 @@ extension Tests {
         precondition(Rules.billingPeriodDays==28 && Rules.fatigueGain(50)==5 && Rules.fatigueGain(65)==8.75)
         for (i,tier) in Tier.allCases.enumerated() {
             let price=[150000,225000,300000][i], q=[0.75,0.875,1][i]
-            var g=Game(seed:21,season:Season(seed:7),forecastSeed:1)
+            var g=neutralGame(seed:21,season:Season(seed:7),forecastSeed:1)
             g.setHousing(tier)
             precondition(g.plannedCosts==price+280000)
             for e in [0.0,24.99,25,49.99,50,100] {
@@ -827,7 +828,7 @@ extension Tests {
     static func vehicleTests() throws {
         for option in Vehicle.allCases {
             for count in 0...5 {
-                var g=Game(seed:42)
+                var g=neutralGame(seed:42)
                 precondition(g.vehicle == .easy && g.canSetVehicle)
                 g.setVehicle(option)
                 for w in 0..<4 {
@@ -868,7 +869,7 @@ extension Tests {
                 precondition(g.canSetVehicle && g.vehicle == .easy)
             }
         }
-        var g=Game(seed:7)
+        var g=neutralGame(seed:7)
         g.setVehicle(.medium)
         g.startToday()
         precondition(g.month.vehicleCostGrosz==0)
@@ -909,7 +910,7 @@ extension Tests {
             }
         }
         precondition(fareTies == [.medium,.hard] && feeTies.count==3)
-        let base=Game(seed:123)
+        let base=neutralGame(seed:123)
         for option in Vehicle.allCases {
             var g=base
             g.setVehicle(option)
@@ -929,5 +930,115 @@ extension Tests {
             precondition(g.traces==reference.traces && g.seed==reference.seed)
         }
         print("OK: 37800 fare and fee cases, ties, model lock, offer order and RNG")
+    }
+}
+
+// Run existing regression fixtures under the exact 0.23 occupancy and prices.
+private func neutralGame(seed: UInt64, season: Season = Season(), forecastSeed: UInt64 = 123) -> Game {
+    Game(seed:seed, season:season, forecastSeed:forecastSeed, demand:.neutral)
+}
+
+extension Tests {
+    static func demandTests() throws {
+        let lower=[60,70,70,70,85,85,70]
+        var bins=Array(repeating:Array(repeating:0,count:41),count:7)
+        var total=0
+        for seed in 1...20500 {
+            let demand=Demand(seed:UInt64(seed))
+            precondition(demand.days.count==28)
+            for (day,d) in demand.days.enumerated() {
+                let offset=d-lower[day%7]
+                precondition((0...40).contains(offset))
+                bins[day%7][offset]+=1
+                total+=d
+                precondition(demand.surge(on:day)==max(0,d-100))
+            }
+        }
+        let counts=bins.flatMap{$0}
+        precondition(counts.allSatisfy{abs($0-2000)<250})
+        print("Demand: 574000 days, mean",Double(total)/574000,"bin limits",counts.min()!,counts.max()!)
+        precondition(Demand.wait(2,at:80)==3 && Demand.wait(0,at:60)==1)
+        for percent in 60...125 {
+            for wait in 1...10 {
+                let expected=Int((Double(wait*100)/Double(min(100,percent))).rounded())
+                precondition(Demand.wait(wait,at:percent)==expected)
+            }
+        }
+        for option in Vehicle.allCases {
+            for d in [60,85,100,101,110,125] {
+                for distance in 1...250 {
+                    let wet=Conditions(weather:.rain,farePercent:111)
+                    let base=Ride(minutes:12,wait:4,tenths:distance,farePercent:95,conditions:wet,vehicle:option)
+                    let r=Ride(minutes:12,wait:Demand.wait(4,at:d),tenths:distance,farePercent:95,
+                               conditions:wet,vehicle:option,surgePercent:max(0,d-100))
+                    let expected=Int((Double(base.fare*max(100,d))/100).rounded())
+                    precondition(r.fare==expected && r.fee==(expected+5)/10 && r.fuel==base.fuel)
+                }
+            }
+            for i in 1...32 {
+                let seed=UInt64(i), weather=Season(seed:seed+5000)
+                let demand=Demand(seed:seed+15000)
+                let noSurge=Demand(seed:seed+15000,surgeEnabled:false)
+                precondition(noSurge.days==demand.days && (0..<28).allSatisfy{noSurge.surge(on:$0)==0})
+                var g=Game(seed:seed,season:weather,forecastSeed:seed+10000,demand:demand)
+                var other=Game(seed:seed,season:weather,forecastSeed:seed+10000,demand:.neutral)
+                precondition(g.season==other.season && g.forecast==other.forecast && g.seed==other.seed)
+                g.setVehicle(option)
+                other.setVehicle(option)
+                for choice in [Choice.morning,.evening] {
+                    var x=g, y=other
+                    x.setPlan(choice,on:0)
+                    y.setPlan(choice,on:0)
+                    x.startToday()
+                    y.startToday()
+                    precondition(x.seed==y.seed && x.todayDemand==demand.days[0])
+                    for (a,b) in zip(x.offers,y.offers) {
+                        precondition(a.minutes==b.minutes && a.tenths==b.tenths && a.fuel==b.fuel && a.fare==b.fare)
+                        precondition(a.wait==Demand.wait(b.wait,at:x.todayDemand))
+                    }
+                }
+                for w in 0..<4 {
+                    g.setPlan(.off,on:2)
+                    g.setPlan(.evening,on:5)
+                    var weekly=g, daily=g
+                    weekly.simulateWeek()
+                    for day in 0..<7 {
+                        let j=w*7+day
+                        precondition(g.todayDemand==demand.days[j] && g.todaySurge==max(0,demand.days[j]-100))
+                        for k in 0..<7 {
+                            let text=k<=day ? "\(demand.days[w*7+k])%" : "\(lower[k])–\(lower[k]+40)%"
+                            precondition(g.shownDemand(k)==text)
+                        }
+                        daily.simulateDay()
+                        if g.plan[day] == .off { g.simulateDay() }
+                        else {
+                            g.startToday()
+                            precondition(g.offers.allSatisfy{$0.surgePercent==g.todaySurge})
+                            g.drive()
+                            if day%2==0 {g.simulateDay()} else {while g.next != nil {g.drive()}}
+                        }
+                        precondition(g==daily && g.demand==demand)
+                    }
+                    precondition(g==weekly)
+                }
+                let saved=try JSONDecoder().decode(Result.self,from:JSONEncoder().encode(Result(g)!))
+                precondition(saved==Result(g) && saved.dailyDemandPercent==demand.days)
+                if i==1 {
+                    let folder=FileManager.default.temporaryDirectory.appendingPathComponent(g.id.uuidString)
+                    defer { try? FileManager.default.removeItem(at:folder) }
+                    try saved.save(in:folder)
+                    try saved.save(in:folder)
+                    let files=try FileManager.default.contentsOfDirectory(atPath:folder.path)
+                    precondition(files==[saved.file(in:folder).lastPathComponent])
+                    let data=try Data(contentsOf:saved.file(in:folder))
+                    let disk=try JSONDecoder().decode(Result.self,from:data)
+                    precondition(disk==saved && disk.dailyDemandPercent==demand.days)
+                }
+                let id=g.id
+                g.reset()
+                precondition(g.id != id && g.completed.isEmpty && g.demand.days.count==28 && g.demand.surgeEnabled)
+            }
+        }
+        print("OK: 4500 surge cases, 96 paired months, visibility, reset, RNG, JSON")
     }
 }

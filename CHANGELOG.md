@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.24 PREVIEW — Daily demand and surge
+
+Low demand can extend waits. High demand raises fares after the vehicle adjustment. The planner shows future ranges, and the header shows today’s demand and any surge. Completed reports include all daily percentages.
+
 ## 0.23 PREVIEW — Cars and fare classes
 
 Starting levels now pair the Yaris, Corolla and Camry with Basic, Comfort and Premium fares. The header and saved report identify the selected car and class. Commission uses the final fare.

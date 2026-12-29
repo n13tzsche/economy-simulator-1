@@ -66,13 +66,15 @@ struct Ride:Equatable {
     let minutes:Int, wait:Int, tenths:Int, farePercent:Int
     var conditions:Conditions = .dry
     private(set) var vehicle: Vehicle = .easy
+    private(set) var surgePercent: Int = 0
     var km:Double { Double(tenths)/10 }
     var fullFare:Int { Int(((Rules.base + km*Rules.rate)*100).rounded()) }
     // Amounts in grosz. Round each charge half up before computing the next.
     var fare:Int {
         let weekdayFare = (fullFare * farePercent + 50) / 100
         let weatherFare = (weekdayFare * conditions.farePercent + 50) / 100
-        return (weatherFare * vehicle.profile.percent + 50) / 100
+        let classFare = (weatherFare * vehicle.profile.percent + 50) / 100
+        return (classFare * (100 + surgePercent) + 50) / 100
     }
     var fee:Int { (fare + 5) / 10 }
     var fuel:Int { Int((km*Rules.consumption*Rules.price).rounded()) }
@@ -191,8 +193,17 @@ struct Game:Equatable {
     }
     var log=[Entry]()
     var seed:UInt64
+    let demand: Demand
+    var todayDemand: Int { demand.days[min(completed.count,demand.days.count-1)] }
+    var todaySurge: Int { demand.surge(on:min(completed.count,demand.days.count-1)) }
+    func shownDemand(_ index: Int) -> String {
+        if done || index <= day { return "\(demand.days[(week-1)*7+index])%" }
+        let range=Demand.ranges[index]
+        return "\(range.lowerBound)–\(range.upperBound)%"
+    }
     let season:Season
-    init(seed:UInt64 = .random(in:1...UInt64.max), season:Season = Season(), forecastSeed:UInt64 = .random(in:.min ... .max)) {
+    init(seed:UInt64 = .random(in:1...UInt64.max), season:Season = Season(), forecastSeed:UInt64 = .random(in:.min ... .max), demand:Demand = Demand()) {
+        self.demand=demand
         forecast=Forecast.generate(for:season,seed:forecastSeed)
         self.seed=seed
         self.season=season
@@ -222,9 +233,9 @@ struct Game:Equatable {
         offers.removeAll(keepingCapacity:true)
         for _ in 0..<3 {
             let minutes=draw(s.duration)
-            offers.append(Ride(minutes:conditions.drivingMinutes(minutes), wait:draw(s.wait),
+            offers.append(Ride(minutes:conditions.drivingMinutes(minutes), wait:Demand.wait(draw(s.wait), at:todayDemand),
                 tenths:Int((Double(minutes*s.speed)/6).rounded()),
-                farePercent:s.farePercent(day:day), conditions:conditions, vehicle:vehicle))
+                farePercent:s.farePercent(day:day), conditions:conditions, vehicle:vehicle, surgePercent:todaySurge))
         }
         if firstAvailable == nil { finish() }
     }

@@ -5,7 +5,7 @@ func time(_ x:Int)->String { String(format:"%02d:%02d",x/60,x%60) }
 let gold=Color(red:1,green:0.76,blue:0.16)
 @main struct Taxi:App {
     var body: some Scene {
-        Window("Taxi Simulator • 0.23 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }.defaultSize(width:1080,height:765)
+        Window("Taxi Simulator • 0.24 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }.defaultSize(width:1080,height:765)
     }
 }
 private struct PrimaryAction:ButtonStyle {
@@ -211,7 +211,7 @@ struct Dashboard:View {
             Image(systemName:selected ? "checkmark.circle.fill":"circle")
                 .font(.system(size:14,weight:.medium))
                 .foregroundColor(selected ? gold : .white.opacity(enabled ? 0.53 : 0.16))
-                .frame(width:56,height:21)
+                .frame(width:53,height:21)
                 .background(selected ? gold.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:5))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain)
@@ -228,15 +228,17 @@ struct Dashboard:View {
                 Text(String(Game.days[i].prefix(3))).fontWeight(current ? .bold : .regular)
                 if current { Text("Today").font(.caption2.bold()) }
                 if !g.editable(i) { Image(systemName:"lock.fill").font(.caption2) }
-            }.frame(width:82,alignment:.leading).foregroundColor(current ? gold : .white).gridColumnAlignment(.leading)
+            }.frame(width:76,alignment:.leading).foregroundColor(current ? gold : .white).gridColumnAlignment(.leading)
             slot(i,.morning)
             slot(i,.evening)
             slot(i,.off)
             HStack(spacing:5) {
                 Image(systemName:weather.symbol).frame(width:18)
                 Text(weather.rawValue)
-                Text(i>g.day ? "Forecast":"Actual").font(.caption2).foregroundStyle(.secondary)
-            }.frame(width:112,alignment:.leading).gridColumnAlignment(.leading)
+            }.frame(width:63,alignment:.leading).gridColumnAlignment(.leading)
+             .help(i>g.day ? "Forecast" : "Actual weather")
+            Text(g.shownDemand(i)).font(.caption.monospacedDigit())
+                .foregroundColor(current ? gold : .secondary)
         }.lineLimit(1).opacity(i<g.day ? 0.72 : 1)
     }
 
@@ -254,6 +256,7 @@ struct Dashboard:View {
                     Text("Evening")
                     Text("Day off")
                     Text("Weather")
+                    Text("Demand")
                 }.font(.callout.bold()).foregroundStyle(.secondary)
                 ForEach(0..<7,id:\.self){i in dayRow(i)}
             }
@@ -358,7 +361,11 @@ struct Dashboard:View {
                 Text("Car · "+money(g.month.vehicleCostGrosz ?? 0)+" accrued · "+money(g.plannedVehicleGrosz)+" planned")
                     .font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth:.infinity)
-            VStack(alignment:.trailing,spacing:3) {
+            VStack(alignment:.trailing,spacing:1) {
+                if !g.done {
+                    Text("Demand \(g.todayDemand)%"+(g.todaySurge>0 ? "  ·  Surge +\(g.todaySurge)%" : ""))
+                        .font(.caption.bold()).foregroundStyle(gold)
+                }
                 if let s=g.shift {
                     Text(s.name+"   "+time(g.clock)).bold()
                     Text(time(g.elapsed)+" / "+time(g.shiftLimit)+"   ·   Rides today: \(g.log.filter{$0.week==g.week && $0.day==g.day}.count)").font(.callout)

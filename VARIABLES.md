@@ -1,4 +1,4 @@
-# Rejestr zmiennych • Taxi 0.23
+# Rejestr zmiennych • Taxi 0.24
 
 Jeden wiersz oznacza pole, profil albo regułę, także wpisaną wprost w funkcję. Typ przy funkcji oznacza wynik lub typ zmienianego stanu. Nazwy argumentów po init wskazują wejścia. Parametry obejmują fikcyjne ustawienia gry i syntetyczne rozkłady. Jedynymi pomiarami są wagi IMGW. RNG opisuje mechanizm losowania. Wartości po ukośniku dla Shift oznaczają rano / wieczór. Zakresy obustronnie domknięte poza zapisem ..<. Div oznacza dzielenie całkowite. Punkty energii i zmęczenia mają zakres 0…100.
 
@@ -17,7 +17,7 @@ Pomijamy lokalne liczniki, kolory, Weather.symbol, formatowanie, stan okien, kom
 | Model.swift | `Rules.rate` | PARAMETR | `Double` | PLN/km | 2,60 → składnik dystansowy |
 | Model.swift | `Shift.farePercent(day:)` | PARAMETR | `Int` | % | pt/sob (4,5) 100, poza nimi start poranny 95, inny 90 → oferta |
 | Model.swift | `Ride.fullFare` | POCHODNA | `Int` | gr | round((base + km × rate) × 100) |
-| Model.swift | `Ride.fare` | POCHODNA | `Int` | gr | fullFare × farePercent dnia, potem × conditions.farePercent, na końcu × vehicle.profile.percent. Każdy etap (kwota × procent + 50) div 100 |
+| Model.swift | `Ride.fare` | POCHODNA | `Int` | gr | fullFare × farePercent dnia, potem × conditions.farePercent, × vehicle.profile.percent, na końcu × (100 + surgePercent). Każdy etap (kwota × procent + 50) div 100 |
 | Model.swift | `Ride.fee` | PARAMETR | `Int` | gr | prowizja 10% ceny końcowej, (fare + 5) div 10 |
 | Model.swift | `Ride.fuel` | POCHODNA | `Int` | gr | round(km × consumption × price), przeliczenia na grosze i na 100 km znoszą się |
 
@@ -147,7 +147,7 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Model.swift | `Game.drive(_:batch:)` | POCHODNA | `Void` | wybór | indeks Int 0…2 i batch UInt64 równy Game.seed po losowaniu zestawu. Przy kliknięciu ignoruje nieaktualny zestaw i niewykonalny indeks |
 | Model.swift | `Game.canDrive(_:)` | POCHODNA | `Bool` | warunek | aktywna zmiana i poprawny indeks, end = elapsed + ride.time, wymaga end ≤ limit i end × Shift.fatigue ≤ startEnergy × limit, bez zaokrąglenia budżetu |
 | Model.swift | `Ride.minutes` | POCHODNA | `Int` | min | drivingMinutes dla losu duration |
-| Model.swift | `Ride.wait` | ROZKŁAD / RNG | `Int` | min | los z Shift.wait |
+| Model.swift | `Ride.wait` | POCHODNA | `Int` | min | Demand.wait dla losu z Shift.wait i dzisiejszego popytu |
 | Model.swift | `Ride.tenths` | POCHODNA | `Int` | 0,1km | round(bazowe min × speed / 6), niezależne od pogody |
 | Model.swift | `Ride.farePercent` | POCHODNA | `Int` | % | Shift.farePercent dla dnia kursu |
 | Model.swift | `Ride.conditions` | STAN | `Conditions` | dzień | domyślnie .dry, w ofercie kopia today |
@@ -213,7 +213,7 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Results.swift | `Summary.endEnergyPercent` | POCHODNA | `Double` | pkt | bieżąca energia na moment zestawienia |
 | Results.swift | `Summary.minimumEnergyPercent` | POCHODNA | `Double` | pkt | minimum z bieżącej energii i endEnergy zmian okresu |
 | Results.swift | `Summary.endFatigue` | POCHODNA | `Double` | pkt | bieżące zmęczenie na moment zestawienia |
-| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.23, dodano vehicleModel i tariff |
+| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.24, dodano dailyDemandPercent |
 | Results.swift | `Result.weeklyLifestyles` | STAN | `[Lifestyle]?` | tygodnie | kopia Game.lifestyles po zakończeniu miesiąca, nil dla starszych zapisów |
 | Results.swift | `Result.shifts` | STAN | `[ShiftTrace]` | zmiany | Game.traces |
 | Results.swift | `Result.forecast` | STAN | `[Weather]` | dni | Game.forecast |
@@ -247,6 +247,30 @@ Klasyfikacja i źródło w README. Liczebności obserwacji, łącznie 3651 dni.
 | 11 | 177 | 105 | 18 |
 | 12 | 146 | 115 | 49 |
 
-Ekonomia — 9, Koszty życia — 21, Czas i kalendarz — 13, Pogoda i prognoza — 16, Losowość i RNG — 6, Gracz i regeneracja — 9, Plan pracy — 15, Kursy i księgowość — 27, Wyniki i zapis — 39.
+## Popyt i dopłata • 0.24
 
-PARAMETR — 31, POCHODNA — 56, SYSTEMOWE — 13, STAN — 44, DANE ZEWNĘTRZNE — 1, ROZKŁAD / RNG — 10.
+Zakresy są fikcyjne. Wspólny algorytm SplitMix64 korzysta z osobnego stanu dla popytu. D oznacza dzienny popyt w procentach.
+
+| Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
+|---|---|---|---|---|---|
+| Weather.swift | `Demand.ranges` | PARAMETR | `[ClosedRange<Int>]` | % | Pon. 60…100, wt.–czw. i niedz. 70…110, pt.–sob. 85…125, indeks dnia 0…6. Źródło losowań i zakresów w planie |
+| Weather.swift | `Demand.init.seed` | ROZKŁAD / RNG | `UInt64` | ziarno | Start lub reset, los z pełnego zakresu lub podane ziarno, niezależna instancja WeatherRandom |
+| Weather.swift | `Demand.days` | ROZKŁAD / RNG | `[Int]` | % | Przy starcie jeden jednostajny los na każdy z 28 dni, także wolnych. Stałe dla wszystkich zmian i ofert |
+| Weather.swift | `Demand.surgeEnabled` | SYSTEMOWE | `Bool` | flaga | true w grze, false w kontroli bez dopłat, ustalone przy inicjalizacji |
+| Weather.swift | `Demand.neutral` | SYSTEMOWE | `Demand` | kontrola | Testy zgodności z 0.23, wszystkie dni 100%, dopłaty wyłączone, brak wyboru w UI |
+| Weather.swift | `Demand.wait(_:at:)` | POCHODNA | `Int` | min | Przy ofercie D ≥ 100 zachowuje bazę, inaczej max(1, (baza × 100 + D div 2) div D). Wpływa na czas i wykonalność |
+| Weather.swift | `Demand.surge(on:)` | POCHODNA | `Int` | % | max(0, D − 100), zakres 0…25, zero przy wyłączonej dopłacie |
+| Model.swift | `Game.demand` | STAN | `Demand` | okres | Ustalony przy tworzeniu gry. Edycja grafiku i jazda nie zmieniają losowań |
+| Model.swift | `Game.todayDemand` | POCHODNA | `Int` | % | days pod indeksem liczby zamkniętych dni, maksymalnie 27. Oczekiwanie i nagłówek |
+| Model.swift | `Game.todaySurge` | POCHODNA | `Int` | % | Dopłata dla tego samego dnia przy generowaniu ofert i w nagłówku |
+| Model.swift | `Game.shownDemand(_:)` | POCHODNA | `String` | % | Plan pokazuje D do dziś włącznie, potem tylko granice z ranges |
+| Model.swift | `Ride.surgePercent` | STAN | `Int` | % | Kopia todaySurge przy ofercie, domyślnie 0. Ostatni krok ceny przed prowizją |
+| Results.swift | `Result.dailyDemandPercent` | STAN | `[Int]?` | % | Kopia days przy zamknięciu okresu, nil do 0.23 włącznie |
+
+## Podsumowanie
+
+184 unikalne pozycje w 10 kategoriach.
+
+Ekonomia — 9, Koszty życia — 21, Czas i kalendarz — 13, Pogoda i prognoza — 16, Losowość i RNG — 6, Gracz i regeneracja — 9, Plan pracy — 15, Kursy i księgowość — 27, Wyniki i zapis — 55, Popyt i dopłata — 13.
+
+PARAMETR — 38, POCHODNA — 67, STAN — 52, SYSTEMOWE — 15, DANE ZEWNĘTRZNE — 1, ROZKŁAD / RNG — 11.

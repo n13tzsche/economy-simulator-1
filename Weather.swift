@@ -92,3 +92,31 @@ enum Forecast {
         }
     }
 }
+
+// Synthetic market conditions. A separate generator instance never consumes weather draws.
+struct Demand: Equatable {
+    static let ranges = [60...100, 70...110, 70...110, 70...110, 85...125, 85...125, 70...110]
+    let days: [Int]
+    let surgeEnabled: Bool
+
+    init(seed: UInt64 = .random(in: .min ... .max), surgeEnabled: Bool = true) {
+        var rng = WeatherRandom(state: seed)
+        days = (0..<Rules.billingPeriodDays).map { Int.random(in: Self.ranges[$0%7], using: &rng) }
+        self.surgeEnabled = surgeEnabled
+    }
+
+    // Neutral control for comparisons with 0.23.
+    static let neutral = Demand(neutralDays: Rules.billingPeriodDays)
+    private init(neutralDays: Int) {
+        days = Array(repeating: 100, count: neutralDays)
+        surgeEnabled = false
+    }
+
+    static func wait(_ base: Int, at percent: Int) -> Int {
+        percent >= 100 ? base : max(1, (base*100 + percent/2) / percent)
+    }
+
+    func surge(on index: Int) -> Int {
+        surgeEnabled ? max(0, days[index]-100) : 0
+    }
+}

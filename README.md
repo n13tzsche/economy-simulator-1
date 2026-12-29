@@ -1,12 +1,20 @@
-# Economy Simulator #1 — Taxi 0.23 PREVIEW
+# Economy Simulator #1 — Taxi 0.24 PREVIEW
 
-Open **Taxi 0.23 PREVIEW.app** on macOS. Play four Monday-to-Sunday weeks. Each week starts with morning shifts on weekdays and a free weekend.
+Open **Taxi 0.24 PREVIEW.app** on macOS. Play four Monday-to-Sunday weeks. Each week starts with morning shifts on weekdays and a free weekend.
 
 ## Plan your week
 
 Select **Morning**, **Evening** or **Day off** for each day. Work anywhere from zero to five shifts. Planned includes completed and active shifts. Worked counts completed shifts only. At the limit, free a day before adding another shift. You can change today before starting, and future days even while driving. Past days and the active shift are locked.
 
 The panel shows actual conditions for today and past days. Future days show a simulated forecast fixed at the start of the game. Forecasts get less reliable later in the week. An incorrect forecast uses another possible weather type weighted by that month's observations. Forecast accuracy is a game design assumption, independent of IMGW measurements. Forecasts have their own random stream and do not affect weather, offers or prices.
+
+## Daily demand and surge
+
+Each new game draws 28 independent integer percentages using a separate random stream. The synthetic ranges are uniform and inclusive. Monday uses 60–100%, Friday and Saturday 85–125%, and all other days 70–110%. The planner reveals the actual percentage today and on past days. Future rows show only the possible range. Hover over the weather to distinguish a forecast from actual conditions.
+
+Both shifts and all offers share one value D for the day. Below 100%, multiply the base wait by 100/D and round half up to whole minutes with a one-minute minimum. Fares keep their existing adjustments. At or above 100%, the base wait stays unchanged. Above 100%, surge adds D minus 100 percent to the class-adjusted fare. For example, 111% adds 11%. Commission uses the final price.
+
+The weekly mean demand of about 92.86% describes calendar days. Earnings depend on the shifts selected, waiting, which rides fit and surge. The completed report records dailyDemandPercent in calendar order including days off. Reports through 0.23 omit this field.
 
 ## Driving
 
@@ -31,7 +39,7 @@ Choose in the header before starting work or closing day one. The choice locks f
 | Medium | Toyota Corolla | Comfort | 105% |
 | Hard | Toyota Camry | Premium | 110% |
 
-Apply the class multiplier to the fare after weekday and weather adjustments. Round each step half up to whole grosz, then calculate and round the commission from the final price. Class affects all three offers equally in percentage terms. It leaves their order, availability and the automatic choice unchanged. Reports from 0.23 record vehicleModel and tariff. Earlier files retain their original amounts and omit both fields.
+Apply the class multiplier to the fare after weekday and weather adjustments. Apply any surge last. Round each step half up to whole grosz, then calculate and round the commission from the final price. Class affects all three offers equally in percentage terms. It leaves their order, availability and the automatic choice unchanged. Reports from 0.23 record vehicleModel and tariff. Earlier files retain their original amounts and omit both fields.
 
 - Easy — own car, no financing charge.
 - Medium — rent for PLN 70 per completed shift, including short shifts and shifts without rides. Days off are free. The estimate counts completed shifts, the remaining weekly plan and five shifts per future week. Only closed shifts accrue rent, up to PLN 1,400.
@@ -71,7 +79,7 @@ At shift close, before sleep, long-term fatigue increases by one tenth of the en
 
 Each game picks one month uniformly. The month sets the season for four simulated weeks, independent of the actual calendar. All days are sampled independently with replacement from that month's observations before play starts. Choosing a shift, taking time off or simulating rides cannot redraw a day. Ride generation uses a separate random stream.
 
-Rain and snow can affect fares and driving time. The distance and wait for a given offer stay the same. The weekday fare is rounded before the daily adjustment, then the fee is calculated from the rounded final fare. Driving time rounds up to whole minutes. These game rules are fictional and do not describe IMGW findings.
+Rain and snow can affect fares and driving time. Weather leaves distance and base wait unchanged. The weekday fare is rounded before the daily adjustment, then the fee is calculated from the rounded final fare. Driving time rounds up to whole minutes. These game rules are fictional and do not describe IMGW findings.
 
 ### Data and limitations
 
@@ -103,7 +111,7 @@ Use the macOS Command Line Tools from the project directory.
 
 ~~~sh
 sh build.sh
-open "Taxi 0.23 PREVIEW.app"
+open "Taxi 0.24 PREVIEW.app"
 swiftc -O -module-cache-path .cache Weather.swift Model.swift Results.swift Tests.swift -o .tests && ./.tests
 ~~~
 
