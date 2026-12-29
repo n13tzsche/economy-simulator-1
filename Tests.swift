@@ -1,6 +1,7 @@
 import Foundation
 @main struct Tests {
  static func main() throws {
+    try housingTests()
     try lifestyleTests()
     offerTests()
     try livingTests()
@@ -274,7 +275,7 @@ extension Tests {
             try result.save(in:folder)
             try result.save(in:folder)
             let stored=try JSONDecoder().decode(Result.self,from:Data(contentsOf:result.file(in:folder)))
-            precondition(stored.version=="0.20" && stored.season==season && stored==result)
+            precondition(stored.version=="0.21" && stored.season==season && stored==result)
             game.reset()
             precondition(game.id != result.id && game.day==0 && game.season.days.count==28 && game.log.isEmpty)
         }
@@ -423,7 +424,7 @@ extension Tests {
             precondition(Rules.sleepRecovery(f)==gain)
         }
         func near(_ a:Double,_ b:Double){ precondition(abs(a-b)<1e-9) }
-        precondition(Rules.fatigueGain(70)==7)
+        precondition(Rules.fatigueGain(70)==10)
         precondition(Rules.beforeSleep(fatigue:99,spent:65)==100)
         precondition(Rules.beforeSleep(fatigue:0,spent:0)==0)
         for (energy,relief) in [(0.0,1.25),(25.0.nextDown,1.25),(25,2.5),(50.0.nextDown,2.5),(50,5),(100,5)] {
@@ -443,19 +444,19 @@ extension Tests {
         var regular=initial
         evenings(&regular,rest:[5,6])
         regular.simulateWeek()
-        precondition(regular.traces.map{$0.minutes}==[480,480,455,313,302])
+        precondition(regular.traces.map{$0.minutes}==[480,480,430,293,283])
         for (i,t) in regular.traces.enumerated() {
-            near(t.startEnergy,[100,81.75,61.5,42.3,40.81][i])
-            near(t.endEnergy,[35,16.75,0,0,0][i])
-            near(t.fatigueAfterSleep,[4,9.25,14.15,17.13,19.961][i])
+            near(t.startEnergy,[100,80.625,58.125,39.609375,38.25390625][i])
+            near(t.endEnergy,[35,15.625,0,0,0][i])
+            near(t.fatigueAfterSleep,[6.25,13.75,19.53125,22.2421875,24.817578125][i])
             near(t.energyAfterSleep,t.endEnergy+50-t.fatigueBeforeSleep/2)
         }
-        precondition(regular.fatigue==0 && regular.energy==100 && regular.weeks[0].minimumEnergyPercent==0)
+        precondition(abs(regular.fatigue-4.817578125)<1e-8 && regular.energy==100 && regular.weeks[0].minimumEnergyPercent==0)
         var spaced=initial
         evenings(&spaced,rest:[2,6])
         spaced.simulateWeek()
-        precondition(spaced.totalMinutes==2375 && spaced.weeks[0].minimumEnergyPercent==0)
-        near(spaced.fatigue,4.15)
+        precondition(spaced.totalMinutes==2322 && spaced.weeks[0].minimumEnergyPercent==0)
+        near(spaced.fatigue,12.34375)
         var ten=initial
         for w in 0..<4 {
             evenings(&ten,rest:w==0 || w==3 ? [0,1]:[5,6])
@@ -494,7 +495,7 @@ extension Tests {
             if w==1 {
                 precondition(ten.traces.count==10 && ten.traces[5].startEnergy==ten.traces[4].energyAfterSleep)
                 precondition(ten.traces.filter{$0.reason == .exhausted}.count==8)
-                near(ten.traces[9].fatigueAfterSleep,32.1290971528125)
+                near(ten.traces[9].fatigueAfterSleep,35.88702472741699)
             }
         }
         precondition(ten.done && ten.traces.last!.day==6 && ten.traces.last!.reason == .exhausted)
@@ -519,7 +520,7 @@ extension Tests {
         exact.elapsed=480-exact.next!.time
         let seed=exact.seed
         exact.drive()
-        precondition(exact.seed==seed && exact.log.count==1 && exact.energy==46.75 && exact.shift==nil && exact.idle==0)
+        precondition(exact.seed==seed && exact.log.count==1 && exact.energy==45.625 && exact.shift==nil && exact.idle==0)
         precondition(exact.traces[0].endEnergy==0 && exact.traces[0].minutes==480)
         // A fractional energy budget can expire within the last clock minute.
         var edge=initial
@@ -527,8 +528,8 @@ extension Tests {
             edge.setPlan(c,on:edge.day)
             edge.simulateDay()
         }
-        near(edge.traces[4].startEnergy,64.975)
-        precondition(edge.traces[4].minutes==480 && edge.traces[4].reason == .exhausted)
+        near(edge.traces[4].startEnergy,58.225)
+        precondition(edge.traces[4].minutes==430 && edge.traces[4].reason == .exhausted)
         for mask in 0..<32 {
             var game=initial
             var expectedEnergy=100.0, expectedFatigue=0.0
@@ -555,7 +556,7 @@ extension Tests {
                         let t=game.traces.last!
                         let used=min(shift.fatigue,expectedEnergy)
                         let end=max(0,expectedEnergy-used)
-                        let peak=min(100,expectedFatigue+used/10)
+                        let peak=min(100,expectedFatigue+used/10+max(0,used-50)*0.15)
                         near(t.fatigueBeforeSleep,peak)
                         near(t.endEnergy,end)
                         expectedEnergy=min(100,end+(100-peak)/2)
@@ -762,5 +763,60 @@ extension Tests {
         precondition(rest.month.living!.entertainmentGrosz==7*(2000+4000+0+2000))
         precondition(rest.month.living!.totalLivingCostsGrosz==rest.weeks.reduce(0){$0+$1.living!.totalLivingCostsGrosz})
         print("OK: 9 lifestyles, 252 daily checks, thresholds, weekly locks, carry, mixed costs, reset, JSON")
+    }
+}
+
+extension Tests {
+    static func housingTests() throws {
+        precondition(Rules.billingPeriodDays==28 && Rules.fatigueGain(50)==5 && Rules.fatigueGain(65)==8.75)
+        for (i,tier) in Tier.allCases.enumerated() {
+            let price=[150000,225000,300000][i], q=[0.75,0.875,1][i]
+            var g=Game(seed:21,season:Season(seed:7),forecastSeed:1)
+            g.setHousing(tier)
+            precondition(g.plannedCosts==price+280000)
+            for e in [0.0,24.99,25,49.99,50,100] {
+                for level in Tier.allCases {
+                    precondition(Rules.nightRelief(e,entertainment:level,housing:tier)==Rules.nightRelief(e,entertainment:level)*q)
+                    precondition(Rules.sleepRecovery(e,food:level,housing:tier)==level.foodPlan.energy*q*(1-e/100))
+                }
+            }
+            var off=g
+            off.setPlan(.off,on:0);off.simulateDay()
+            precondition(!off.canSetHousing && off.energy==100)
+            for w in 0..<4 {
+                for j in 0..<5 {g.setPlan(.evening,on:j)}
+                var week=g
+                week.simulateWeek()
+                for j in 0..<7 {
+                    var daily=g
+                    daily.simulateDay()
+                    if j<5 {
+                        g.startToday()
+                        precondition(!g.canSetHousing)
+                        g.drive()
+                        var partial=g
+                        partial.simulateDay()
+                        precondition(partial==daily)
+                        while g.next != nil {g.drive()}
+                    } else {
+                        let f=g.fatigue
+                        g.simulateDay()
+                        precondition(g.energy==100 && g.fatigue==max(0,f-10))
+                    }
+                    g.setHousing(Tier.allCases[(i+1)%3])
+                    precondition(g==daily && g.housing==tier && !g.canSetHousing)
+                    let days=w*7+j+1
+                    precondition(g.month.living!.housingGrosz==Int((Double(price*days)/28).rounded()))
+                    precondition(g.month.living!.totalLivingCostsGrosz==g.weeks.reduce(g.done ? 0:g.current.living!.totalLivingCostsGrosz){$0+$1.living!.totalLivingCostsGrosz})
+                }
+                precondition(week==g && g.weeks[w].living!.housingGrosz==price/4)
+            }
+            let data=try JSONEncoder().encode(Result(g)!)
+            let saved=try JSONDecoder().decode(Result.self,from:data)
+            precondition(saved==Result(g) && saved.housing==tier)
+            g.reset()
+            precondition(g.housing == .premium && g.canSetHousing)
+        }
+        print("OK: 84 housing days, locks, rounding, night and day off, reset, JSON")
     }
 }

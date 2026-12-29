@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.21 PREVIEW — Housing and fatigue
+
+- Choose housing once per 28-day period. Sleep quality scales both overnight gains. Days off retain their existing rules.
+- Add fatigue for energy spent above the daily threshold. Keep shift consumption, fares and other living costs unchanged.
+- Save the housing choice in new results and read older reports without rewriting them.
+
 ## 0.20 PREVIEW — Weekly living standards
 
 - Choose daily food and entertainment costs independently at the start of each week.

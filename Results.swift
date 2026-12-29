@@ -11,16 +11,16 @@ struct ShiftTrace: Codable, Equatable {
 }
 
 struct LivingCosts: Codable, Equatable {
-    static let monthlyHousingGrosz = 300_000
 
     let closedDays: Int
     let housingGrosz, foodGrosz, entertainmentGrosz: Int
     let totalLivingCostsGrosz, disposableBalanceGrosz: Int
 
-    init(days: Int, operatingNet: Int, plans: [Lifestyle]) {
+    init(days: Int, operatingNet: Int, plans: [Lifestyle], housing: Tier = .premium) {
         closedDays = days
         // Every seven-day boundary is exact, so weekly accrual can restart at zero.
-        housingGrosz = (Self.monthlyHousingGrosz * days + 14) / 28
+        let period=Rules.billingPeriodDays
+        housingGrosz = (housing.housingPlan.grosz * days + period/2) / period
         precondition((0...plans.count*7).contains(days))
         var food=0, entertainment=0
         for (index,plan) in plans.enumerated() {
@@ -41,7 +41,7 @@ struct Summary: Codable, Equatable {
     let revenueGrosz, fuelGrosz, feesGrosz, netGrosz: Int
     let endEnergyPercent, minimumEnergyPercent, endFatigue: Double
 
-    init(_ entries: [Entry], minutes: Int, energy: Double, fatigue: Double, traces: [ShiftTrace], closedDays: Int, plans: [Lifestyle]) {
+    init(_ entries: [Entry], minutes: Int, energy: Double, fatigue: Double, traces: [ShiftTrace], closedDays: Int, plans: [Lifestyle], housing: Tier = .premium) {
         endFatigue = fatigue
         minimumEnergyPercent = traces.reduce(energy) { min($0, $1.endEnergy) }
         rides = entries.count
@@ -51,13 +51,14 @@ struct Summary: Codable, Equatable {
         fuelGrosz = entries.reduce(0) { $0 + $1.ride.fuel }
         feesGrosz = entries.reduce(0) { $0 + $1.ride.fee }
         netGrosz = revenueGrosz - fuelGrosz - feesGrosz
-        living = LivingCosts(days: closedDays, operatingNet: netGrosz, plans: plans)
+        living = LivingCosts(days: closedDays, operatingNet: netGrosz, plans: plans, housing: housing)
         endEnergyPercent = energy
     }
 }
 
 struct Result: Codable, Equatable {
     let version: String
+    let housing: Tier? // Absent before 0.21
     let weeklyLifestyles: [Lifestyle]? // Absent before 0.20
     let shifts: [ShiftTrace]
     let forecast: [Weather]
@@ -69,7 +70,8 @@ struct Result: Codable, Equatable {
 
     init?(_ game: Game) {
         guard game.done else { return nil }
-        version = "0.20"
+        version = "0.21"
+        housing = game.housing
         weeklyLifestyles = game.lifestyles
         shifts = game.traces
         forecast = game.forecast

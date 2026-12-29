@@ -1,6 +1,6 @@
-# Economy Simulator #1 — Taxi 0.20 PREVIEW
+# Economy Simulator #1 — Taxi 0.21 PREVIEW
 
-Open **Taxi 0.20 PREVIEW.app** on macOS. Play four Monday-to-Sunday weeks. Each week starts with morning shifts on weekdays and a free weekend.
+Open **Taxi 0.21 PREVIEW.app** on macOS. Play four Monday-to-Sunday weeks. Each week starts with morning shifts on weekdays and a free weekend.
 
 ## Plan your week
 
@@ -25,9 +25,9 @@ The ride log shows completed fares and costs. Taxi net is revenue less fuel and 
 
 Player shows accrued costs against the full plan and the disposable balance. Each completed day counts once, including days off. An open shift contributes completed fares to taxi net while its daily living costs wait until closing.
 
-Housing costs PLN 3,000 over 28 days. Multiply 300,000 grosz by the number of closed days, divide by 28 and round the cumulative amount to the nearest grosz, half up. This gives exactly PLN 750 per week. With both settings at Standard, the three categories cost PLN 1,450 per week or PLN 5,800 per month.
+Choose housing before starting the first shift or closing day one. It locks for all 28 days. Basic costs PLN 1,500 at 75% sleep quality, Standard PLN 2,250 at 87.5%, and Premium PLN 3,000 at 100% (default). Multiply the period price in grosz by closed days, divide by 28 and round the cumulative amount half up. Weekly totals are exactly PLN 375, 562.50 or 750. The default combination costs PLN 5,800 per period.
 
-Before the first shift or first day off each week, select daily amounts independently in Player. Choices lock when work starts or Monday closes. Your selections carry over to the next Monday, when you can change them. The projected monthly total assumes the current choices continue. Completed weeks keep their original costs. New games start at Standard for both categories.
+Before the first shift or first day off each week, select food and entertainment amounts independently in Player. Choices lock when work starts or Monday closes. Your selections carry over to the next Monday, when you can change them. The projected monthly total assumes the current choices continue. Completed weeks keep their original costs. New games start at Standard for both categories.
 
 | Level | Food per day | Base sleep energy | Entertainment per day | Fatigue relief |
 |---|---:|---:|---:|---:|
@@ -37,7 +37,7 @@ Before the first shift or first day off each week, select daily amounts independ
 
 The selected relief percentage scales the reduction in fatigue after work and on days off. Food changes only the base sleep recovery after work. Both daily charges apply on days off.
 
-Disposable balance equals taxi net minus accrued living costs. Negative balances do not affect work or recovery. Weekly and monthly JSON summaries keep netGrosz as taxi net and add a living object with closedDays and integer amounts in grosz. The weeklyLifestyles array records the four weekly choices in order. Earlier reports lack that array and remain unchanged. Older 0.17 results decode with this object absent. They are never backfilled.
+Disposable balance equals taxi net minus accrued living costs. Negative balances do not affect work or recovery. Weekly and monthly JSON summaries keep netGrosz as taxi net and add a living object with closedDays and integer amounts in grosz. The housing field records the period choice and is absent in earlier reports. The weeklyLifestyles array records the four weekly choices in order. Earlier reports lack that array and remain unchanged. Older 0.17 results decode with this object absent. They are never backfilled.
 
 Player shows your energy and estimated recovery. Use Rides in the center to start, drive or rest with Command–Return. Rest & next day processes one day off. On Sundays the same button starts the next week or finishes the month. When only rest days remain, Finish week or Finish month processes them in order. The Work planner on the right keeps simulation controls below the schedule. On Saturday with a free weekend, **Simulate week** processes both rest days and advances to Monday.
 
@@ -45,7 +45,7 @@ Player shows your energy and estimated recovery. Use Rides in the center to star
 
 A new game starts with full energy and no long-term fatigue. Both readings stay between 0 and 100. Driving and waiting use energy at a constant rate within a shift, with evenings using more. An offer must fit both the time and energy budgets, including the wait. Only completed rides enter the ledger. The clock counts the minute in which energy runs out, then stops immediately. A ride ending exactly at zero counts. No time, income or cost is added after depletion.
 
-At shift close, before sleep, long-term fatigue increases by one tenth of the energy actually used. Sleep adds base sleep energy × (1 − pre-sleep fatigue / 100) once, capped at full energy. The Player estimate uses current fatigue. The actual gain uses fatigue after charging the shift and before overnight relief. Before the entertainment adjustment, fatigue relief depends on energy just before sleep. It is 5 points at 50 or more, 2.5 at 25 to below 50, and 1.25 below 25. A day off restores full energy and removes 10 fatigue points multiplied by the selected relief factor, with no extra night. Starting a shift adds nothing.
+At shift close, before sleep, long-term fatigue increases by one tenth of the energy actually used, plus 0.15 points per energy point spent above 50. This experimental surcharge depends on actual effort, regardless of shift type. Sleep adds housing quality × base sleep energy × (1 − pre-sleep fatigue / 100) once, capped at full energy. The Player estimate uses current fatigue. The actual gain uses fatigue after charging the shift and before overnight relief. Before multiplication by entertainment relief and housing quality, fatigue relief depends on energy just before sleep. It is 5 points at 50 or more, 2.5 at 25 to below 50, and 1.25 below 25. A day off restores full energy and removes 10 fatigue points multiplied by the selected relief factor, independent of housing, with no extra night. Starting a shift adds nothing.
 
 ## Weather
 
@@ -83,7 +83,7 @@ Use the macOS Command Line Tools from the project directory.
 
 ~~~sh
 sh build.sh
-open "Taxi 0.20 PREVIEW.app"
+open "Taxi 0.21 PREVIEW.app"
 swiftc -O -module-cache-path .cache Weather.swift Model.swift Results.swift Tests.swift -o .tests && ./.tests
 ~~~
 

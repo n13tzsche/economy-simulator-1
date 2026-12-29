@@ -5,7 +5,7 @@ func time(_ x:Int)->String { String(format:"%02d:%02d",x/60,x%60) }
 let gold=Color(red:1,green:0.76,blue:0.16)
 @main struct Taxi:App {
     var body: some Scene {
-        Window("Taxi Simulator • 0.20 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }.defaultSize(width:1080,height:765)
+        Window("Taxi Simulator • 0.21 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }.defaultSize(width:1080,height:765)
     }
 }
 private struct PrimaryAction:ButtonStyle {
@@ -101,14 +101,17 @@ struct Dashboard:View {
         }
     }
 
-    func tierButton(_ title:String, _ field:WritableKeyPath<Lifestyle,Tier>, _ tier:Tier) -> some View {
+    func tierButton(_ title:String, _ field:WritableKeyPath<Lifestyle,Tier>?, _ tier:Tier) -> some View {
         let food=field == \Lifestyle.food
-        let selected=g.lifestyle[keyPath:field]
-        let price=food ? tier.foodPlan.grosz : tier.entertainmentPlan.grosz
+        let selected=field.map {g.lifestyle[keyPath:$0]} ?? g.housing
+        let price=field == nil ? tier.housingPlan.grosz : (food ? tier.foodPlan.grosz : tier.entertainmentPlan.grosz)
+        let unit=field == nil ? "per 28 days":"per day"
+        let hint=field == nil ? "Sleep quality affects overnight energy and fatigue relief. Choose before day one." : (food ? "Base energy restored after work":"Fatigue relief after work and on days off")
         let active = selected == tier
         let amount = String(price/100)
         let background:Color = active ? gold : Color.white.opacity(0.10)
         return Button {
+            guard let field else {g.setHousing(tier);return}
             var choice=g.lifestyle
             choice[keyPath:field]=tier
             g.setLifestyle(choice)
@@ -117,10 +120,10 @@ struct Dashboard:View {
                 .foregroundStyle(active ? Color.black : Color.white)
                 .background(background,in:RoundedRectangle(cornerRadius:4))
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain).disabled(!g.canSetLifestyle)
-         .accessibilityLabel("\(title) \(tier.rawValue) \(amount) PLN per day")
+        }.buttonStyle(.plain).disabled(field == nil ? !g.canSetHousing : !g.canSetLifestyle)
+         .accessibilityLabel("\(title) \(tier.rawValue) \(amount) PLN \(unit)")
          .accessibilityValue(active ? "Selected":"")
-         .help(tier.rawValue + (food ? " · Base energy restored after work" : " · Fatigue relief after work and on days off"))
+         .help(tier.rawValue+" · "+hint)
     }
 
     func tierRow(_ title:String, _ field:WritableKeyPath<Lifestyle,Tier>) -> some View {
@@ -142,8 +145,24 @@ struct Dashboard:View {
         }
     }
 
+    var housingRow:some View {
+        VStack(spacing:2) {
+            HStack {
+                Text("Housing · PLN/28d").bold()
+                if !g.canSetHousing { Image(systemName:"lock.fill") }
+                Spacer()
+                Text(number(100*g.housing.housingPlan.quality,g.housing == .standard ? 1:0)+"% sleep").foregroundStyle(.mint)
+            }.font(.caption)
+            HStack(spacing:4) {
+                ForEach(Tier.allCases,id:\.self) { tier in
+                    tierButton("Housing",nil,tier)
+                }
+            }.font(.callout)
+        }
+    }
+
     var player:some View {
-        VStack(alignment:.leading,spacing:4) {
+        VStack(alignment:.leading,spacing:2) {
             HStack {
                 Label("Player",systemImage:"person.fill").font(.headline)
                 Spacer()
@@ -156,8 +175,9 @@ struct Dashboard:View {
                 HStack {
                     Text("Est. sleep recovery").font(.callout)
                     Spacer()
-                    Text("+"+number(Rules.sleepRecovery(g.fatigue,food:g.lifestyle.food))).bold().foregroundStyle(.mint)
+                    Text("+"+number(Rules.sleepRecovery(g.fatigue,food:g.lifestyle.food,housing:g.housing))).bold().foregroundStyle(.mint)
                 }
+                housingRow
                 Text("Daily budget · PLN").font(.caption.bold()).foregroundStyle(.secondary)
                 tierRow("Food", \.food)
                 tierRow("Entertainment", \.entertainment)
