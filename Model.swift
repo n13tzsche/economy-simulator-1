@@ -256,6 +256,18 @@ struct Game:Equatable {
     var fees:Int { log.reduce(0){$0+$1.ride.fee} }
     var net:Int { revenue-cost-fees }
     var distance:Double { Double(log.reduce(0){$0+$1.ride.tenths})/10 }
+    var dailySummaries:[DailySummary] {
+        var result=[DailySummary]()
+        var start=0
+        while start<log.count {
+            let week=log[start].week, day=log[start].day
+            var end=start+1
+            while end<log.count && log[end].week==week && log[end].day==day { end+=1 }
+            result.append(DailySummary(week:week,day:day,entries:Array(log[start..<end])))
+            start=end
+        }
+        return result
+    }
     mutating func draw(_ range:ClosedRange<Int>)->Int {
         seed=seed &* 6364136223846793005 &+ 1
         return range.lowerBound + Int(seed >> 32)%range.count
@@ -352,4 +364,85 @@ struct Game:Equatable {
         finish()
     }
     mutating func reset(){self = annual ? Game() : Game(seed:.random(in:1...UInt64.max))}
+}
+
+struct WeekSimulation: Equatable {
+    enum StartOutcome: Equatable {
+        case ignored
+        case immediate
+        case waiting(UInt64)
+    }
+
+    static let defaultDurationSeconds = 15
+    static let defaultCooldownSeconds = 0.6
+    let durationSeconds: Int
+    let cooldownSeconds: Double
+    private(set) var activeToken: UInt64?
+    private(set) var remainingSeconds = 0
+    private(set) var blockedUntil: Double?
+    private var nextToken: UInt64 = 0
+
+    var isSimulating: Bool { activeToken != nil }
+
+    func isCoolingDown(now: Double) -> Bool {
+        guard let until = blockedUntil else { return false }
+        return now < until
+    }
+
+    init(durationSeconds: Int = WeekSimulation.defaultDurationSeconds,
+         cooldownSeconds: Double = WeekSimulation.defaultCooldownSeconds) {
+        self.durationSeconds = max(0, durationSeconds)
+        self.cooldownSeconds = max(0, cooldownSeconds)
+    }
+
+    init(testMode: Bool) {
+        self.init(
+            durationSeconds: testMode ? 0 : Self.defaultDurationSeconds,
+            cooldownSeconds: testMode ? 0 : Self.defaultCooldownSeconds
+        )
+    }
+
+    mutating func begin(canSimulate: Bool, now: Double) -> StartOutcome {
+        guard canSimulate, activeToken == nil, !isCoolingDown(now: now) else { return .ignored }
+        if durationSeconds == 0 { return .immediate }
+        blockedUntil = nil
+        nextToken &+= 1
+        activeToken = nextToken
+        remainingSeconds = durationSeconds
+        return .waiting(nextToken)
+    }
+
+    mutating func tick(token: UInt64, now: Double) -> Bool {
+        guard activeToken == token else { return false }
+        if remainingSeconds > 1 {
+            remainingSeconds -= 1
+            return false
+        }
+        activeToken = nil
+        remainingSeconds = 0
+        if cooldownSeconds > 0 { blockedUntil = now + cooldownSeconds }
+        return true
+    }
+
+    mutating func skip(now: Double) -> Bool {
+        guard activeToken != nil else { return false }
+        activeToken = nil
+        remainingSeconds = 0
+        if cooldownSeconds > 0 { blockedUntil = now + cooldownSeconds }
+        return true
+    }
+
+    mutating func complete(token: UInt64, now: Double) -> Bool {
+        guard activeToken == token else { return false }
+        activeToken = nil
+        remainingSeconds = 0
+        if cooldownSeconds > 0 { blockedUntil = now + cooldownSeconds }
+        return true
+    }
+
+    mutating func cancel() {
+        activeToken = nil
+        remainingSeconds = 0
+        blockedUntil = nil
+    }
 }

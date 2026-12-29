@@ -42,6 +42,27 @@ struct LivingCosts: Codable, Equatable {
     }
 }
 
+struct DailySummary: Identifiable, Equatable {
+    let week, day: Int
+    let rides, waitMinutes, driveMinutes, minutes, distanceTenthsKm: Int
+    let revenueGrosz, fuelGrosz, feesGrosz, netGrosz: Int
+    var id: Int { (week - 1) * 7 + day }
+
+    init(week: Int, day: Int, entries: [Entry]) {
+        self.week = week
+        self.day = day
+        rides = entries.count
+        waitMinutes = entries.reduce(0) { $0 + $1.ride.wait }
+        driveMinutes = entries.reduce(0) { $0 + $1.ride.minutes }
+        minutes = waitMinutes + driveMinutes
+        distanceTenthsKm = entries.reduce(0) { $0 + $1.ride.tenths }
+        revenueGrosz = entries.reduce(0) { $0 + $1.ride.fare }
+        fuelGrosz = entries.reduce(0) { $0 + $1.ride.fuel }
+        feesGrosz = entries.reduce(0) { $0 + $1.ride.fee }
+        netGrosz = revenueGrosz - fuelGrosz - feesGrosz
+    }
+}
+
 struct Summary: Codable, Equatable {
     let vehicleCostGrosz, afterVehicleGrosz: Int? // Absent before 0.22
     let living: LivingCosts? // Absent in pre-0.18 reports.
@@ -107,7 +128,7 @@ struct Result: Codable, Equatable {
 
     init?(_ game: Game, date:Date = Date()) {
         guard game.done else { return nil }
-        version = game.annual ? "0.25" : "0.24"
+        version = game.annual ? "0.26" : "0.24"
         completedAt = game.annual ? date : nil
         monthlyHousing = game.annual ? game.housingHistory : nil
         months = game.annual ? game.months : nil
@@ -128,7 +149,10 @@ struct Result: Codable, Equatable {
     }
 
     static var folder: URL {
-        URL.applicationSupportDirectory.appending(path: "Economy Simulator 1/Results", directoryHint: .isDirectory)
+        if let custom = ProcessInfo.processInfo.environment["TAXI_RESULTS_DIR"], !custom.isEmpty {
+            return URL(fileURLWithPath: custom, isDirectory: true)
+        }
+        return URL.applicationSupportDirectory.appending(path: "Economy Simulator 1/Results", directoryHint: .isDirectory)
     }
     func file(in folder: URL) -> URL {
         folder.appendingPathComponent(id.uuidString + ".json")
@@ -149,13 +173,14 @@ struct Result: Codable, Equatable {
 }
 
 struct Score: Identifiable, Equatable {
+    static let supportedVersions: Set<String> = ["0.25", "0.26"]
     let id: UUID
     let level: Vehicle
     let date: Date
     let balance: Int
 
     init?(_ result:Result) {
-        guard result.version=="0.25", let level=result.vehicle, let date=result.completedAt,
+        guard Self.supportedVersions.contains(result.version), let level=result.vehicle, let date=result.completedAt,
               result.completedSchedule.count==GameCalendar.days, result.weeks.count==52,
               result.dailyDemandPercent?.count==GameCalendar.days, result.season.days.count==GameCalendar.days,
               result.forecast.count==GameCalendar.days, result.weeklyLifestyles?.count==52,

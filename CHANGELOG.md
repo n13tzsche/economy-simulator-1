@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.26 PREVIEW — Dashboard UX, daily ride summary and map placeholder
+
+- Replace the full historical ride log table in the UI with a compact daily summary aggregating actually completed rides (count, ride time, distance, revenue, fuel, corporation fee and taxi net) while keeping internal ride data, accounting and manual 3-offer driving unchanged.
+- Reorganize the top dashboard into symmetric equal-width/equal-height Player and Weekly Calendar panels around a central Rides panel displaying the 3 offers, current car model and fare class, a disabled placeholder for future mid-year car/fare changes, and prominent manual ride and End day buttons with simulations tucked below the calendar.
+- Reserve a static lower Map area with no animations or external services. Show a 15-second Simulating wait with a Skip button during weekly simulation (instant in test mode via `--test-mode` or `TAXI_TEST_MODE=1`) with anti-double-execution protection.
+- Save completed years as version 0.26 while keeping v0.25 annual results compatible in the local Top 10 leaderboards. Economic parameters, RNG, weather, demand, fatigue and accounting remain identical to 0.25.
+
 ## 0.25 PREVIEW — Game year and local leaderboard
 
 Play 52 weeks across 12 game months in a repeating 4/4/5 pattern. Choose a car for the year, housing monthly and daily budgets weekly. Track monthly and annual balances, browse completed weeks and months, and compare finished years in separate local top tens by level. Existing short reports remain intact.

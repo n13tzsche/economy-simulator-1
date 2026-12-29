@@ -1,6 +1,7 @@
 import Foundation
 @main struct Tests {
  static func main() throws {
+    try v026Tests()
     try yearTests()
     try demandTests()
     tariffTests()
@@ -1170,5 +1171,277 @@ extension Tests {
         precondition(hard.count==10 && hard[0].balance > hard[1].balance)
         precondition(hard.dropFirst().map{$0.id.uuidString}==Array(ids.sorted().prefix(9)))
         for v in [Vehicle.easy,.medium] {precondition(Score.top(scores,for:v).count==2)}
+    }
+}
+
+extension Tests {
+    static func v026Tests() throws {
+        // 1. DailySummary exact aggregation across manual choices, zero-ride shifts, days off, and full years.
+        var empty=Game(yearSeed:17,weatherSeed:29,forecastSeed:31,demandSeed:37)
+        precondition(empty.dailySummaries.isEmpty)
+        empty.energy=0
+        empty.startToday()
+        precondition(empty.log.isEmpty && empty.traces.count==1 && empty.dailySummaries.isEmpty)
+        empty.setPlan(.off,on:1)
+        empty.simulateDay()
+        precondition(empty.dailySummaries.isEmpty)
+
+        for option in Vehicle.allCases {
+            var g=Game(yearSeed:100+UInt64(Vehicle.allCases.firstIndex(of:option)!),weatherSeed:202,forecastSeed:303,demandSeed:404)
+            g.setVehicle(option)
+            g.startToday()
+            // Drive manual choices (pick last feasible offer to test manual ride selection + live daily summary)
+            var picked=0
+            while g.shift != nil && picked < 3 {
+                let choices=g.offers.indices.filter(g.canDrive)
+                precondition(!choices.isEmpty)
+                let idx=choices.last!
+                g.drive(idx,batch:g.seed)
+                picked+=1
+                let live=g.dailySummaries
+                precondition(live.count==1 && live[0].week==1 && live[0].day==0 && live[0].rides==picked)
+                precondition(live[0].revenueGrosz==g.revenue && live[0].fuelGrosz==g.cost && live[0].feesGrosz==g.fees && live[0].netGrosz==g.net)
+                precondition(live[0].minutes==g.log.reduce(0){$0+$1.ride.time})
+            }
+            if g.shift != nil { g.finish() }
+            // Finish all 52 weeks with varied schedules, housing, and lifestyles
+            for w in 0..<52 {
+                if g.canSetHousing { g.setHousing(Tier.allCases[(g.monthIndex+1)%3]) }
+                if g.canSetLifestyle { g.setLifestyle(Lifestyle(food:Tier.allCases[w%3],entertainment:Tier.allCases[(w+2)%3])) }
+                if w > 0 {
+                    for d in 0..<7 { g.setPlan(.off,on:d) }
+                    for d in 0..<4 { g.setPlan((w+d)%2==0 ? .morning : .evening,on:d+1) }
+                }
+                g.simulateWeek()
+            }
+            precondition(g.done && g.weeks.count==52)
+            let days=g.dailySummaries
+            precondition(!days.isEmpty && zip(days,days.dropFirst()).allSatisfy{$0.id < $1.id})
+            for d in days {
+                let matching=g.log.filter{$0.week==d.week && $0.day==d.day}
+                precondition(!matching.isEmpty && d.rides==matching.count)
+                precondition(d.waitMinutes==matching.reduce(0){$0+$1.ride.wait})
+                precondition(d.driveMinutes==matching.reduce(0){$0+$1.ride.minutes})
+                precondition(d.minutes==d.waitMinutes+d.driveMinutes)
+                precondition(d.distanceTenthsKm==matching.reduce(0){$0+$1.ride.tenths})
+                precondition(d.revenueGrosz==matching.reduce(0){$0+$1.ride.fare})
+                precondition(d.fuelGrosz==matching.reduce(0){$0+$1.ride.fuel})
+                precondition(d.feesGrosz==matching.reduce(0){$0+$1.ride.fee})
+                precondition(d.netGrosz==d.revenueGrosz-d.fuelGrosz-d.feesGrosz)
+            }
+            precondition(days.reduce(0){$0+$1.rides}==g.log.count)
+            precondition(days.reduce(0){$0+$1.minutes}==g.log.reduce(0){$0+$1.ride.time})
+            precondition(days.reduce(0){$0+$1.minutes}+g.idle==g.totalMinutes)
+            precondition(days.reduce(0){$0+$1.distanceTenthsKm}==g.log.reduce(0){$0+$1.ride.tenths})
+            precondition(days.reduce(0){$0+$1.revenueGrosz}==g.revenue)
+            precondition(days.reduce(0){$0+$1.fuelGrosz}==g.cost)
+            precondition(days.reduce(0){$0+$1.feesGrosz}==g.fees)
+            precondition(days.reduce(0){$0+$1.netGrosz}==g.net)
+            for w in 1...52 {
+                let wd=days.filter{$0.week==w}
+                let ws=g.weeks[w-1]
+                precondition(wd.reduce(0){$0+$1.rides}==ws.rides)
+                precondition(wd.reduce(0){$0+$1.distanceTenthsKm}==ws.distanceTenthsKm)
+                precondition(wd.reduce(0){$0+$1.revenueGrosz}==ws.revenueGrosz)
+                precondition(wd.reduce(0){$0+$1.fuelGrosz}==ws.fuelGrosz)
+                precondition(wd.reduce(0){$0+$1.feesGrosz}==ws.feesGrosz)
+                precondition(wd.reduce(0){$0+$1.netGrosz}==ws.netGrosz)
+                precondition(wd.reduce(0){$0+$1.minutes}<=ws.minutes)
+            }
+        }
+
+        // 2. WeekSimulation state machine: 15s countdown, Skip, post-wait cooldown, test mode (0s), anti-double-execution.
+        precondition(WeekSimulation.defaultDurationSeconds==15)
+        precondition(WeekSimulation.defaultCooldownSeconds==0.6)
+        var sim=WeekSimulation(testMode:false)
+        precondition(sim.durationSeconds==15 && sim.cooldownSeconds==0.6 && !sim.isSimulating)
+        var clock=100.0
+        precondition(sim.begin(canSimulate:false,now:clock) == .ignored && !sim.isSimulating)
+        guard case .waiting(let t1)=sim.begin(canSimulate:true,now:clock) else { preconditionFailure("Expected waiting token") }
+        precondition(sim.isSimulating && sim.remainingSeconds==15)
+        precondition(sim.begin(canSimulate:true,now:clock+0.1) == .ignored && sim.remainingSeconds==15)
+        precondition(!sim.tick(token:t1 &+ 1,now:clock+1) && sim.remainingSeconds==15)
+        for step in 1...14 {
+            clock += 1
+            precondition(!sim.tick(token:t1,now:clock) && sim.isSimulating && sim.remainingSeconds==15-step)
+        }
+        clock += 1
+        precondition(sim.tick(token:t1,now:clock) && !sim.isSimulating && sim.remainingSeconds==0)
+        precondition(!sim.skip(now:clock) && !sim.tick(token:t1,now:clock+1) && !sim.complete(token:t1,now:clock+1))
+        // Natural expiry arms cooldown: immediate re-start must be ignored until cooldown elapses
+        precondition(sim.isCoolingDown(now:clock+0.05) && sim.begin(canSimulate:true,now:clock+0.05) == .ignored && !sim.isSimulating)
+        precondition(sim.isCoolingDown(now:clock+0.59) && sim.begin(canSimulate:true,now:clock+0.59) == .ignored && !sim.isSimulating)
+        clock += 0.6
+
+        for skipAt in 0...14 {
+            guard case .waiting(let tk)=sim.begin(canSimulate:true,now:clock) else { preconditionFailure("Expected waiting token") }
+            for _ in 0..<skipAt {
+                clock += 1
+                precondition(!sim.tick(token:tk,now:clock))
+            }
+            precondition(sim.isSimulating)
+            precondition(sim.skip(now:clock) && !sim.isSimulating && sim.remainingSeconds==0)
+            precondition(!sim.skip(now:clock+0.02) && !sim.tick(token:tk,now:clock+1) && !sim.complete(token:tk,now:clock+1))
+            // Post-Skip cooldown blocks immediate second click / re-trigger
+            precondition(sim.isCoolingDown(now:clock+0.1) && sim.begin(canSimulate:true,now:clock+0.1) == .ignored && !sim.isSimulating)
+            clock += 1.0
+        }
+
+        // Exact regression for L0 W1 Tuesday after 2 manual rides: double-click Skip -> must NOT start W2 simulation!
+        var repro=Game(yearSeed:42,weatherSeed:101,forecastSeed:9,demandSeed:13)
+        repro.simulateDay() // close Monday -> Tuesday (day == 1)
+        repro.startToday()
+        if repro.next != nil { repro.drive() }
+        if repro.next != nil { repro.drive() }
+        precondition(repro.week==1 && repro.day==1 && repro.weeks.isEmpty)
+        var reproSim=WeekSimulation(testMode:false)
+        var tRepro=500.0
+        guard case .waiting(let w1Token)=reproSim.begin(canSimulate:!repro.done,now:tRepro) else { preconditionFailure() }
+        tRepro += 1.0
+        precondition(!reproSim.tick(token:w1Token,now:tRepro))
+        // Click 1: Skip finishes W1 -> W2/52, Weeks(1)
+        precondition(reproSim.skip(now:tRepro))
+        repro.simulateWeek()
+        precondition(repro.week==2 && repro.weeks.count==1 && repro.completed.count==7)
+        // Click 2 (40ms later, e.g. physical double-click landing on a week trigger): blocked by cooldown!
+        precondition(reproSim.begin(canSimulate:!repro.done,now:tRepro+0.04) == .ignored)
+        precondition(!reproSim.isSimulating)
+        // Simulate 16 seconds passing: no active timer, still W2/52, Weeks(1), 7 days!
+        for sec in 1...16 {
+            precondition(!reproSim.tick(token:w1Token,now:tRepro+Double(sec)))
+        }
+        precondition(repro.week==2 && repro.weeks.count==1 && repro.completed.count==7 && !reproSim.isSimulating)
+
+        // Finish week (rest-only remaining days) also uses WeekSimulation and is protected by cooldown
+        var restOnly=Game(yearSeed:43,weatherSeed:101,forecastSeed:9,demandSeed:13)
+        for d in 0..<7 { restOnly.setPlan(.off,on:d) }
+        var restSim=WeekSimulation(testMode:false)
+        guard case .waiting(let rt)=restSim.begin(canSimulate:!restOnly.done,now:600.0) else { preconditionFailure() }
+        precondition(restSim.skip(now:601.0))
+        restOnly.simulateWeek()
+        precondition(restOnly.week==2 && restOnly.weeks.count==1)
+        precondition(restSim.begin(canSimulate:!restOnly.done,now:601.1) == .ignored && !restSim.isSimulating)
+        precondition(!restSim.tick(token:rt,now:616.0) && restOnly.week==2 && restOnly.weeks.count==1)
+
+        guard case .waiting(let tc)=sim.begin(canSimulate:true,now:clock) else { preconditionFailure("Expected waiting token") }
+        precondition(!sim.complete(token:tc &+ 1,now:clock+15))
+        precondition(sim.complete(token:tc,now:clock+15) && !sim.skip(now:clock+15))
+        precondition(sim.begin(canSimulate:true,now:clock+15.2) == .ignored)
+        clock += 16.0
+        guard case .waiting(let tx)=sim.begin(canSimulate:true,now:clock) else { preconditionFailure("Expected waiting token") }
+        sim.cancel()
+        precondition(!sim.isSimulating && !sim.isCoolingDown(now:clock) && !sim.skip(now:clock) && !sim.tick(token:tx,now:clock+1))
+
+        // Zero-delay test mode: 0s duration AND 0s cooldown, rapid repeated begins at same timestamp all succeed immediately
+        var fast=WeekSimulation(testMode:true)
+        precondition(fast.durationSeconds==0 && fast.cooldownSeconds==0 && !fast.isSimulating)
+        for _ in 0..<5 {
+            precondition(fast.begin(canSimulate:true,now:0) == .immediate && !fast.isSimulating && !fast.isCoolingDown(now:0))
+        }
+        precondition(fast.begin(canSimulate:false,now:0) == .ignored)
+
+        // 3. Normal vs Skip vs Test mode full-year parity and single isolated save.
+        let folder=URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
+            .appendingPathComponent(".build/v026-"+UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:folder) }
+        let date=Date(timeIntervalSinceReferenceDate:821000000)
+
+        var gNormal=Game(yearSeed:777,weatherSeed:888,forecastSeed:999,demandSeed:1111)
+        var gSkip=Game(yearSeed:777,weatherSeed:888,forecastSeed:999,demandSeed:1111)
+        var gTest=Game(yearSeed:777,weatherSeed:888,forecastSeed:999,demandSeed:1111)
+        gNormal.setVehicle(.medium); gSkip.setVehicle(.medium); gTest.setVehicle(.medium)
+
+        var sNormal=WeekSimulation(testMode:false)
+        var sSkip=WeekSimulation(testMode:false)
+        var sTest=WeekSimulation(testMode:true)
+        var savesNormal=0, savesSkip=0, savesTest=0
+        var rNormal:Result?, rSkip:Result?, rTest:Result?
+        var tN=0.0, tS=0.0
+
+        for w in 0..<52 {
+            let plan:[Choice] = w%2==0 ? [.morning,.evening,.off,.morning,.evening,.morning,.off] : Game.defaultPlan
+            for d in 0..<7 {
+                gNormal.setPlan(.off,on:d); gSkip.setPlan(.off,on:d); gTest.setPlan(.off,on:d)
+            }
+            for d in 0..<7 where plan[d] != .off {
+                gNormal.setPlan(plan[d],on:d); gSkip.setPlan(plan[d],on:d); gTest.setPlan(plan[d],on:d)
+            }
+            // Normal: 15 ticks + double-begin & post-expiry immediate re-trigger blocked
+            guard case .waiting(let tn)=sNormal.begin(canSimulate:!gNormal.done,now:tN) else { preconditionFailure() }
+            precondition(sNormal.begin(canSimulate:!gNormal.done,now:tN+0.1) == .ignored)
+            for _ in 0..<14 {
+                tN += 1
+                precondition(!sNormal.tick(token:tn,now:tN))
+            }
+            tN += 1
+            if sNormal.tick(token:tn,now:tN) {
+                gNormal.simulateWeek()
+                if gNormal.done && rNormal==nil { rNormal=Result(gNormal,date:date); try rNormal!.save(in:folder); savesNormal+=1 }
+            }
+            if sNormal.skip(now:tN) { gNormal.simulateWeek(); savesNormal+=1 }
+            precondition(sNormal.begin(canSimulate:!gNormal.done,now:tN+0.1) == .ignored)
+            tN += 1
+
+            // Skip: skip at tick w % 15 + double-skip & immediate re-begin blocked
+            guard case .waiting(let ts)=sSkip.begin(canSimulate:!gSkip.done,now:tS) else { preconditionFailure() }
+            for _ in 0..<(w%15) {
+                tS += 1
+                precondition(!sSkip.tick(token:ts,now:tS))
+            }
+            if sSkip.skip(now:tS) {
+                gSkip.simulateWeek()
+                if gSkip.done && rSkip==nil { rSkip=Result(gSkip,date:date); try rSkip!.save(in:folder); savesSkip+=1 }
+            }
+            if sSkip.skip(now:tS+0.02) || sSkip.tick(token:ts,now:tS+1) || sSkip.complete(token:ts,now:tS+1) { gSkip.simulateWeek(); savesSkip+=1 }
+            precondition(sSkip.begin(canSimulate:!gSkip.done,now:tS+0.05) == .ignored)
+            tS += 1
+
+            // Test mode: immediate 0s wait & 0s cooldown (even at constant now: 0)
+            if sTest.begin(canSimulate:!gTest.done,now:0) == .immediate {
+                gTest.simulateWeek()
+                if gTest.done && rTest==nil { rTest=Result(gTest,date:date); try rTest!.save(in:folder); savesTest+=1 }
+            }
+
+            // Compare all economic/calendar/state fields (IDs differ per Game instance)
+            precondition(gNormal.week==gSkip.week && gSkip.week==gTest.week)
+            precondition(gNormal.done==gSkip.done && gSkip.done==gTest.done)
+            precondition(gNormal.weeks==gSkip.weeks && gSkip.weeks==gTest.weeks)
+            precondition(gNormal.year==gSkip.year && gSkip.year==gTest.year)
+            precondition(gNormal.log==gSkip.log && gSkip.log==gTest.log)
+            precondition(gNormal.traces==gSkip.traces && gSkip.traces==gTest.traces)
+            precondition(gNormal.dailySummaries==gSkip.dailySummaries && gSkip.dailySummaries==gTest.dailySummaries)
+            precondition(gNormal.seed==gSkip.seed && gSkip.seed==gTest.seed)
+        }
+        precondition(gNormal.done && savesNormal==1 && savesSkip==1 && savesTest==1)
+        precondition(sNormal.begin(canSimulate:!gNormal.done,now:tN+10) == .ignored)
+        precondition(sSkip.begin(canSimulate:!gSkip.done,now:tS+10) == .ignored)
+        precondition(sTest.begin(canSimulate:!gTest.done,now:0) == .ignored)
+        precondition(rNormal!.version=="0.26" && rSkip!.version=="0.26" && rTest!.version=="0.26")
+        precondition(rNormal!.year==rSkip!.year && rSkip!.year==rTest!.year)
+        let savedFiles=try FileManager.default.contentsOfDirectory(atPath:folder.path)
+        precondition(savedFiles.count==3)
+
+        // 4. v0.25 & v0.26 ranking compatibility
+        let compatFolder=folder.appendingPathComponent("compat")
+        try FileManager.default.createDirectory(at:compatFolder,withIntermediateDirectories:true)
+        try rNormal!.save(in:compatFolder) // v0.26 Medium
+        // Create an identical valid v0.25 annual record with a different UUID and higher/equal balance
+        var v25Dict=try JSONSerialization.jsonObject(with:JSONEncoder().encode(rSkip!)) as! [String:Any]
+        v25Dict["version"]="0.25"
+        let v25ID=UUID()
+        v25Dict["id"]=v25ID.uuidString
+        try JSONSerialization.data(withJSONObject:v25Dict).write(to:compatFolder.appendingPathComponent(v25ID.uuidString+".json"))
+        // Unsupported future version 0.27 should be ignored
+        var v27Dict=v25Dict
+        v27Dict["version"]="0.27"
+        let v27ID=UUID()
+        v27Dict["id"]=v27ID.uuidString
+        try JSONSerialization.data(withJSONObject:v27Dict).write(to:compatFolder.appendingPathComponent(v27ID.uuidString+".json"))
+
+        let loaded=try Score.load(in:compatFolder)
+        precondition(loaded.count==2)
+        precondition(Set(loaded.map(\.id))==Set([rNormal!.id,v25ID]))
+        precondition(Score.top(loaded,for:.medium).count==2)
+        print("OK: v0.26 daily summaries, 15s/Skip/test WeekSimulation, anti-double-execution, single save, 0.25/0.26 ranking")
     }
 }

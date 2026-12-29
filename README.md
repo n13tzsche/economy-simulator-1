@@ -1,6 +1,6 @@
-# Economy Simulator #1 — Taxi 0.25 PREVIEW
+# Economy Simulator #1 — Taxi 0.26 PREVIEW
 
-Open **Taxi 0.25 PREVIEW.app** on macOS. Play one January–December game year of 52 Monday-to-Sunday weeks (364 days). Each quarter follows a 4/4/5-week calendar. March, June, September and December have 35 days. The other eight months have 28. Energy, fatigue, finances and ride history carry across boundaries. Each week starts with morning shifts on weekdays and a free weekend.
+Open **Taxi 0.26 PREVIEW.app** on macOS. Play one January–December game year of 52 Monday-to-Sunday weeks (364 days). Each quarter follows a 4/4/5-week calendar. March, June, September and December have 35 days. The other eight months have 28. Energy, fatigue, finances and ride history carry across boundaries. Each week starts with morning shifts on weekdays and a free weekend.
 
 ## Plan your week
 
@@ -22,16 +22,16 @@ The weekly mean demand of about 92.86% describes calendar days. Earnings depend 
 
 Each set draws three independent rides from the existing distributions. Identical offers are possible. The set stays fixed until a ride is taken or the shift ends. Editing the plan cannot refresh it. Drawing three pairs of travel and wait times advances the ride generator differently from 0.18. Weather and forecast streams are unchanged.
 
-Command–Return and both simulations take the first feasible ride from the top, even after manual driving. When none fit, the shift closes automatically under the same waiting and recovery rules as End shift.
- **End shift** waits until the shift limit or energy depletion, whichever comes first.
+Command–Return and both simulations take the first feasible ride from the top, even after manual driving. When none fit, the shift closes automatically under the same waiting and recovery rules as **End day**.
+**End day** waits until the shift limit or energy depletion, whichever comes first.
 
-**Simulate day** follows today's plan, finishing an active shift or resting on a day off. **Simulate week** uses the same steps through Sunday, including any remaining part of today. Every day counts, even when the work limit has been reached. The following Monday starts a fresh plan.
+**Simulate day** follows today's plan, finishing an active shift or resting on a day off. **Simulate week** uses the same steps through Sunday, including any remaining part of today. In the UI, **Simulate week** (and **Finish week** on rest-only days) displays **Simulating** for 15 seconds with a **Skip** button inside the static **Map** area while **Simulate day** and **Simulate week** stay fixed and disabled below the calendar; a short post-wait cooldown prevents accidental double-clicks from starting a second week. Launch with `--test-mode` or `TAXI_TEST_MODE=1` for zero-wait weekly simulation in automated UI checks. Every day counts, even when the work limit has been reached. The following Monday starts a fresh plan.
 
-The ride log shows completed fares and costs. Taxi net is revenue less fuel and corporation fees. All economic parameters are fictional.
+The **Daily** summary aggregates actually completed rides per day (rides, ride time, distance, revenue, fuel, corporation fees and taxi net) without listing individual historical rides in the UI. Internal ride records and accounting are unchanged. Taxi net is revenue less fuel and corporation fees. All economic parameters are fictional.
 
 ## Vehicle financing
 
-Choose in the header before starting work or closing day one. The choice locks for the year. New games default to Easy. Each level fixes the car and fare class together. Fuel consumption and the 10% corporation fee rate are shared.
+Choose in the header before starting work or closing day one. The choice locks for the year. New games default to Easy. Each level fixes the car and fare class together. Fuel consumption and the 10% corporation fee rate are shared. The center **Rides** panel shows the active car model and fare class along with a disabled placeholder for future mid-year car/fare changes (no change mechanics in 0.26 PREVIEW).
 
 | Level | Car | Fare | Multiplier |
 |---|---|---|---|
@@ -67,7 +67,7 @@ The selected relief percentage scales the reduction in fatigue after work and on
 
 Disposable balance equals After car minus accrued living costs. Negative balances do not affect work or recovery. Weekly and monthly JSON summaries keep netGrosz as taxi net and add a living object with closedDays and integer amounts in grosz. Housing first appeared in 0.21 and weeklyLifestyles in 0.20. Results from 0.17 lack the living object. Missing fields are never backfilled.
 
-Player shows your energy and estimated recovery. Use Rides in the center to start, drive or rest with Command–Return. Rest & next day processes one day off. On Sundays the same button starts the next week or finishes the year. When only rest days remain, Finish week or Finish year processes them in order. The Work planner on the right keeps simulation controls below the schedule. On Saturday with a free weekend, **Simulate week** processes both rest days and advances to Monday.
+Player (left) and Weekly Calendar (right) share equal width and height in a symmetric layout. Use **Rides** in the center to view the active car/fare, pick from three manual ride offers, start a shift, end the day or rest with Command–Return. Rest & next day processes one day off. On Sundays the same button starts the next week or finishes the year. When only rest days remain, Finish week or Finish year processes them in order. Weekly Calendar keeps simulation controls below the schedule. On Saturday with a free weekend, **Simulate week** processes both rest days and advances to Monday. The lower right reserves a static **Map** placeholder area with no animations or external map services.
 
 ## Energy and long-term fatigue
 
@@ -95,19 +95,19 @@ Dane Instytutu Meteorologii i Gospodarki Wodnej – Państwowego Instytutu Badaw
 
 ## Reports and local files
 
-The live table shows the current week, month and year to date. Switch between Ride log, Months and Weeks for completed periods. Scroll for additional rows or columns. Hours include waiting. Money and activity accumulate. Energy and fatigue show closing values. Minimum energy uses the lowest reading across the period.
+The live table shows the current week, month and year to date. Switch between **Daily**, **Months** and **Weeks** in the lower left panel for aggregated daily rides and completed periods. Scroll for additional rows or columns. Hours in period summaries include waiting; daily ride time sums completed rides' wait and drive minutes. Money and activity accumulate. Energy and fatigue show closing values. Minimum energy uses the lowest reading across the period.
 
 The shifts array records each worked shift in order. Weeks start at 1 and weekdays at 0 (Monday). Each record includes shift type, elapsed minutes, completed rides, energy and fatigue at the start, before sleep and after sleep, and the closing reason (limit or exhausted). Weekly and monthly summaries include minimum energy and closing fatigue.
 
 After the 52nd Sunday the app writes one JSON file per game under
-`~/Library/Application Support/Economy Simulator 1/Results/`.
+`~/Library/Application Support/Economy Simulator 1/Results/` (or `TAXI_RESULTS_DIR` when set for isolated testing).
 The report shows the file path and confirms that the saved data matches the result. If verification fails, check the message and retry before leaving the report.
 
 The annual JSON includes 364 days of actual weather, forecasts, demand and schedule, 52 weekly budgets and summaries, 12 housing choices and monthly summaries, shifts, the annual summary, completion date and game UUID. The season starts at month number 1. The compatibility fields month and housing describe December. Money is in grosz, distance in tenths of a kilometre and time in minutes. In-progress games are not saved.
 
 ## Local top 10
 
-Finish the last Sunday to save and verify your result. The leaderboard reads completed 0.25 years from the local results folder. Choose Easy, Medium or Hard to view the ten highest annual disposable balances in that class, including negative scores. Entries show the local completion date. A UUID counts once and breaks ties in ascending order. Older 28-day reports remain readable and are excluded. New game starts a fresh January.
+Finish the last Sunday to save and verify your result. The leaderboard reads completed 0.25 and 0.26 years from the local results folder without rejecting compatible 0.25 annual files. Choose Easy, Medium or Hard to view the ten highest annual disposable balances in that class, including negative scores. Entries show the local completion date. A UUID counts once and breaks ties in ascending order. Older 28-day reports remain readable and are excluded. New game starts a fresh January.
 
 ## Build and test
 
@@ -115,7 +115,7 @@ Use the macOS Command Line Tools from the project directory.
 
 ~~~sh
 sh build.sh
-open "Taxi 0.25 PREVIEW.app"
+open "Taxi 0.26 PREVIEW.app"
 swiftc -O -module-cache-path .cache Weather.swift Model.swift Results.swift Tests.swift -o .tests && ./.tests
 ~~~
 

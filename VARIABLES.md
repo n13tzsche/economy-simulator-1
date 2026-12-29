@@ -1,4 +1,4 @@
-# Rejestr zmiennych • Taxi 0.25
+# Rejestr zmiennych • Taxi 0.26
 
 Jeden wiersz oznacza pole, profil albo regułę, także wpisaną wprost w funkcję. Typ przy funkcji oznacza wynik lub typ zmienianego stanu. Nazwy argumentów po init wskazują wejścia. Parametry obejmują fikcyjne ustawienia gry i syntetyczne rozkłady. Jedynymi pomiarami są wagi IMGW. RNG opisuje mechanizm losowania. Wartości po ukośniku dla Shift oznaczają rano / wieczór. Zakresy obustronnie domknięte poza zapisem ..<. Div oznacza dzielenie całkowite. Punkty energii i zmęczenia mają zakres 0…100.
 
@@ -213,7 +213,7 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Results.swift | `Summary.endEnergyPercent` | POCHODNA | `Double` | pkt | bieżąca energia na moment zestawienia |
 | Results.swift | `Summary.minimumEnergyPercent` | POCHODNA | `Double` | pkt | minimum z bieżącej energii i endEnergy zmian okresu |
 | Results.swift | `Summary.endFatigue` | POCHODNA | `Double` | pkt | bieżące zmęczenie na moment zestawienia |
-| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.25 dla roku, 0.24 w kontroli 28 dni |
+| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.26 dla roku, 0.24 w kontroli 28 dni |
 | Results.swift | `Result.weeklyLifestyles` | STAN | `[Lifestyle]?` | tygodnie | kopia Game.lifestyles po zakończeniu roku, nil dla starszych zapisów |
 | Results.swift | `Result.shifts` | STAN | `[ShiftTrace]` | zmiany | Game.traces |
 | Results.swift | `Result.forecast` | STAN | `[Weather]` | dni | Game.forecast |
@@ -222,7 +222,7 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Results.swift | `Result.id` | SYSTEMOWE | `UUID` | klucz | Game.id |
 | Results.swift | `Result.weeks` | STAN | `[Summary]` | tygodnie | Game.weeks |
 | Results.swift | `Result.month` | STAN | `Summary` | miesiąc | ostatni miesiąc Game.month, w 0.25 grudzień |
-| Results.swift | `Result.folder` | SYSTEMOWE | `URL` | katalog | Application Support/Economy Simulator 1/Results w profilu użytkownika |
+| Results.swift | `Result.folder` | SYSTEMOWE | `URL` | katalog | Application Support/Economy Simulator 1/Results w profilu użytkownika lub ścieżka ze zmiennej środowiskowej `TAXI_RESULTS_DIR` do izolowanych testów |
 | Results.swift | `Result.file(in:)` | SYSTEMOWE | `URL` | plik | folder + id.uuidString + .json, przy zapisie bez nadpisania, odczyt i sprawdzenie równości |
 
 ## Weather.counts • Gdańsk-Świbno 2016–2025
@@ -303,14 +303,59 @@ Zakresy są fikcyjne. Wspólny algorytm SplitMix64 korzysta z osobnego stanu dla
 | Results.swift | `Score.level` | STAN | `Vehicle` | klasa | Result.vehicle, oddzielne listy Easy, Medium, Hard |
 | Results.swift | `Score.date` | STAN | `Date` | czas | Result.completedAt, w interfejsie data lokalna |
 | Results.swift | `Score.balance` | POCHODNA | `Int` | gr | Result.year.living.disposableBalanceGrosz, również ujemne |
-| Results.swift | `Score.init(_:)` | POCHODNA | `Score?` | wpis | Tylko pełny rok 0.25, zgodna długość danych i sumy tygodni, miesięcy i roku. Inaczej nil |
+| Results.swift | `Score.supportedVersions` | SYSTEMOWE | `Set<String>` | wersje | {"0.25", "0.26"}, zestaw wersji rocznych akceptowanych przez ranking lokalny bez odrzucania zgodnych plików 0.25 |
+| Results.swift | `Score.init(_:)` | POCHODNA | `Score?` | wpis | Tylko pełny rok w wersji z Score.supportedVersions (0.25 lub 0.26), zgodna długość danych i sumy tygodni, miesięcy i roku. Inaczej nil |
 | Results.swift | `Score.load(in:)` | POCHODNA | `[Score]` | wpisy | Po zapisie odczyt lokalnych JSON wg nazwy pliku, pierwszy poprawny wpis UUID, saldo malejąco, remis wg id |
 | Results.swift | `Score.top(_:for:)` | PARAMETR | `[Score]` | wpisy | Pierwsze 10 wyników wybranej klasy po sortowaniu |
 
+## Podsumowanie dzienne
+
+Zwarty widok zagregowany rzeczywiście wykonanych kursów zastępujący w UI pełną listę kursów. Obliczany wyłącznie z istniejącego `Game.log`, bez wpływu na model, RNG, rozliczenia ani format JSON.
+
+| Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
+|---|---|---|---|---|---|
+| Model.swift | `Game.dailySummaries` | POCHODNA | `[DailySummary]` | dni | Grupowanie `Game.log` wg `(week, day)` w kolejności chronologicznej; obejmuje wyłącznie dni z co najmniej jednym kursem |
+| Results.swift | `DailySummary.week` | STAN | `Int` | tydz. | Numer tygodnia (1…52) zagregowanego dnia |
+| Results.swift | `DailySummary.day` | STAN | `Int` | dzień | Indeks dnia tygodnia (0…6) zagregowanego dnia |
+| Results.swift | `DailySummary.id` | POCHODNA | `Int` | dzień roku | `(week − 1) × 7 + day`, unikalny klucz wiersza 0…363 |
+| Results.swift | `DailySummary.rides` | POCHODNA | `Int` | kursy | Liczba wykonanych kursów dnia (`entries.count`) |
+| Results.swift | `DailySummary.waitMinutes` | POCHODNA | `Int` | min | Suma `ride.wait` wykonanych kursów dnia |
+| Results.swift | `DailySummary.driveMinutes` | POCHODNA | `Int` | min | Suma `ride.minutes` wykonanych kursów dnia |
+| Results.swift | `DailySummary.minutes` | POCHODNA | `Int` | min | `waitMinutes + driveMinutes`, łączny czas wykonanych kursów dnia (bez bezczynności po zakończeniu zmiany) |
+| Results.swift | `DailySummary.distanceTenthsKm` | POCHODNA | `Int` | 0,1km | Suma `ride.tenths` wykonanych kursów dnia |
+| Results.swift | `DailySummary.revenueGrosz` | POCHODNA | `Int` | gr | Suma `ride.fare` wykonanych kursów dnia |
+| Results.swift | `DailySummary.fuelGrosz` | POCHODNA | `Int` | gr | Suma `ride.fuel` wykonanych kursów dnia |
+| Results.swift | `DailySummary.feesGrosz` | POCHODNA | `Int` | gr | Suma `ride.fee` wykonanych kursów dnia |
+| Results.swift | `DailySummary.netGrosz` | POCHODNA | `Int` | gr | `revenueGrosz − fuelGrosz − feesGrosz`, wynik netto taxi za dany dzień |
+
+## Symulacja tygodnia (UI)
+
+Stan oczekiwania przy symulacji tygodnia w interfejsie (15 s z przyciskiem Skip w statycznym obszarze Map, stałe i wyłączone przyciski symulacji pod kalendarzem, 0 s w trybie testowym) z blokadą podwójnego wykonania i krótkim wygaszaniem po zakończeniu oczekiwania. Nie wprowadza żadnych opóźnień do `Game.simulateWeek()` ani testów modelu.
+
+| Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
+|---|---|---|---|---|---|
+| Model.swift | `WeekSimulation.StartOutcome` | SYSTEMOWE | `enum` | wynik | `ignored` (trwa symulacja, aktywny cooldown lub koniec gry), `immediate` (tryb 0 s), `waiting(UInt64)` (oczekiwanie z tokenem) |
+| Model.swift | `WeekSimulation.defaultDurationSeconds` | PARAMETR | `Int` | s | 15 → domyślny czas wyświetlania `Simulating` przed wykonaniem tygodnia w UI |
+| Model.swift | `WeekSimulation.defaultCooldownSeconds` | PARAMETR | `Double` | s | 0,6 → domyślna krótka blokada UI po zakończeniu oczekiwania (naturalnym lub przez `Skip`), chroniąca `Simulate week` i `Finish week` przed przypadkowym ponownym kliknięciem |
+| Model.swift | `WeekSimulation.durationSeconds` | PARAMETR | `Int` | s | `max(0, czas)`, 15 w trybie normalnym, 0 w trybie testowym (`testMode: true`) |
+| Model.swift | `WeekSimulation.cooldownSeconds` | PARAMETR | `Double` | s | `max(0, blokada)`, 0,6 w trybie normalnym, 0 w trybie testowym (`testMode: true`) |
+| Model.swift | `WeekSimulation.activeToken` | STAN | `UInt64?` | token | `nil` w spoczynku, unikalny token podczas oczekiwania; atomowe czyszczenie uniemożliwia podwójne naliczenie tygodnia |
+| Model.swift | `WeekSimulation.remainingSeconds` | STAN | `Int` | s | 0…`durationSeconds`, pozostałe sekundy oczekiwania wyświetlane przy `Simulating` |
+| Model.swift | `WeekSimulation.blockedUntil` | STAN | `Double?` | s | Znacznik `systemUptime` końca blokady po `Skip` lub wygaśnięciu timera (`now + cooldownSeconds`); `nil` po resecie i w trybie testowym |
+| Model.swift | `WeekSimulation.nextToken` | STAN | `UInt64` | token | Start 0, rośnie o 1 przy każdym `begin` z oczekiwaniem |
+| Model.swift | `WeekSimulation.isSimulating` | POCHODNA | `Bool` | flaga | `activeToken != nil`, blokuje akcje gry i ponowne uruchomienie podczas oczekiwania |
+| Model.swift | `WeekSimulation.isCoolingDown(now:)` | POCHODNA | `Bool` | flaga | `blockedUntil != nil && now < blockedUntil`, blokuje natychmiastowe ponowne uruchomienie `Simulate week` / `Finish week` po zakończeniu oczekiwania |
+| Model.swift | `WeekSimulation.begin(canSimulate:now:)` | POCHODNA | `StartOutcome` | wynik | Zwraca `ignored` przy aktywnej symulacji, aktywnym cooldownie lub końcu gry, `immediate` dla 0 s, inaczej `waiting(token)` |
+| Model.swift | `WeekSimulation.tick(token:now:)` | POCHODNA | `Bool` | wykonanie | Dla zgodnego tokenu zmniejsza `remainingSeconds` o 1; po dojściu do 0 czyści `activeToken`, ustawia `blockedUntil` (gdy `cooldownSeconds > 0`) i zwraca `true` dokładnie raz |
+| Model.swift | `WeekSimulation.skip(now:)` | POCHODNA | `Bool` | wykonanie | Kończy wyłącznie oczekiwanie; czyści `activeToken`, ustawia `blockedUntil` (gdy `cooldownSeconds > 0`) i zwraca `true` raz, unieważniając późniejsze `tick`/`complete` |
+| Model.swift | `WeekSimulation.complete(token:now:)` | POCHODNA | `Bool` | wykonanie | Naturalne zakończenie dla zgodnego tokenu; czyści `activeToken`, ustawia `blockedUntil` (gdy `cooldownSeconds > 0`) i zwraca `true` raz |
+| Model.swift | `WeekSimulation.cancel()` | POCHODNA | `Void` | reset | Anuluje aktywne oczekiwanie i czyści `blockedUntil` bez naliczania tygodnia (np. restart lub zamknięcie widoku) |
+| Taxi.swift | `AppConfig.testMode` | SYSTEMOWE | `Bool` | flaga | `true` dla argumentu `--test-mode` lub `TAXI_TEST_MODE=1`; uruchamia `WeekSimulation` z zerowym oczekiwaniem i zerowym cooldownem |
+
 ## Podsumowanie
 
-Liczba unikalnych pozycji — 214. Liczba kategorii — 12.
+Liczba unikalnych pozycji — 245. Liczba kategorii — 14.
 
-Ekonomia — 9, Koszty życia — 21, Czas i kalendarz — 13, Pogoda i prognoza — 16, Losowość i RNG — 6, Gracz i regeneracja — 9, Plan pracy — 15, Kursy i księgowość — 27, Wyniki i zapis — 55, Popyt i dopłata — 13, Rok gry i rozliczenia — 23, Ranking lokalny — 7.
+Ekonomia — 9, Koszty życia — 21, Czas i kalendarz — 13, Pogoda i prognoza — 16, Losowość i RNG — 6, Gracz i regeneracja — 9, Plan pracy — 15, Kursy i księgowość — 27, Wyniki i zapis — 55, Popyt i dopłata — 13, Rok gry i rozliczenia — 23, Ranking lokalny — 8, Podsumowanie dzienne — 13, Symulacja tygodnia (UI) — 17.
 
-PARAMETR — 39, POCHODNA — 84, STAN — 57, SYSTEMOWE — 20, DANE ZEWNĘTRZNE — 1, ROZKŁAD / RNG — 13.
+PARAMETR — 43, POCHODNA — 102, STAN — 63, SYSTEMOWE — 23, DANE ZEWNĘTRZNE — 1, ROZKŁAD / RNG — 13.
