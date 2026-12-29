@@ -1,4 +1,4 @@
-# Rejestr zmiennych • Taxi 0.22
+# Rejestr zmiennych • Taxi 0.23
 
 Jeden wiersz oznacza pole, profil albo regułę, także wpisaną wprost w funkcję. Typ przy funkcji oznacza wynik lub typ zmienianego stanu. Nazwy argumentów po init wskazują wejścia. Parametry obejmują fikcyjne ustawienia gry i syntetyczne rozkłady. Jedynymi pomiarami są wagi IMGW. RNG opisuje mechanizm losowania. Wartości po ukośniku dla Shift oznaczają rano / wieczór. Zakresy obustronnie domknięte poza zapisem ..<. Div oznacza dzielenie całkowite. Punkty energii i zmęczenia mają zakres 0…100.
 
@@ -17,7 +17,7 @@ Pomijamy lokalne liczniki, kolory, Weather.symbol, formatowanie, stan okien, kom
 | Model.swift | `Rules.rate` | PARAMETR | `Double` | PLN/km | 2,60 → składnik dystansowy |
 | Model.swift | `Shift.farePercent(day:)` | PARAMETR | `Int` | % | pt/sob (4,5) 100, poza nimi start poranny 95, inny 90 → oferta |
 | Model.swift | `Ride.fullFare` | POCHODNA | `Int` | gr | round((base + km × rate) × 100) |
-| Model.swift | `Ride.fare` | POCHODNA | `Int` | gr | fullFare × farePercent dnia, potem × conditions.farePercent. Każdy etap (kwota × procent + 50) div 100 |
+| Model.swift | `Ride.fare` | POCHODNA | `Int` | gr | fullFare × farePercent dnia, potem × conditions.farePercent, na końcu × vehicle.profile.percent. Każdy etap (kwota × procent + 50) div 100 |
 | Model.swift | `Ride.fee` | PARAMETR | `Int` | gr | prowizja 10% ceny końcowej, (fare + 5) div 10 |
 | Model.swift | `Ride.fuel` | POCHODNA | `Int` | gr | round(km × consumption × price), przeliczenia na grosze i na 100 km znoszą się |
 
@@ -193,11 +193,17 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Results.swift | `Summary.revenueGrosz` | POCHODNA | `Int` | gr | suma fare |
 | Results.swift | `Summary.fuelGrosz` | POCHODNA | `Int` | gr | suma fuel |
 | Results.swift | `Summary.feesGrosz` | POCHODNA | `Int` | gr | suma fee |
-| Model.swift | `Vehicle` | PARAMETR | `String` | wariant | Finansowanie Easy (własne), Medium (najem), Hard (rata). Wspólna taryfa Basic |
+| Model.swift | `Vehicle` | PARAMETR | `String` | wariant | Finansowanie Easy (własne), Medium (najem), Hard (rata). Profil auta przypisany do wariantu |
+| Model.swift | `Vehicle.profile.model` | PARAMETR | `String` | model | Easy / Medium / Hard → Toyota Yaris / Toyota Corolla / Toyota Camry, nagłówek i zapis |
+| Model.swift | `Vehicle.profile.tariff` | PARAMETR | `String` | klasa | W tej samej kolejności Basic / Comfort / Premium, bez osobnego wyboru |
+| Model.swift | `Vehicle.profile.percent` | PARAMETR | `Int` | % | 100 / 105 / 110 od kwoty po pogodzie, przed prowizją |
+| Model.swift | `Ride.vehicle` | STAN | `Vehicle` | wariant | Kopia Game.vehicle przy tworzeniu każdej oferty, domyślnie Easy. Wyznacza taryfę kursu |
+| Results.swift | `Result.vehicleModel` | STAN | `String?` | model | Kopia vehicle.profile.model na koniec gry, wcześniej niż 0.23 nil |
+| Results.swift | `Result.tariff` | STAN | `String?` | klasa | Kopia vehicle.profile.tariff na koniec gry, wcześniej niż 0.23 nil |
 | Model.swift | `Vehicle.rentalGrosz` | PARAMETR | `Int` | gr/zmianę | 7000 za zamkniętą zmianę, również krótką lub bez kursów |
 | Model.swift | `Vehicle.installmentGrosz` | PARAMETR | `Int` | gr/okres | 200000 za Rules.billingPeriodDays, także bez pracy |
 | Model.swift | `Vehicle.cost(days:shifts:)` | POCHODNA | `Int` | gr | Easy 0, Medium rentalGrosz × zmiany, Hard (installmentGrosz × dni + okres div 2) div okres. Dni wolne wliczane do raty |
-| Model.swift | `Game.vehicle` | STAN | `Vehicle` | wariant | Start i reset Easy, setVehicle przed rozpoczęciem okresu. Wpływa tylko na koszt auta |
+| Model.swift | `Game.vehicle` | STAN | `Vehicle` | wariant | Start i reset Easy, setVehicle przed rozpoczęciem okresu. Określa koszt auta i profil taryfy |
 | Model.swift | `Game.canSetVehicle` | POCHODNA | `Bool` | blokada | Początkowo true, completed.isEmpty i canSetLifestyle. Blokada po starcie pracy lub pierwszym wolnym |
 | Model.swift | `Game.plannedVehicleGrosz` | POCHODNA | `Int` | gr/okres | Vehicle.cost dla pełnego okresu, finishedShifts + pozostałe zmiany planu z aktywną + 5 za każdy przyszły tydzień. Po zakończeniu tylko faktyczne zmiany |
 | Results.swift | `Summary.vehicleCostGrosz` | POCHODNA | `Int?` | gr | Vehicle.cost dla zamkniętych dni i liczby śladów zmian tygodnia lub miesiąca. Od 0.22, wcześniej nil |
@@ -207,7 +213,7 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Results.swift | `Summary.endEnergyPercent` | POCHODNA | `Double` | pkt | bieżąca energia na moment zestawienia |
 | Results.swift | `Summary.minimumEnergyPercent` | POCHODNA | `Double` | pkt | minimum z bieżącej energii i endEnergy zmian okresu |
 | Results.swift | `Summary.endFatigue` | POCHODNA | `Double` | pkt | bieżące zmęczenie na moment zestawienia |
-| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.22, dodano vehicle i koszty auta |
+| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.23, dodano vehicleModel i tariff |
 | Results.swift | `Result.weeklyLifestyles` | STAN | `[Lifestyle]?` | tygodnie | kopia Game.lifestyles po zakończeniu miesiąca, nil dla starszych zapisów |
 | Results.swift | `Result.shifts` | STAN | `[ShiftTrace]` | zmiany | Game.traces |
 | Results.swift | `Result.forecast` | STAN | `[Weather]` | dni | Game.forecast |

@@ -64,7 +64,8 @@ struct Summary: Codable, Equatable {
 struct Result: Codable, Equatable {
     let version: String
     let vehicle: Vehicle?
-    let housing: Tier? // Absent before 0.22
+    let vehicleModel, tariff: String? // Absent through 0.22
+    let housing: Tier? // Absent before 0.21
     let weeklyLifestyles: [Lifestyle]? // Absent before 0.20
     let shifts: [ShiftTrace]
     let forecast: [Weather]
@@ -76,8 +77,10 @@ struct Result: Codable, Equatable {
 
     init?(_ game: Game) {
         guard game.done else { return nil }
-        version = "0.22"
+        version = "0.23"
         vehicle = game.vehicle
+        vehicleModel = game.vehicle.profile.model
+        tariff = game.vehicle.profile.tariff
         housing = game.housing
         weeklyLifestyles = game.lifestyles
         shifts = game.traces

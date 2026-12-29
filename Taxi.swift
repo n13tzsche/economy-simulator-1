@@ -5,7 +5,7 @@ func time(_ x:Int)->String { String(format:"%02d:%02d",x/60,x%60) }
 let gold=Color(red:1,green:0.76,blue:0.16)
 @main struct Taxi:App {
     var body: some Scene {
-        Window("Taxi Simulator • 0.22 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }.defaultSize(width:1080,height:765)
+        Window("Taxi Simulator • 0.23 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }.defaultSize(width:1080,height:765)
     }
 }
 private struct PrimaryAction:ButtonStyle {
@@ -338,7 +338,7 @@ struct Dashboard:View {
                     Text(g.season.name+(g.done ? "" : "   ·   Week \(g.week) of 4")).foregroundStyle(.secondary).font(.callout)
                 }
             }.frame(width:225,alignment:.leading)
-            VStack(spacing:3) {
+            VStack(spacing:1) {
                 if g.canSetVehicle {
                     HStack(spacing:5) {
                         ForEach(Vehicle.allCases,id:\.self) { option in
@@ -353,6 +353,8 @@ struct Dashboard:View {
                 } else {
                     Label(g.vehicle.rawValue+" · "+vehicleTerms(g.vehicle),systemImage:"lock.fill").bold()
                 }
+                Text(g.vehicle.profile.model+" · "+g.vehicle.profile.tariff+" fare")
+                    .font(.callout.bold()).foregroundStyle(gold)
                 Text("Car · "+money(g.month.vehicleCostGrosz ?? 0)+" accrued · "+money(g.plannedVehicleGrosz)+" planned")
                     .font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth:.infinity)
@@ -419,7 +421,7 @@ struct Dashboard:View {
                 TableColumn("Fuel"){e in Text(money(e.ride.fuel))}.width(min:78,ideal:96)
             }.frame(minHeight:76)
             HStack {
-                Text("Basic fare   •   8 L/100 km at 6.50 PLN/L   •   Corporation fee: 10%   •   Fictional rates").foregroundStyle(.secondary)
+                Text("8 L/100 km at 6.50 PLN/L   •   Corporation fee: 10%   •   Fictional rates").foregroundStyle(.secondary)
                 Spacer()
                 Button("Weather info"){showSource.toggle()}
                     .popover(isPresented:$showSource){

@@ -1,6 +1,7 @@
 import Foundation
 @main struct Tests {
  static func main() throws {
+    tariffTests()
     try vehicleTests()
     try housingTests()
     try lifestyleTests()
@@ -276,7 +277,7 @@ extension Tests {
             try result.save(in:folder)
             try result.save(in:folder)
             let stored=try JSONDecoder().decode(Result.self,from:Data(contentsOf:result.file(in:folder)))
-            precondition(stored.version=="0.22" && stored.season==season && stored==result)
+            precondition(stored.version=="0.23" && stored.season==season && stored==result)
             game.reset()
             precondition(game.id != result.id && game.day==0 && game.season.days.count==28 && game.log.isEmpty)
         }
@@ -861,6 +862,8 @@ extension Tests {
                 precondition(g.plannedVehicleGrosz==g.month.vehicleCostGrosz)
                 let saved=try JSONDecoder().decode(Result.self,from:JSONEncoder().encode(Result(g)!))
                 precondition(saved==Result(g) && saved.vehicle==option)
+                precondition(saved.vehicleModel==option.profile.model && saved.tariff==option.profile.tariff)
+                precondition(g.log.allSatisfy{$0.ride.vehicle==option})
                 g.reset()
                 precondition(g.canSetVehicle && g.vehicle == .easy)
             }
@@ -877,5 +880,54 @@ extension Tests {
         g.simulate()
         precondition(g.traces.last?.reason == .exhausted && g.month.vehicleCostGrosz==14000)
         print("OK: 504 vehicle days, projections, lock, zero rides, exhaustion, equivalence and JSON")
+    }
+}
+
+extension Tests {
+    static func tariffTests() {
+        let weather:[Conditions] = [.dry, Conditions(weather:.rain,farePercent:105), Conditions(weather:.snow,farePercent:127)]
+        var fareTies=Set<Vehicle>(), feeTies=Set<Vehicle>()
+        for (vehicle,model,tariff,percent) in [(Vehicle.easy,"Toyota Yaris","Basic",100),
+                                               (.medium,"Toyota Corolla","Comfort",105),
+                                               (.hard,"Toyota Camry","Premium",110)] {
+            precondition(vehicle.profile == (model,tariff,percent))
+            for day in 0..<7 {
+                for shift in [Shift.morning,.evening] {
+                    for condition in weather {
+                        for distance in 1...300 {
+                            let rate=shift.farePercent(day:day)
+                            let r=Ride(minutes:15,wait:2,tenths:distance,farePercent:rate,conditions:condition,vehicle:vehicle)
+                            let weekday=((700+26*distance)*rate+50)/100
+                            let wet=(weekday*condition.farePercent+50)/100
+                            let expected=Int((Double(wet*percent)/100).rounded())
+                            if wet*percent%100 == 50 { fareTies.insert(vehicle) }
+                            if expected%10 == 5 { feeTies.insert(vehicle) }
+                            precondition(r.fare==expected && r.fee==Int((Double(expected)/10).rounded()))
+                        }
+                    }
+                }
+            }
+        }
+        precondition(fareTies == [.medium,.hard] && feeTies.count==3)
+        let base=Game(seed:123)
+        for option in Vehicle.allCases {
+            var g=base
+            g.setVehicle(option)
+            g.startToday()
+            g.setVehicle(.easy)
+            var reference=base
+            reference.startToday()
+            while let first=reference.firstAvailable {
+                precondition(g.firstAvailable==first && g.seed==reference.seed && g.offers.count==3)
+                for (a,b) in zip(g.offers,reference.offers) {
+                    precondition(a.vehicle==option && a.time==b.time && a.wait==b.wait && a.tenths==b.tenths && a.fuel==b.fuel)
+                    precondition(a.fare==(b.fare*option.profile.percent+50)/100)
+                }
+                g.drive()
+                reference.drive()
+            }
+            precondition(g.traces==reference.traces && g.seed==reference.seed)
+        }
+        print("OK: 37800 fare and fee cases, ties, model lock, offer order and RNG")
     }
 }

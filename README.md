@@ -1,6 +1,6 @@
-# Economy Simulator #1 — Taxi 0.22 PREVIEW
+# Economy Simulator #1 — Taxi 0.23 PREVIEW
 
-Open **Taxi 0.22 PREVIEW.app** on macOS. Play four Monday-to-Sunday weeks. Each week starts with morning shifts on weekdays and a free weekend.
+Open **Taxi 0.23 PREVIEW.app** on macOS. Play four Monday-to-Sunday weeks. Each week starts with morning shifts on weekdays and a free weekend.
 
 ## Plan your week
 
@@ -23,7 +23,15 @@ The ride log shows completed fares and costs. Taxi net is revenue less fuel and 
 
 ## Vehicle financing
 
-Choose in the header before starting work or closing day one. The choice locks for 28 days. New games default to Easy. All levels share the Basic fare, fuel consumption and 10% corporation fee.
+Choose in the header before starting work or closing day one. The choice locks for 28 days. New games default to Easy. Each level fixes the car and fare class together. Fuel consumption and the 10% corporation fee rate are shared.
+
+| Level | Car | Fare | Multiplier |
+|---|---|---|---|
+| Easy | Toyota Yaris | Basic | 100% |
+| Medium | Toyota Corolla | Comfort | 105% |
+| Hard | Toyota Camry | Premium | 110% |
+
+Apply the class multiplier to the fare after weekday and weather adjustments. Round each step half up to whole grosz, then calculate and round the commission from the final price. Class affects all three offers equally in percentage terms. It leaves their order, availability and the automatic choice unchanged. Reports from 0.23 record vehicleModel and tariff. Earlier files retain their original amounts and omit both fields.
 
 - Easy — own car, no financing charge.
 - Medium — rent for PLN 70 per completed shift, including short shifts and shifts without rides. Days off are free. The estimate counts completed shifts, the remaining weekly plan and five shifts per future week. Only closed shifts accrue rent, up to PLN 1,400.
@@ -95,7 +103,7 @@ Use the macOS Command Line Tools from the project directory.
 
 ~~~sh
 sh build.sh
-open "Taxi 0.22 PREVIEW.app"
+open "Taxi 0.23 PREVIEW.app"
 swiftc -O -module-cache-path .cache Weather.swift Model.swift Results.swift Tests.swift -o .tests && ./.tests
 ~~~
 

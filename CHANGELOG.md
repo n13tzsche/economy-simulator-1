@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.23 PREVIEW — Cars and fare classes
+
+Starting levels now pair the Yaris, Corolla and Camry with Basic, Comfort and Premium fares. The header and saved report identify the selected car and class. Commission uses the final fare.
+
 ## 0.22 PREVIEW — Vehicle financing
 
 Choose ownership, per-shift rental or a fixed installment before day one. Compare accrued and projected charges, taxi net, income after vehicle costs and disposable balance. Earlier reports remain readable.

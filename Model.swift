@@ -65,12 +65,14 @@ enum Rules {
 struct Ride:Equatable {
     let minutes:Int, wait:Int, tenths:Int, farePercent:Int
     var conditions:Conditions = .dry
+    private(set) var vehicle: Vehicle = .easy
     var km:Double { Double(tenths)/10 }
     var fullFare:Int { Int(((Rules.base + km*Rules.rate)*100).rounded()) }
     // Amounts in grosz. Round each charge half up before computing the next.
     var fare:Int {
         let weekdayFare = (fullFare * farePercent + 50) / 100
-        return (weekdayFare * conditions.farePercent + 50) / 100
+        let weatherFare = (weekdayFare * conditions.farePercent + 50) / 100
+        return (weatherFare * vehicle.profile.percent + 50) / 100
     }
     var fee:Int { (fare + 5) / 10 }
     var fuel:Int { Int((km*Rules.consumption*Rules.price).rounded()) }
@@ -91,6 +93,14 @@ enum Choice:String, Codable, CaseIterable {
 }
 enum Vehicle: String, Codable, CaseIterable {
     case easy = "Easy", medium = "Medium", hard = "Hard"
+    var profile: (model: String, tariff: String, percent: Int) {
+        switch self {
+        case .easy: return ("Toyota Yaris", "Basic", 100)
+        case .medium: return ("Toyota Corolla", "Comfort", 105)
+        case .hard: return ("Toyota Camry", "Premium", 110)
+        }
+    }
+
     static let rentalGrosz = 7000
     static let installmentGrosz = 200000
 
@@ -214,7 +224,7 @@ struct Game:Equatable {
             let minutes=draw(s.duration)
             offers.append(Ride(minutes:conditions.drivingMinutes(minutes), wait:draw(s.wait),
                 tenths:Int((Double(minutes*s.speed)/6).rounded()),
-                farePercent:s.farePercent(day:day), conditions:conditions))
+                farePercent:s.farePercent(day:day), conditions:conditions, vehicle:vehicle))
         }
         if firstAvailable == nil { finish() }
     }
