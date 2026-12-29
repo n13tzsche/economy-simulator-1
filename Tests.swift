@@ -1,6 +1,7 @@
 import Foundation
 @main struct Tests {
  static func main() throws {
+    try v028Tests()
     try v026Tests()
     try yearTests()
     try demandTests()
@@ -1066,13 +1067,16 @@ extension Tests {
         for option in Vehicle.allCases {
             var g=Game(yearSeed:7,weatherSeed:101,forecastSeed:9,demandSeed:13)
             g.setVehicle(option)
-            var rent=0,food=0,fun=0,n=0
+            var rent=0,food=0,fun=0,insDone=0,taxDone=0,n=0
+            let monthlyIns=option.monthlyInsuranceGrosz
             for m in 0..<12 {
                 let tier=Tier.allCases[m%3]
                 let days=(m%3==2 ? 35:28)
                 precondition(g.canSetHousing && g.monthDays==days && g.monthIndex==m)
                 g.setHousing(tier)
                 let price=tier.housingPlan.grosz
+                let monthStartNet=g.net
+                let monthStartCar=g.year.vehicleCostGrosz!
                 for w in 0..<(days/7) {
                     precondition(g.canSetLifestyle && g.canSetHousing==(w==0))
                     let life=Lifestyle(food:Tier.allCases[g.week%3],entertainment:Tier.allCases[(g.week+1)%3])
@@ -1102,29 +1106,46 @@ extension Tests {
                         food+=life.food.foodPlan.grosz
                         fun+=life.entertainment.entertainmentPlan.grosz
                         let h=Int((Double(t*price)/Double(days)).rounded())
+                        let ins=monthlyIns>0 ? (monthlyIns*t+days/2)/days : 0
                         let loan=200000*m+Int((Double(t*200000)/Double(days)).rounded())
+                        let expectedCar=option == .easy ? 0 : option == .medium ? g.finishedShifts*7000 : loan
+                        let monthNet=g.net-monthStartNet
+                        let monthCar=expectedCar-monthStartCar
+                        let monthBase=monthNet-monthCar-ins
+                        if t==days {
+                            taxDone+=Rules.incomeTax(base:monthBase)
+                        }
                         precondition(l.closedDays==n && l.housingGrosz==rent+h && l.foodGrosz==food && l.entertainmentGrosz==fun)
-                        precondition(y.vehicleCostGrosz==(option == .easy ? 0 : option == .medium ? g.finishedShifts*7000 : loan))
+                        precondition(y.vehicleCostGrosz==expectedCar)
+                        precondition(y.insuranceGrosz==insDone+ins && y.taxGrosz==taxDone)
                         precondition(y.netGrosz==g.net && y.revenueGrosz==g.revenue && y.fuelGrosz==g.cost && y.feesGrosz==g.fees)
-                        precondition(l.disposableBalanceGrosz==g.net-y.vehicleCostGrosz!-rent-h-food-fun)
+                        precondition(l.disposableBalanceGrosz==g.net-expectedCar-(insDone+ins)-taxDone-rent-h-food-fun)
                         precondition(y.minutes==g.totalMinutes && y.rides==g.log.count && y.endEnergyPercent==g.energy && y.endFatigue==g.fatigue)
-                        if t<days {precondition(g.month.living!.housingGrosz==h)}
+                        if t<days {
+                            precondition(g.month.living!.housingGrosz==h && g.month.insuranceGrosz==ins && g.month.taxGrosz==0)
+                            precondition(g.estimatedMonthTaxGrosz==Rules.incomeTax(base:monthBase))
+                        }
                         if i==6 {precondition(g.energy==g.traces.last!.energyAfterSleep && g.fatigue==g.traces.last!.fatigueAfterSleep)}
                     }
                     precondition(g==week && g.weeks.last!.living!.housingGrosz==price/(days/7))
+                    precondition(g.weeks.last!.insuranceGrosz==monthlyIns/(days/7))
                 }
                 rent+=price
+                insDone+=monthlyIns
                 let month=g.months[m]
                 precondition(month.living!.closedDays==days && month.living!.housingGrosz==price)
+                precondition(month.insuranceGrosz==monthlyIns)
+                precondition(month.taxGrosz==Rules.incomeTax(base:month.netGrosz-month.vehicleCostGrosz!-monthlyIns))
                 if option == .hard {precondition(month.vehicleCostGrosz==200000)}
-                precondition(g.year==Summary(parts:g.months))
+                precondition(g.year==Summary(parts:g.months) && g.year==Summary(parts:g.weeks))
             }
             precondition(g.done && n==364 && g.finishedShifts==260 && g.weeks.count==52 && g.months.count==12)
+            precondition(g.year.insuranceGrosz==monthlyIns*12 && g.year.taxGrosz==taxDone && g.estimatedMonthTaxGrosz==0)
             let closed=g
             g.simulateDay();g.simulateWeek();g.finish();g.startToday()
             precondition(g==closed)
             let result=Result(g,date:date)!
-            precondition(result.year==g.year && result.monthlyHousing==g.housingHistory && Score(result)?.date==date)
+            precondition(result.version=="0.28" && result.year==g.year && result.monthlyHousing==g.housingHistory && Score(result)?.date==date)
             try result.save(in:folder)
             try result.save(in:folder)
             g.reset()
@@ -1152,7 +1173,8 @@ extension Tests {
             let r=Result(g,date:date)!
             let l=r.year!.living!
             precondition(g.finishedShifts==0 && l.housingGrosz==3600000 && l.foodGrosz==2912000 && l.entertainmentGrosz==728000)
-            precondition(l.disposableBalanceGrosz==(i<12 ? -9640000 : -7240000))
+            precondition(r.year!.taxGrosz==0 && r.year!.insuranceGrosz==(i<12 ? 360000 : i==12 ? 0 : 240000))
+            precondition(l.disposableBalanceGrosz==(i<12 ? -10000000 : i==12 ? -7240000 : -7480000))
             try r.save(in:folder)
             if i<12 { ids.append(r.id.uuidString) }
             if i==0 {
@@ -1416,32 +1438,207 @@ extension Tests {
         precondition(sNormal.begin(canSimulate:!gNormal.done,now:tN+10) == .ignored)
         precondition(sSkip.begin(canSimulate:!gSkip.done,now:tS+10) == .ignored)
         precondition(sTest.begin(canSimulate:!gTest.done,now:0) == .ignored)
-        precondition(rNormal!.version=="0.26" && rSkip!.version=="0.26" && rTest!.version=="0.26")
+        precondition(rNormal!.version=="0.28" && rSkip!.version=="0.28" && rTest!.version=="0.28")
         precondition(rNormal!.year==rSkip!.year && rSkip!.year==rTest!.year)
         let savedFiles=try FileManager.default.contentsOfDirectory(atPath:folder.path)
         precondition(savedFiles.count==3)
+        print("OK: v0.26 daily summaries, 15s/Skip/test WeekSimulation, anti-double-execution, single save")
+    }
+}
 
-        // 4. v0.25 & v0.26 ranking compatibility
-        let compatFolder=folder.appendingPathComponent("compat")
-        try FileManager.default.createDirectory(at:compatFolder,withIntermediateDirectories:true)
-        try rNormal!.save(in:compatFolder) // v0.26 Medium
-        // Create an identical valid v0.25 annual record with a different UUID and higher/equal balance
-        var v25Dict=try JSONSerialization.jsonObject(with:JSONEncoder().encode(rSkip!)) as! [String:Any]
-        v25Dict["version"]="0.25"
-        let v25ID=UUID()
-        v25Dict["id"]=v25ID.uuidString
-        try JSONSerialization.data(withJSONObject:v25Dict).write(to:compatFolder.appendingPathComponent(v25ID.uuidString+".json"))
-        // Unsupported future version 0.27 should be ignored
-        var v27Dict=v25Dict
-        v27Dict["version"]="0.27"
-        let v27ID=UUID()
-        v27Dict["id"]=v27ID.uuidString
-        try JSONSerialization.data(withJSONObject:v27Dict).write(to:compatFolder.appendingPathComponent(v27ID.uuidString+".json"))
+extension Tests {
+    static func v028Tests() throws {
+        // 1. Tax rate & half-up rounding on negative, zero, and positive monthly bases.
+        precondition(Rules.taxRatePercent == 12)
+        for neg in [-10_000_000, -30_000, -100, -1, 0] {
+            precondition(Rules.incomeTax(base:neg) == 0)
+        }
+        for (base, expected) in [(1,0),(4,0),(5,1),(8,1),(12,1),(13,2),(20,2),(21,3),(25,3),(29,3),(30,4),(50,6),(100,12),(10_000,1_200),(123_456,14_815)] {
+            precondition(Rules.incomeTax(base:base) == expected)
+        }
+        for base in 1...10_000 {
+            let halfUp = Int((Double(base) * 0.12).rounded(.toNearestOrAwayFromZero))
+            precondition(Rules.incomeTax(base:base) == halfUp)
+        }
 
-        let loaded=try Score.load(in:compatFolder)
-        precondition(loaded.count==2)
-        precondition(Set(loaded.map(\.id))==Set([rNormal!.id,v25ID]))
-        precondition(Score.top(loaded,for:.medium).count==2)
-        print("OK: v0.26 daily summaries, 15s/Skip/test WeekSimulation, anti-double-execution, single save, 0.25/0.26 ranking")
+        // 2. Insurance constants and exact daily/weekly/monthly/annual accrual (28 & 35 day months, no drift, no 13th charge).
+        precondition(Vehicle.easyInsuranceGrosz == 20_000 && Vehicle.hardInsuranceGrosz == 30_000)
+        precondition(Vehicle.easy.monthlyInsuranceGrosz == 20_000)
+        precondition(Vehicle.medium.monthlyInsuranceGrosz == 0)
+        precondition(Vehicle.hard.monthlyInsuranceGrosz == 30_000)
+        for vehicle in Vehicle.allCases {
+            var annualSum = 0
+            for weeksInMonth in GameCalendar.lengths {
+                let period = weeksInMonth * 7
+                var dailySum = 0
+                for d in 0..<period {
+                    let step = vehicle.insuranceCost(days:1, period:period, offset:d)
+                    dailySum += step
+                    precondition(dailySum == vehicle.insuranceCost(days:d+1, period:period, offset:0))
+                }
+                var weeklySum = 0
+                for w in 0..<weeksInMonth {
+                    let weekStep = vehicle.insuranceCost(days:7, period:period, offset:w*7)
+                    weeklySum += weekStep
+                    precondition(weekStep == vehicle.monthlyInsuranceGrosz / weeksInMonth)
+                }
+                precondition(dailySum == vehicle.monthlyInsuranceGrosz && weeklySum == vehicle.monthlyInsuranceGrosz)
+                annualSum += dailySum
+            }
+            let expectedAnnual = vehicle == .easy ? 240_000 : vehicle == .medium ? 0 : 360_000
+            precondition(annualSum == expectedAnnual)
+        }
+
+        // 3. Zero-work full year: Easy 2400 PLN, Medium 0 PLN, Hard 3600 PLN insurance, 0 tax in all 12 months.
+        for vehicle in Vehicle.allCases {
+            var g = Game(yearSeed:901, weatherSeed:902, forecastSeed:903, demandSeed:904)
+            g.setVehicle(vehicle)
+            for _ in 0..<52 {
+                for d in 0..<7 { g.setPlan(.off, on:d) }
+                g.simulateWeek()
+            }
+            precondition(g.done && g.months.count == 12 && g.weeks.count == 52)
+            let expectedIns = vehicle == .easy ? 240_000 : vehicle == .medium ? 0 : 360_000
+            let expectedCar = vehicle == .hard ? 2_400_000 : 0
+            precondition(g.year.insuranceGrosz == expectedIns)
+            precondition(g.year.vehicleCostGrosz == expectedCar)
+            precondition(g.year.taxGrosz == 0 && g.estimatedMonthTaxGrosz == 0)
+            precondition(g.months.allSatisfy { $0.insuranceGrosz == vehicle.monthlyInsuranceGrosz && $0.taxGrosz == 0 })
+            precondition(g.weeks.allSatisfy { $0.taxGrosz == 0 })
+            precondition(g.year.living!.disposableBalanceGrosz == -expectedCar - expectedIns - 7_240_000)
+            precondition(g.year == Summary(parts:g.months) && g.year == Summary(parts:g.weeks))
+        }
+
+        // 4. No loss carry-forward across months + single month-end calculation (not weekly) + forecast separation.
+        do {
+            var g = Game(yearSeed:555, weatherSeed:666, forecastSeed:777, demandSeed:888)
+            g.setVehicle(.hard) // 2000 car + 300 ins per month -> easy to trigger negative/positive months
+            // Month 1 (W1-W4): zero work -> taxable base = -230_000 -> tax = 0
+            for _ in 0..<4 {
+                for d in 0..<7 { g.setPlan(.off, on:d) }
+                g.simulateWeek()
+            }
+            precondition(g.months.count == 1)
+            let m1Base = g.months[0].netGrosz - g.months[0].vehicleCostGrosz! - g.months[0].insuranceGrosz!
+            precondition(m1Base == -230_000 && g.months[0].taxGrosz == 0 && g.year.taxGrosz == 0)
+
+            // Month 2 (W5-W8): work ONLY in W5 (5 morning shifts), then rest W6-W8!
+            // Weekly naive tax on W5 alone would overtax compared to the full month base after W6-W8 loan+ins.
+            g.simulateWeek() // W5: default 5 mornings
+            let w5 = g.weeks[4]
+            let w5Base = w5.netGrosz - w5.vehicleCostGrosz! - w5.insuranceGrosz!
+            precondition(w5Base > 0 && w5.taxGrosz == 0) // NOT taxed at week end!
+            precondition(g.month.taxGrosz == 0 && g.estimatedMonthTaxGrosz == Rules.incomeTax(base:w5Base))
+            // Disposable balance during open month must NOT deduct estimatedMonthTaxGrosz!
+            precondition(g.month.living!.disposableBalanceGrosz == g.month.netGrosz - g.month.vehicleCostGrosz! - g.month.insuranceGrosz! - g.month.living!.totalLivingCostsGrosz)
+            for _ in 0..<3 {
+                for d in 0..<7 { g.setPlan(.off, on:d) }
+                g.simulateWeek()
+            }
+            precondition(g.months.count == 2)
+            let m2 = g.months[1]
+            let m2Base = m2.netGrosz - m2.vehicleCostGrosz! - m2.insuranceGrosz!
+            let m2Tax = Rules.incomeTax(base:m2Base)
+            // W5..W7 have tax 0; W8 carries the single month-end settlement
+            precondition(g.weeks[4].taxGrosz == 0 && g.weeks[5].taxGrosz == 0 && g.weeks[6].taxGrosz == 0 && g.weeks[7].taxGrosz == m2Tax)
+            precondition(m2.taxGrosz == m2Tax && m2Tax < Rules.incomeTax(base:w5Base))
+
+            // Months 3..12: full default work -> strong positive months; verify NO loss carry-forward from Month 1!
+            while !g.done { g.simulateWeek() }
+            precondition(g.months.count == 12)
+            let sumMonthlyTax = g.months.reduce(0) { acc, m in
+                let b = m.netGrosz - m.vehicleCostGrosz! - m.insuranceGrosz!
+                let t = Rules.incomeTax(base:b)
+                precondition(m.taxGrosz == t)
+                return acc + t
+            }
+            precondition(g.year.taxGrosz == sumMonthlyTax)
+            precondition(g.weeks.reduce(0) { $0 + $1.taxGrosz! } == sumMonthlyTax)
+            let annualBase = g.year.netGrosz - g.year.vehicleCostGrosz! - g.year.insuranceGrosz!
+            // Because Month 1 was negative (-230_000) and not carried forward, sum of 12 monthly taxes > 12% of annual base!
+            precondition(sumMonthlyTax > Rules.incomeTax(base:annualBase))
+        }
+
+        // 5. Separated 0.28 vs 0.25/0.26 leaderboards + legacy JSON decoding + tamper rejection.
+        let folder = URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
+            .appendingPathComponent(".build/v028-rank-"+UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:folder) }
+        try FileManager.default.createDirectory(at:folder, withIntermediateDirectories:true)
+        let date = Date(timeIntervalSinceReferenceDate:822000000)
+
+        for option in Vehicle.allCases {
+            var g = Game(yearSeed:300 + UInt64(Vehicle.allCases.firstIndex(of:option)!), weatherSeed:400, forecastSeed:500, demandSeed:600)
+            g.setVehicle(option)
+            while !g.done { g.simulateWeek() }
+            let r28 = Result(g, date:date)!
+            precondition(r28.version == "0.28")
+            try r28.save(in:folder)
+            let s28 = Score(r28)!
+            precondition(s28.board == .current && s28.balance == g.year.living!.disposableBalanceGrosz)
+
+            // Craft valid legacy 0.25 and 0.26 JSON records (without insuranceGrosz/taxGrosz, pre-0.28 disposable formula)
+            func writeLegacy(version:String, deltaBalance:Int) throws -> UUID {
+                let legacyID = UUID()
+                var dict = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r28)) as! [String:Any]
+                dict["version"] = version
+                dict["id"] = legacyID.uuidString
+                func stripV28(_ summaryAny:Any) -> [String:Any] {
+                    var s = summaryAny as! [String:Any]
+                    let ins = (s.removeValue(forKey:"insuranceGrosz") as? Int) ?? 0
+                    let tax = (s.removeValue(forKey:"taxGrosz") as? Int) ?? 0
+                    if var living = s["living"] as? [String:Any] {
+                        let oldDisp = living["disposableBalanceGrosz"] as! Int
+                        living["disposableBalanceGrosz"] = oldDisp + ins + tax + deltaBalance
+                        s["living"] = living
+                    }
+                    return s
+                }
+                if deltaBalance == 0 {
+                    dict["weeks"] = (dict["weeks"] as! [Any]).map(stripV28)
+                    dict["months"] = (dict["months"] as! [Any]).map(stripV28)
+                    dict["month"] = stripV28(dict["month"]!)
+                    dict["year"] = stripV28(dict["year"]!)
+                }
+                let data = try JSONSerialization.data(withJSONObject:dict)
+                try data.write(to:folder.appendingPathComponent(legacyID.uuidString+".json"))
+                return legacyID
+            }
+            let id25 = try writeLegacy(version:"0.25", deltaBalance:0)
+            let id26 = try writeLegacy(version:"0.26", deltaBalance:0)
+            // Legacy JSON decodes cleanly with nil insurance/tax
+            let dec25 = try JSONDecoder().decode(Result.self, from:Data(contentsOf:folder.appendingPathComponent(id25.uuidString+".json")))
+            let dec26 = try JSONDecoder().decode(Result.self, from:Data(contentsOf:folder.appendingPathComponent(id26.uuidString+".json")))
+            precondition(dec25.year!.insuranceGrosz == nil && dec25.year!.taxGrosz == nil && Score(dec25)?.board == .legacy)
+            precondition(dec26.year!.insuranceGrosz == nil && dec26.year!.taxGrosz == nil && Score(dec26)?.board == .legacy)
+
+            // Unsupported 0.27 must be ignored
+            var v27Dict = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r28)) as! [String:Any]
+            v27Dict["version"] = "0.27"
+            v27Dict["id"] = UUID().uuidString
+            let v27 = try JSONDecoder().decode(Result.self, from:JSONSerialization.data(withJSONObject:v27Dict))
+            precondition(Score(v27) == nil)
+
+            // Tampered 0.28 (missing tax or wrong tax) must be rejected
+            var badDict = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r28)) as! [String:Any]
+            badDict["id"] = UUID().uuidString
+            var badYear = badDict["year"] as! [String:Any]
+            badYear.removeValue(forKey:"taxGrosz")
+            badDict["year"] = badYear
+            let bad28 = try JSONDecoder().decode(Result.self, from:JSONSerialization.data(withJSONObject:badDict))
+            precondition(Score(bad28) == nil)
+        }
+
+        let allScores = try Score.load(in:folder)
+        precondition(allScores.count == 9) // 3 levels × (0.28 + 0.25 + 0.26)
+        for option in Vehicle.allCases {
+            let cur = Score.top(allScores, for:option, board:.current)
+            let leg = Score.top(allScores, for:option, board:.legacy)
+            precondition(cur.count == 1 && cur.allSatisfy { $0.board == .current })
+            precondition(leg.count == 2 && leg.allSatisfy { $0.board == .legacy })
+            precondition(Set(cur.map(\.id)).isDisjoint(with:Set(leg.map(\.id))))
+            // Legacy pre-tax/pre-insurance balance is strictly higher than 0.28 on working years
+            precondition(leg[0].balance > cur[0].balance)
+        }
+        print("OK: v0.28 12% monthly tax, half-up, insurance 200/0/300, no loss carry-forward, forecast separation, 0.28 vs 0.25-0.26 rankings")
     }
 }

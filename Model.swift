@@ -59,6 +59,10 @@ extension Tier {
 enum Rules {
     static let billingPeriodDays=28
     static let limit=480
+    static let taxRatePercent=12
+    static func incomeTax(base:Int) -> Int {
+        base > 0 ? (base * taxRatePercent + 50) / 100 : 0
+    }
     static func fatigueGain(_ spent:Double) -> Double { spent/10 + 0.15*max(0,spent-50) }
     static func beforeSleep(fatigue:Double, spent:Double) -> Double {
         min(100,max(0,fatigue+fatigueGain(spent)))
@@ -115,6 +119,21 @@ enum Vehicle: String, Codable, CaseIterable {
 
     static let rentalGrosz = 7000
     static let installmentGrosz = 200000
+    static let easyInsuranceGrosz = 20000
+    static let hardInsuranceGrosz = 30000
+
+    var monthlyInsuranceGrosz: Int {
+        switch self {
+        case .easy: return Self.easyInsuranceGrosz
+        case .medium: return 0
+        case .hard: return Self.hardInsuranceGrosz
+        }
+    }
+
+    func insuranceCost(days: Int, period:Int = Rules.billingPeriodDays, offset:Int = 0) -> Int {
+        guard monthlyInsuranceGrosz > 0 else { return 0 }
+        return GameCalendar.accrual(monthlyInsuranceGrosz,offset:offset,days:days,period:period)
+    }
 
     func cost(days: Int, shifts: Int, period:Int = Rules.billingPeriodDays, offset:Int = 0) -> Int {
         switch self {
@@ -135,6 +154,16 @@ struct Game:Equatable {
     var plannedVehicleGrosz: Int {
         let remaining = done ? 0 : plan[day...].filter { $0 != .off }.count + (monthStart + monthDays/7 - week)*5
         return vehicle.cost(days:monthDays, shifts:traces.filter{$0.week>monthStart}.count + remaining, period:monthDays)
+    }
+    var plannedInsuranceGrosz: Int {
+        annual ? vehicle.monthlyInsuranceGrosz : 0
+    }
+    var currentMonthTaxableGrosz: Int {
+        let m = month
+        return m.netGrosz - (m.vehicleCostGrosz ?? 0) - (m.insuranceGrosz ?? 0)
+    }
+    var estimatedMonthTaxGrosz: Int {
+        annual && !done ? Rules.incomeTax(base: currentMonthTaxableGrosz) : 0
     }
 
     static let defaultPlan:[Choice]=[.morning,.morning,.morning,.morning,.morning,.off,.off]
@@ -201,12 +230,16 @@ struct Game:Equatable {
     }
     var current:Summary {
         if done { return weeks[week-1] }
+        return weekSummary(taxGrosz: annual ? 0 : nil)
+    }
+    private func weekSummary(taxGrosz:Int?) -> Summary {
         let shifts=traces.filter{$0.week==week}
         let count=shifts.reduce(0){$0+$1.rides}
         let active=shift == nil ? 0 : log.reversed().prefix{$0.week==week && $0.day==day}.count
         return Summary(Array(log.suffix(count+active)), minutes:shifts.reduce(elapsed){$0+$1.minutes},
                        energy:energy, fatigue:fatigue, traces:shifts, closedDays:day, plans:[lifestyle],
-                       housing:housing,vehicle:vehicle,period:monthDays,offset:(week-1-monthStart)*7)
+                       housing:housing, vehicle:vehicle, period:monthDays, offset:(week-1-monthStart)*7,
+                       includeInsurance:annual, taxGrosz:taxGrosz)
     }
     static let days=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"]
     var worked=0, off=0, elapsed=0, idle=0
@@ -351,7 +384,16 @@ struct Game:Equatable {
         completed.append(choice)
         if choice == .off { off+=1 } else { worked+=1 }
         if day==7 {
-            let summary=current
+            let baseWeek=weekSummary(taxGrosz: annual ? 0 : nil)
+            let isMonthEnd=annual && (weeks.count+1 == monthStart + monthDays/7)
+            let summary:Summary
+            if isMonthEnd {
+                let fullMonth=Summary(parts:Array(weeks.dropFirst(monthStart)) + [baseWeek])
+                let taxableBase=fullMonth.netGrosz - (fullMonth.vehicleCostGrosz ?? 0) - (fullMonth.insuranceGrosz ?? 0)
+                summary=weekSummary(taxGrosz:Rules.incomeTax(base:taxableBase))
+            } else {
+                summary=baseWeek
+            }
             weeks.append(summary)
             worked=0
             off=0

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.28 PREVIEW — Own-car insurance, 12% monthly tax and swapped map/summaries layout
+
+- Add fictional own-car insurance accrued daily across 28/35-day months (12 monthly charges, no 13th charge): Easy PLN 200/month (PLN 2,400/year), Medium PLN 0 separately (included in rental), Hard PLN 300/month (PLN 3,600/year), applied even in zero-work months.
+- Add fictional 12% monthly income tax calculated once at the end of each of the 12 game months on positive monthly income after fuel, corporation fee, vehicle financing and insurance, before living costs (0 on zero/loss, half-up to whole grosz, no loss carry-forward across months). Separate current-month **Est. tax** preview from settled **Tax** so it is never deducted twice, and reconcile `Disposable = Taxi net − Car − Insurance − Tax − Living` across weeks, months and year.
+- Swap the lower dashboard panels: place the large static **Map** placeholder (with the 15s **Simulating** wait and **Skip** button) on the bottom left and compact, bidirectionally scrollable **Daily / Months / Weeks** summaries (with quick-scroll controls and no individual ride log) on the bottom right, while preserving symmetric Player and Weekly Calendar panels, 3 offers, car/fare info, cooldown guard, and `--test-mode` / `TAXI_TEST_MODE=1`.
+- Save annual reports as version `0.28` with optional `insuranceGrosz` and `taxGrosz` fields. Keep reading historical `0.25`/`0.26` files cleanly and separate `0.28` and `0.25–0.26` leaderboards in Local top 10 without mixing them. All other economic parameters, RNG, rides, weather, demand, energy and fatigue remain unchanged from 0.26. (v0.27 save/resume remains postponed.)
+
 ## 0.26 PREVIEW — Dashboard UX, daily ride summary and map placeholder
 
 - Replace the full historical ride log table in the UI with a compact daily summary aggregating actually completed rides (count, ride time, distance, revenue, fuel, corporation fee and taxi net) while keeping internal ride data, accounting and manual 3-offer driving unchanged.

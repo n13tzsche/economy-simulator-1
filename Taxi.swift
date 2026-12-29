@@ -13,7 +13,7 @@ enum AppConfig {
 
 @main struct Taxi:App {
     var body: some Scene {
-        Window("Taxi Simulator • 0.26 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }
+        Window("Taxi Simulator • 0.28 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }
             .defaultSize(width:1180,height:780)
     }
 }
@@ -56,6 +56,7 @@ struct Dashboard:View {
     @State private var finalResult:Result?
     @State private var scores=[Score]()
     @State private var rankingLevel=Vehicle.easy
+    @State private var rankingBoard=ScoreBoard.current
     @State private var history=0
     @State private var rankingError=false
 
@@ -98,6 +99,7 @@ struct Dashboard:View {
         saved=false
         saveError=nil
         scores=[]
+        rankingBoard = .current
         rankingError=false
         history=0
     }
@@ -125,6 +127,7 @@ struct Dashboard:View {
         if g.done && finalResult==nil {
             finalResult=Result(g)
             rankingLevel=g.vehicle
+            rankingBoard = .current
             history=1
             saveResult()
         }
@@ -161,9 +164,9 @@ struct Dashboard:View {
         run{$0.simulateWeek()}
     }
 
-    func row(_ label:String, _ value:Summary) -> some View {
+    func row(_ label:String, _ value:Summary, showEstimate:Bool = false, estimateGrosz:Int? = nil, taxTooltip:String? = nil) -> some View {
         GridRow {
-            Text(label)
+            Text(label).gridColumnAlignment(.leading)
             Text(String(value.rides))
             Text(time(value.minutes))
             Text(number(Double(value.distanceTenthsKm)/10,1))
@@ -173,8 +176,22 @@ struct Dashboard:View {
             Text(number(Double(value.netGrosz)/100)).foregroundColor(gold)
             Text(value.vehicleCostGrosz.map { number(Double($0)/100) } ?? "–")
             Text(value.afterVehicleGrosz.map { number(Double($0)/100) } ?? "–")
-            Text("\(Int(ceil(value.endEnergyPercent)))%")
-            Text(number(value.endFatigue,1)+"%")
+            Text(value.insuranceGrosz.map { number(Double($0)/100) } ?? "–")
+            Group {
+                if let tip = taxTooltip {
+                    Text(value.taxGrosz.map { number(Double($0)/100) } ?? "–").help(tip)
+                } else {
+                    Text(value.taxGrosz.map { number(Double($0)/100) } ?? "–")
+                }
+            }
+            if showEstimate {
+                if let est = estimateGrosz {
+                    Text(number(Double(est)/100)).foregroundStyle(.orange)
+                        .help("Current month 12% tax preview — settled once at month end, not deducted from Disposable yet.")
+                } else {
+                    Text("–").foregroundStyle(.secondary)
+                }
+            }
             if let costs=value.living {
                 Text(number(Double(costs.housingGrosz)/100))
                 Text(number(Double(costs.foodGrosz)/100))
@@ -182,88 +199,110 @@ struct Dashboard:View {
                 Text(number(Double(costs.totalLivingCostsGrosz)/100)).bold()
                 Text(number(Double(costs.disposableBalanceGrosz)/100)).foregroundStyle(gold)
             }
+            Text("\(Int(ceil(value.endEnergyPercent)))%")
+            Text(number(value.endFatigue,1)+"%")
         }
     }
 
-    func report(_ mode:Int) -> some View {
+    func periodGrid(_ mode:Int) -> some View {
         let monthly=g.months
-        return ScrollView(.horizontal) {
-            Grid(alignment:.trailing,horizontalSpacing:5,verticalSpacing:3){
-                GridRow {
-                    Text("Period").gridColumnAlignment(.leading)
-                    Text("Rides")
-                    Text("Hours")
-                    Text("Km")
-                    Text("Revenue")
-                    Text("Fuel")
-                    Text("Corp. fee")
-                    Text("Taxi net")
-                    Text("Car")
-                    Text("After car")
-                    Text("Energy")
-                    Text("Fatigue")
-                    Text("Housing")
-                    Text("Food")
-                    Text("Leisure")
-                    Text("Living")
-                    Text("Disposable")
-                }.foregroundStyle(.secondary)
-                if mode==1 {
-                    ForEach(monthly.indices,id:\.self) { i in
-                        row(String(Season.monthName(i+1).prefix(3)),monthly[i])
-                    }
-                } else if mode==2 {
-                    ForEach(g.weeks.indices,id:\.self) { i in row("W\(i+1)",g.weeks[i]) }
-                } else {
-                    if !g.done { row("W\(g.week)",g.current) }
-                    row(String(Season.monthName(g.monthIndex+1).prefix(3)),g.month)
-                    row("Year",g.year).bold()
+        let showEstimate = mode == 0 && !g.done
+        return Grid(alignment:.trailing,horizontalSpacing:5,verticalSpacing:3){
+            GridRow {
+                Text("Period").gridColumnAlignment(.leading).id("col_start")
+                Text("Rides")
+                Text("Hours")
+                Text("Km")
+                Text("Revenue")
+                Text("Fuel")
+                Text("Corp. fee")
+                Text("Taxi net")
+                Text("Car")
+                Text("After car")
+                Text("Ins.").id("col_tax")
+                Text("Tax")
+                if showEstimate {
+                    Text("Est. tax*")
+                        .help("Current month 12% tax preview — settled once at month end, not deducted from Disposable yet.")
                 }
-            }.font(.system(size:11)).lineLimit(1).fixedSize()
-        }.fixedSize(horizontal:false,vertical:true)
+                Text("Housing")
+                Text("Food")
+                Text("Leisure")
+                Text("Living")
+                Text("Disposable")
+                Text("Energy")
+                Text("Fatigue").id("col_end")
+            }.foregroundStyle(.secondary)
+            if mode==1 {
+                ForEach(monthly.indices,id:\.self) { i in
+                    row(String(Season.monthName(i+1).prefix(3)),monthly[i])
+                }
+            } else if mode==2 {
+                ForEach(g.weeks.indices,id:\.self) { i in
+                    let isMonthEnd = (i == g.weeks.count - 1 && g.done) ||
+                        (i + 1 < GameCalendar.monthsByWeek.count && GameCalendar.monthsByWeek[i] != GameCalendar.monthsByWeek[i + 1]) ||
+                        (i + 1 == GameCalendar.monthsByWeek.count)
+                    row("W\(i+1)",g.weeks[i],
+                        taxTooltip: isMonthEnd ? "Month-end 12% income tax settled on the closing week of the month." : "Monthly tax settles once at month end.")
+                }
+            } else {
+                if !g.done { row("W\(g.week)",g.current,showEstimate:showEstimate) }
+                row(String(Season.monthName(g.monthIndex+1).prefix(3)),g.month,
+                    showEstimate:showEstimate,
+                    estimateGrosz:g.done ? nil : g.estimatedMonthTaxGrosz)
+                row("Year",g.year,showEstimate:showEstimate).bold()
+            }
+        }.font(.system(size:11)).lineLimit(1).fixedSize()
     }
 
-    var dailyReport:some View {
+    func report(_ mode:Int) -> some View {
+        ScrollView(.horizontal,showsIndicators:true) {
+            periodGrid(mode).padding(.bottom,2)
+        }
+        .scrollIndicators(.visible)
+        .fixedSize(horizontal:false,vertical:true)
+    }
+
+    func dailyReport(compact:Bool) -> some View {
         let days=Array(g.dailySummaries.reversed())
         return Group {
             if days.isEmpty {
                 VStack {
                     Spacer(minLength:0)
                     Text("No completed rides yet. Start a shift and complete rides to see daily totals.")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     Spacer(minLength:0)
-                }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                }.frame(maxWidth:.infinity,maxHeight:.infinity).padding(.horizontal,8)
             } else {
-                ScrollView(.vertical) {
-                    ScrollView(.horizontal) {
-                        Grid(alignment:.trailing,horizontalSpacing:10,verticalSpacing:4) {
+                ScrollView([.vertical,.horizontal],showsIndicators:true) {
+                    Grid(alignment:.trailing,horizontalSpacing:compact ? 5 : 7,verticalSpacing:4) {
+                        GridRow {
+                            Text("Day").gridColumnAlignment(.leading)
+                            Text("Rides")
+                            Text(compact ? "Time" : "Ride time")
+                            Text("Km")
+                            Text(compact ? "Rev." : "Revenue")
+                            Text("Fuel")
+                            Text(compact ? "Fee" : "Corp. fee")
+                            Text("Net")
+                        }.font(.caption.bold()).foregroundStyle(.secondary)
+                        ForEach(days) { d in
                             GridRow {
-                                Text("Day").gridColumnAlignment(.leading)
-                                Text("Rides")
-                                Text("Ride time")
-                                Text("Km")
-                                Text("Revenue")
-                                Text("Fuel")
-                                Text("Corp. fee")
-                                Text("Taxi net")
-                            }.font(.caption.bold()).foregroundStyle(.secondary)
-                            ForEach(days) { d in
-                                GridRow {
-                                    Text("W\(d.week) · \(Game.days[d.day].prefix(3))").gridColumnAlignment(.leading)
-                                    Text(String(d.rides))
-                                    Text(time(d.minutes))
-                                        .help("Wait \(time(d.waitMinutes)) · Drive \(time(d.driveMinutes))")
-                                    Text(number(Double(d.distanceTenthsKm)/10,1))
-                                    Text(number(Double(d.revenueGrosz)/100))
-                                    Text(number(Double(d.fuelGrosz)/100))
-                                    Text(number(Double(d.feesGrosz)/100))
-                                    Text(number(Double(d.netGrosz)/100)).bold().foregroundStyle(gold)
-                                }.font(.system(size:11))
-                            }
-                        }.lineLimit(1).fixedSize().padding(.trailing,4)
-                    }
-                    .frame(maxWidth:.infinity,alignment:.leading)
-                }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                                Text("W\(d.week)·\(Game.days[d.day].prefix(3))").gridColumnAlignment(.leading)
+                                Text(String(d.rides))
+                                Text(time(d.minutes))
+                                    .help("Wait \(time(d.waitMinutes)) · Drive \(time(d.driveMinutes))")
+                                Text(number(Double(d.distanceTenthsKm)/10,1))
+                                Text(number(Double(d.revenueGrosz)/100))
+                                Text(number(Double(d.fuelGrosz)/100))
+                                Text(number(Double(d.feesGrosz)/100))
+                                Text(number(Double(d.netGrosz)/100)).bold().foregroundStyle(gold)
+                            }.font(.system(size:compact ? 10.5 : 11))
+                        }
+                    }.lineLimit(1).fixedSize().padding(.trailing,6).padding(.bottom,6)
+                }
+                .scrollIndicators(.visible)
+                .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
             }
         }
     }
@@ -384,6 +423,33 @@ struct Dashboard:View {
                     Text(money(costs.totalLivingCostsGrosz)+" / \(g.plannedCosts/100) PLN")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                HStack(spacing:8) {
+                    if !g.done {
+                        HStack(spacing:3) {
+                            Text("Est. tax").font(.caption).foregroundStyle(.secondary)
+                            Spacer(minLength:2)
+                            Text(money(g.estimatedMonthTaxGrosz)).font(.caption.bold()).foregroundStyle(.orange)
+                        }
+                        .help("Current month 12% tax preview — settled once at month end, not deducted yet.")
+                        HStack(spacing:3) {
+                            Text("Tax YTD").font(.caption).foregroundStyle(.secondary)
+                            Spacer(minLength:2)
+                            Text(money(g.year.taxGrosz ?? 0)).font(.caption.bold())
+                        }
+                        .help("Settled 12% monthly income tax deducted from disposable balance.")
+                    } else {
+                        HStack(spacing:3) {
+                            Text("Year ins.").font(.caption).foregroundStyle(.secondary)
+                            Spacer(minLength:2)
+                            Text(money(g.year.insuranceGrosz ?? 0)).font(.caption.bold())
+                        }
+                        HStack(spacing:3) {
+                            Text("Year tax").font(.caption).foregroundStyle(.secondary)
+                            Spacer(minLength:2)
+                            Text(money(g.year.taxGrosz ?? 0)).font(.caption.bold())
+                        }
+                    }
+                }.lineLimit(1)
                 HStack(spacing:12) {
                     HStack(spacing:4) {
                         Text("Month").font(.caption).foregroundStyle(.secondary)
@@ -510,7 +576,7 @@ struct Dashboard:View {
                         .frame(maxWidth:.infinity)
                 }
                 .buttonStyle(.bordered).controlSize(.mini).disabled(true)
-                .accessibilityLabel("Change car or fare, unavailable in 0.26 PREVIEW")
+                .accessibilityLabel("Change car or fare, unavailable in 0.28 PREVIEW")
                 .help("Mid-year car and fare changes are planned for a future version.")
             }
             .padding(.horizontal,8).padding(.vertical,5)
@@ -579,6 +645,14 @@ struct Dashboard:View {
         }
     }
 
+    func vehicleHelp(_ option:Vehicle) -> String {
+        switch option {
+        case .easy: return "Own car · No financing charge · Own-car insurance \(Vehicle.easyInsuranceGrosz/100) PLN/month"
+        case .medium: return "Rental \(Vehicle.rentalGrosz/100) PLN/shift · Insurance included in rental (0 separate)"
+        case .hard: return "Loan \(Vehicle.installmentGrosz/100) PLN/month · Own-car insurance \(Vehicle.hardInsuranceGrosz/100) PLN/month"
+        }
+    }
+
     var header:some View {
         HStack {
             HStack(spacing:9) {
@@ -603,13 +677,20 @@ struct Dashboard:View {
                                     .background(g.vehicle == option ? gold : Color.gray.opacity(0.25),in:RoundedRectangle(cornerRadius:5))
                             }.buttonStyle(.plain).disabled(busy)
                              .accessibilityValue(g.vehicle == option ? "Selected":"")
+                             .help(vehicleHelp(option))
                         }
                     }
                 } else {
                     Label(g.vehicle.rawValue+" · "+vehicleTerms(g.vehicle),systemImage:"lock.fill").bold()
+                        .help(vehicleHelp(g.vehicle))
                 }
-                Text("Car / month · "+money(g.month.vehicleCostGrosz ?? 0)+" accrued · "+money(g.plannedVehicleGrosz)+" planned")
-                    .font(.caption).foregroundStyle(.secondary)
+                if g.done {
+                    Text("Year · Car \(money(g.year.vehicleCostGrosz ?? 0)) · Ins \(money(g.year.insuranceGrosz ?? 0)) · Tax \(money(g.year.taxGrosz ?? 0))")
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                } else {
+                    Text("Car/mo \(number(Double(g.month.vehicleCostGrosz ?? 0)/100))/\(g.plannedVehicleGrosz/100) · Ins/mo \(number(Double(g.month.insuranceGrosz ?? 0)/100))/\(g.plannedInsuranceGrosz/100) · Est. tax \(money(g.estimatedMonthTaxGrosz))")
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
             }.frame(maxWidth:.infinity)
             VStack(alignment:.trailing,spacing:1) {
                 if !g.done {
@@ -627,7 +708,7 @@ struct Dashboard:View {
         }.frame(height:48)
     }
 
-    func mapPanel(width:CGFloat) -> some View {
+    var mapPanel:some View {
         VStack(alignment:.leading,spacing:6) {
             HStack {
                 Label("Map",systemImage:"map").font(.headline)
@@ -653,10 +734,12 @@ struct Dashboard:View {
                     context.stroke(grid, with: .color(.white.opacity(0.05)), lineWidth: 1)
 
                     var roads = Path()
-                    roads.move(to: CGPoint(x: 0, y: size.height * 0.32))
+                    roads.move(to: CGPoint(x: 0, y: size.height * 0.30))
                     roads.addLine(to: CGPoint(x: size.width, y: size.height * 0.44))
-                    roads.move(to: CGPoint(x: size.width * 0.28, y: 0))
-                    roads.addLine(to: CGPoint(x: size.width * 0.42, y: size.height))
+                    roads.move(to: CGPoint(x: 0, y: size.height * 0.72))
+                    roads.addLine(to: CGPoint(x: size.width, y: size.height * 0.62))
+                    roads.move(to: CGPoint(x: size.width * 0.24, y: 0))
+                    roads.addLine(to: CGPoint(x: size.width * 0.36, y: size.height))
                     roads.move(to: CGPoint(x: size.width * 0.68, y: 0))
                     roads.addLine(to: CGPoint(x: size.width * 0.58, y: size.height))
                     context.stroke(roads, with: .color(gold.opacity(0.14)), lineWidth: 1.5)
@@ -674,12 +757,12 @@ struct Dashboard:View {
                             .help("Finish waiting and run the weekly simulation now")
                     } else {
                         Text("Map area reserved").font(.callout.bold())
-                        Text("Static placeholder · No live map in 0.26 PREVIEW")
+                        Text("Static placeholder · No live map in 0.28 PREVIEW")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 .multilineTextAlignment(.center)
-                .padding(.horizontal,12).padding(.vertical,8)
+                .padding(.horizontal,14).padding(.vertical,9)
                 .background(Color(red:0.075,green:0.095,blue:0.13).opacity(0.88),in:RoundedRectangle(cornerRadius:8))
                 .overlay(RoundedRectangle(cornerRadius:8).stroke(.white.opacity(0.10),lineWidth:1))
             }
@@ -693,8 +776,60 @@ struct Dashboard:View {
             }
         }
         .padding(10)
-        .frame(minWidth:width,maxWidth:width,maxHeight:.infinity,alignment:.topLeading)
+        .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
         .background(.white.opacity(0.055),in:RoundedRectangle(cornerRadius:12))
+    }
+
+    func summaryPanel(width:CGFloat) -> some View {
+        let compact = width < 380
+        return ScrollViewReader { scrollProxy in
+            VStack(alignment:.leading,spacing:5) {
+                Picker("Summaries",selection:$history) {
+                    Text("Daily (\(g.dailySummaries.count))").tag(0)
+                    Text("Months (\(g.months.count))").tag(1)
+                    Text("Weeks (\(g.weeks.count))").tag(2)
+                }.labelsHidden().pickerStyle(.segmented).frame(maxWidth:.infinity)
+                HStack(spacing:4) {
+                    Text(history == 0
+                         ? "Completed rides by day (PLN)"
+                         : history == 1
+                         ? "Completed months (PLN)"
+                         : "Weeks · Tax at month end")
+                        .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    Spacer(minLength:2)
+                    if history != 0 && ((history == 1 && !g.months.isEmpty) || (history == 2 && !g.weeks.isEmpty)) {
+                        HStack(spacing:3) {
+                            Button("◀") { scrollProxy.scrollTo("col_start", anchor: .leading) }
+                                .help("Scroll to Period & Revenue")
+                            Button("Ins/Tax") { scrollProxy.scrollTo("col_tax", anchor: .center) }
+                                .help("Scroll to Insurance & Tax columns")
+                            Button("▶") { scrollProxy.scrollTo("col_end", anchor: .trailing) }
+                                .help("Scroll to Living, Disposable & Fatigue")
+                        }
+                        .buttonStyle(.bordered).controlSize(.mini).font(.caption2)
+                    }
+                }
+                if history == 0 {
+                    dailyReport(compact:compact)
+                } else if (history == 1 && g.months.isEmpty) || (history == 2 && g.weeks.isEmpty) {
+                    VStack {
+                        Spacer(minLength:0)
+                        Text(history == 1 ? "No completed months yet." : "No completed weeks yet.")
+                            .font(.callout).foregroundStyle(.secondary)
+                        Spacer(minLength:0)
+                    }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                } else {
+                    ScrollView([.vertical,.horizontal],showsIndicators:true) {
+                        periodGrid(history).padding(.trailing,6).padding(.bottom,6)
+                    }
+                    .scrollIndicators(.visible)
+                    .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                }
+            }
+            .padding(10)
+            .frame(minWidth:width,maxWidth:width,maxHeight:.infinity,alignment:.topLeading)
+            .background(.white.opacity(0.055),in:RoundedRectangle(cornerRadius:12))
+        }
     }
 
     @ViewBuilder var actions:some View {
@@ -718,15 +853,18 @@ struct Dashboard:View {
                 Text(result.file(in:Result.folder).path).font(.caption).textSelection(.enabled)
             }
             if saved {
-                HStack {
-                    Text("Local top 10 · Year balance").bold()
+                HStack(spacing:8) {
+                    Text("Local top 10").bold()
+                    Picker("Rules",selection:$rankingBoard) {
+                        ForEach(ScoreBoard.allCases,id:\.self) { board in Text(board.rawValue).tag(board) }
+                    }.labelsHidden().pickerStyle(.segmented).frame(width:140)
                     Picker("Level",selection:$rankingLevel) {
                         ForEach(Vehicle.allCases,id:\.self) { level in Text(level.rawValue).tag(level) }
-                    }.labelsHidden().pickerStyle(.segmented).frame(width:235)
+                    }.labelsHidden().pickerStyle(.segmented).frame(width:210)
                 }
-                let leaders=Score.top(scores,for:rankingLevel)
+                let leaders=Score.top(scores,for:rankingLevel,board:rankingBoard)
                 if rankingError { Text("Could not read local results.") }
-                else if leaders.isEmpty { Text("No completed years for this level.") }
+                else if leaders.isEmpty { Text("No completed \(rankingBoard.rawValue) years for this level.").font(.caption).foregroundStyle(.secondary) }
                 LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:3) {
                     ForEach(Array(leaders.enumerated()),id:\.element.id) { index,score in
                         HStack {
@@ -763,36 +901,26 @@ struct Dashboard:View {
                     }
                 }.fixedSize(horizontal:false,vertical:true)
                 if !notice.isEmpty { Text(notice).foregroundColor(gold).font(.caption) }
-                report(0)
+                VStack(alignment:.leading,spacing:2) {
+                    HStack {
+                        Text("Live totals (PLN) · Disposable = Taxi net − Car − Ins. − Tax − Living")
+                            .font(.caption2).foregroundStyle(.secondary)
+                        Spacer()
+                        if !g.done {
+                            Text("*Est. tax: current month 12% preview (not deducted until month end)")
+                                .font(.caption2).foregroundStyle(.orange.opacity(0.9))
+                        }
+                    }.lineLimit(1)
+                    report(0)
+                }
                 Divider()
                 HStack(alignment:.top,spacing:gap) {
-                    VStack(alignment:.leading,spacing:6) {
-                        HStack {
-                            Picker("History",selection:$history) {
-                                Text("Daily (\(g.dailySummaries.count))").tag(0)
-                                Text("Months (\(g.months.count))").tag(1)
-                                Text("Weeks (\(g.weeks.count))").tag(2)
-                            }.labelsHidden().pickerStyle(.segmented).frame(width:310)
-                            Spacer()
-                            Text(history == 0 ? "PLN · Aggregated completed rides" : "PLN · Completed periods · Closing energy/fatigue")
-                                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                        if history == 0 {
-                            dailyReport
-                        } else {
-                            ScrollView(.vertical) { report(history) }
-                                .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-                        }
-                    }
-                    .padding(10)
-                    .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-                    .background(.white.opacity(0.055),in:RoundedRectangle(cornerRadius:12))
-
-                    mapPanel(width:sideWidth)
+                    mapPanel
+                    summaryPanel(width:sideWidth)
                 }
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
                 HStack {
-                    Text("8 L/100 km at 6.50 PLN/L   •   Corporation fee: 10%   •   Fictional rates").foregroundStyle(.secondary)
+                    Text("8 L/100 km · 6.50 PLN/L · Corp. fee 10% · Tax 12%/mo · Ins. 200/0/300 PLN/mo · Fictional rates").foregroundStyle(.secondary)
                     Spacer()
                     Button("Weather info"){showSource.toggle()}
                         .popover(isPresented:$showSource){

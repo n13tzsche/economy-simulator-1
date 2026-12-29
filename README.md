@@ -1,6 +1,6 @@
-# Economy Simulator #1 — Taxi 0.26 PREVIEW
+# Economy Simulator #1 — Taxi 0.28 PREVIEW
 
-Open **Taxi 0.26 PREVIEW.app** on macOS. Play one January–December game year of 52 Monday-to-Sunday weeks (364 days). Each quarter follows a 4/4/5-week calendar. March, June, September and December have 35 days. The other eight months have 28. Energy, fatigue, finances and ride history carry across boundaries. Each week starts with morning shifts on weekdays and a free weekend.
+Open **Taxi 0.28 PREVIEW.app** on macOS. Play one January–December game year of 52 Monday-to-Sunday weeks (364 days). Each quarter follows a 4/4/5-week calendar. March, June, September and December have 35 days. The other eight months have 28. Energy, fatigue, finances and ride history carry across boundaries. Each week starts with morning shifts on weekdays and a free weekend.
 
 ## Plan your week
 
@@ -29,23 +29,27 @@ Command–Return and both simulations take the first feasible ride from the top,
 
 The **Daily** summary aggregates actually completed rides per day (rides, ride time, distance, revenue, fuel, corporation fees and taxi net) without listing individual historical rides in the UI. Internal ride records and accounting are unchanged. Taxi net is revenue less fuel and corporation fees. All economic parameters are fictional.
 
-## Vehicle financing
+## Vehicle financing, insurance and monthly tax
 
-Choose in the header before starting work or closing day one. The choice locks for the year. New games default to Easy. Each level fixes the car and fare class together. Fuel consumption and the 10% corporation fee rate are shared. The center **Rides** panel shows the active car model and fare class along with a disabled placeholder for future mid-year car/fare changes (no change mechanics in 0.26 PREVIEW).
+Choose in the header before starting work or closing day one. The choice locks for the year. New games default to Easy. Each level fixes the car and fare class together. Fuel consumption and the 10% corporation fee rate are shared. The center **Rides** panel shows the active car model and fare class along with a disabled placeholder for future mid-year car/fare changes (no change, purchase or sale mechanics in 0.28 PREVIEW).
 
-| Level | Car | Fare | Multiplier |
-|---|---|---|---|
-| Easy | Toyota Yaris | Basic | 100% |
-| Medium | Toyota Corolla | Comfort | 105% |
-| Hard | Toyota Camry | Premium | 110% |
+| Level | Car | Fare | Multiplier | Financing | Own-car insurance |
+|---|---|---|---|---|---|
+| Easy | Toyota Yaris | Basic | 100% | None (own car) | PLN 200 / month (PLN 2,400 / year) |
+| Medium | Toyota Corolla | Comfort | 105% | PLN 70 / shift (rental) | PLN 0 separately (included in rental) |
+| Hard | Toyota Camry | Premium | 110% | PLN 2,000 / month (loan) | PLN 300 / month (PLN 3,600 / year) |
 
 Apply the class multiplier to the fare after weekday and weather adjustments. Apply any surge last. Round each step half up to whole grosz, then calculate and round the commission from the final price. Class affects all three offers equally in percentage terms. It leaves their order, availability and the automatic choice unchanged. Reports from 0.23 record vehicleModel and tariff. Earlier files retain their original amounts and omit both fields.
 
-- Easy — own car, no financing charge.
-- Medium — rent for PLN 70 per completed shift, including short shifts and shifts without rides. Days off are free. The monthly estimate counts shifts completed this month, the remaining weekly plan and five shifts per remaining week of this month. Only closed shifts accrue rent, at most PLN 18,200 per year.
-- Hard — PLN 2,000 every game month, including months without work. The charge is PLN 500 per week in four-week months and PLN 400 in five-week months. Twelve installments total PLN 24,000.
+- Easy — own car, no financing charge, plus PLN 200 own-car insurance every game month (including months with zero work). Twelve monthly charges total PLN 2,400.
+- Medium — rent for PLN 70 per completed shift, including short shifts and shifts without rides. Days off are free. Insurance is included in the rental (PLN 0 separately). The monthly estimate counts shifts completed this month, the remaining weekly plan and five shifts per remaining week of this month. Only closed shifts accrue rent, at most PLN 18,200 per year.
+- Hard — PLN 2,000 loan installment plus PLN 300 own-car insurance every game month, including months without work. Twelve charges total PLN 24,000 for the loan and PLN 3,600 for insurance.
 
-The header compares this month's accrued charges with the projected total. Car is the financing charge. After car equals Taxi net less Car. Reports store vehicle and optional weekly/monthly vehicleCostGrosz and afterVehicleGrosz. These fields are absent through 0.21.
+Both loan installments and own-car insurance accrue daily across 28- and 35-day months using cumulative half-up rounding (`GameCalendar.accrual`), with zero summation drift and exactly 12 monthly charges per year (no 13th charge). In 4-week months insurance is PLN 50/week (Easy) or PLN 75/week (Hard); in 5-week months it is PLN 40/week (Easy) or PLN 60/week (Hard).
+
+**Fictional monthly income tax (12%):** This is a simplified game mechanic, not a Polish tax or legal model. At the end of each of the 12 game months (on the closing Sunday of weeks 4, 8, 13, 17, 21, 26, 30, 34, 39, 43, 47 and 52), the game calculates 12% of the month's positive driver income after fuel, corporation fee, vehicle financing and insurance, and before living costs (`Taxi net − Car − Insurance`). On zero or negative monthly income, tax is 0. Losses do not carry forward across months. Tax is rounded half up to whole grosz once per month — never calculated separately per day or non-closing week — and recorded on the month-closing week so weekly, monthly and annual summaries reconcile exactly. During an open month, **Est. tax** displays a live 12% preview separately from settled **Tax** and is never deducted from disposable balance until month close.
+
+The header compares this month's accrued Car and Insurance charges against their monthly plan alongside the live **Est. tax** preview. Car is the financing charge; After car equals Taxi net less Car. Reports from 0.28 add optional `insuranceGrosz` and `taxGrosz` fields to weekly, monthly and annual summaries. Earlier files remain readable without backfilling.
 
 Future corporation design goal only: rental income plus commission should reach about 110–120% of the installment under representative utilization. Actual totals depend on shifts and fares.
 
@@ -65,9 +69,9 @@ Before the first shift or first day off each week, select food and entertainment
 
 The selected relief percentage scales the reduction in fatigue after work and on days off. Food changes only the base sleep recovery after work. Both daily charges apply on days off.
 
-Disposable balance equals After car minus accrued living costs. Negative balances do not affect work or recovery. Weekly and monthly JSON summaries keep netGrosz as taxi net and add a living object with closedDays and integer amounts in grosz. Housing first appeared in 0.21 and weeklyLifestyles in 0.20. Results from 0.17 lack the living object. Missing fields are never backfilled.
+Disposable balance equals `Taxi net − Car − Insurance − Tax − Living`. Negative balances do not affect work or recovery. Weekly and monthly JSON summaries keep netGrosz as taxi net and add a living object with closedDays and integer amounts in grosz. Housing first appeared in 0.21 and weeklyLifestyles in 0.20. Results from 0.17 lack the living object. Missing fields are never backfilled.
 
-Player (left) and Weekly Calendar (right) share equal width and height in a symmetric layout. Use **Rides** in the center to view the active car/fare, pick from three manual ride offers, start a shift, end the day or rest with Command–Return. Rest & next day processes one day off. On Sundays the same button starts the next week or finishes the year. When only rest days remain, Finish week or Finish year processes them in order. Weekly Calendar keeps simulation controls below the schedule. On Saturday with a free weekend, **Simulate week** processes both rest days and advances to Monday. The lower right reserves a static **Map** placeholder area with no animations or external map services.
+Player (left) and Weekly Calendar (right) share equal width and height in a symmetric layout. Use **Rides** in the center to view the active car/fare, pick from three manual ride offers, start a shift, end the day or rest with Command–Return. Rest & next day processes one day off. On Sundays the same button starts the next week or finishes the year. When only rest days remain, Finish week or Finish year processes them in order. Weekly Calendar keeps simulation controls below the schedule. On Saturday with a free weekend, **Simulate week** processes both rest days and advances to Monday. The lower left reserves a large static **Map** placeholder area (with no animations or external map services) displaying the weekly simulation countdown and **Skip** button; the lower right holds compact, scrollable **Daily**, **Months** and **Weeks** summaries (with quick-scroll controls for wide tables and no individual ride log).
 
 ## Energy and long-term fatigue
 
@@ -95,7 +99,7 @@ Dane Instytutu Meteorologii i Gospodarki Wodnej – Państwowego Instytutu Badaw
 
 ## Reports and local files
 
-The live table shows the current week, month and year to date. Switch between **Daily**, **Months** and **Weeks** in the lower left panel for aggregated daily rides and completed periods. Scroll for additional rows or columns. Hours in period summaries include waiting; daily ride time sums completed rides' wait and drive minutes. Money and activity accumulate. Energy and fatigue show closing values. Minimum energy uses the lowest reading across the period.
+The live table shows the current week, month and year to date, separating **Ins.**, settled **Tax**, and the open-month **Est. tax** preview. Switch between **Daily**, **Months** and **Weeks** in the lower right panel for aggregated daily rides and completed periods. Scroll vertically or horizontally (or use the quick-scroll buttons) for additional rows or columns. Hours in period summaries include waiting; daily ride time sums completed rides' wait and drive minutes. Money and activity accumulate. Energy and fatigue show closing values. Minimum energy uses the lowest reading across the period.
 
 The shifts array records each worked shift in order. Weeks start at 1 and weekdays at 0 (Monday). Each record includes shift type, elapsed minutes, completed rides, energy and fatigue at the start, before sleep and after sleep, and the closing reason (limit or exhausted). Weekly and monthly summaries include minimum energy and closing fatigue.
 
@@ -107,7 +111,7 @@ The annual JSON includes 364 days of actual weather, forecasts, demand and sched
 
 ## Local top 10
 
-Finish the last Sunday to save and verify your result. The leaderboard reads completed 0.25 and 0.26 years from the local results folder without rejecting compatible 0.25 annual files. Choose Easy, Medium or Hard to view the ten highest annual disposable balances in that class, including negative scores. Entries show the local completion date. A UUID counts once and breaks ties in ascending order. Older 28-day reports remain readable and are excluded. New game starts a fresh January.
+Finish the last Sunday to save and verify your result as version **0.28**. Because 0.28 introduces own-car insurance and the 12% monthly income tax, the local leaderboard keeps **0.28** and **0.25–0.26** legacy years on separate boards without mixing them, while preserving and reading all historical files cleanly. Choose the rules board (`0.28` or `0.25–0.26`) and level (`Easy`, `Medium`, or `Hard`) to view the ten highest annual disposable balances in that class, including negative scores. Entries show the local completion date. A UUID counts once and breaks ties in ascending order. Older 28-day reports remain readable and are excluded. New game starts a fresh January.
 
 ## Build and test
 
@@ -115,7 +119,7 @@ Use the macOS Command Line Tools from the project directory.
 
 ~~~sh
 sh build.sh
-open "Taxi 0.26 PREVIEW.app"
+open "Taxi 0.28 PREVIEW.app"
 swiftc -O -module-cache-path .cache Weather.swift Model.swift Results.swift Tests.swift -o .tests && ./.tests
 ~~~
 

@@ -1,4 +1,4 @@
-# Rejestr zmiennych • Taxi 0.26
+# Rejestr zmiennych • Taxi 0.28
 
 Jeden wiersz oznacza pole, profil albo regułę, także wpisaną wprost w funkcję. Typ przy funkcji oznacza wynik lub typ zmienianego stanu. Nazwy argumentów po init wskazują wejścia. Parametry obejmują fikcyjne ustawienia gry i syntetyczne rozkłady. Jedynymi pomiarami są wagi IMGW. RNG opisuje mechanizm losowania. Wartości po ukośniku dla Shift oznaczają rano / wieczór. Zakresy obustronnie domknięte poza zapisem ..<. Div oznacza dzielenie całkowite. Punkty energii i zmęczenia mają zakres 0…100.
 
@@ -20,6 +20,8 @@ Pomijamy lokalne liczniki, kolory, Weather.symbol, formatowanie, stan okien, kom
 | Model.swift | `Ride.fare` | POCHODNA | `Int` | gr | fullFare × farePercent dnia, potem × conditions.farePercent, × vehicle.profile.percent, na końcu × (100 + surgePercent). Każdy etap (kwota × procent + 50) div 100 |
 | Model.swift | `Ride.fee` | PARAMETR | `Int` | gr | prowizja 10% ceny końcowej, (fare + 5) div 10 |
 | Model.swift | `Ride.fuel` | POCHODNA | `Int` | gr | round(km × consumption × price), przeliczenia na grosze i na 100 km znoszą się |
+| Model.swift | `Rules.taxRatePercent` | PARAMETR | `Int` | % | 12 → fikcyjny miesięczny podatek od dodatniego dochodu kierowcy (po paliwie, prowizji, koszcie auta i ubezpieczeniu, przed kosztami życia) |
+| Model.swift | `Rules.incomeTax(base:)` | POCHODNA | `Int` | gr | dla podstawy > 0: (base × taxRatePercent + 50) div 100 (half-up), inaczej 0; naliczany raz na koniec każdego z 12 miesięcy bez przenoszenia strat |
 
 ## Koszty życia
 
@@ -46,7 +48,7 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Results.swift | `LivingCosts.foodGrosz` | POCHODNA | `Int` | gr | suma foodPlan.grosz × liczba zamkniętych dni danego tygodnia |
 | Results.swift | `LivingCosts.entertainmentGrosz` | POCHODNA | `Int` | gr | suma entertainmentPlan.grosz × liczba zamkniętych dni danego tygodnia |
 | Results.swift | `LivingCosts.totalLivingCostsGrosz` | POCHODNA | `Int` | gr | suma trzech kategorii, 0…173000 za tydzień, 0…790000 za miesiąc, 0…8696000 za rok |
-| Results.swift | `LivingCosts.disposableBalanceGrosz` | POCHODNA | `Int` | gr | Summary.afterVehicleGrosz − totalLivingCostsGrosz (do 0.21 od netGrosz), może być ujemne, bez wpływu na pracę i sen |
+| Results.swift | `LivingCosts.disposableBalanceGrosz` | POCHODNA | `Int` | gr | Summary.netGrosz − vehicleCostGrosz − insuranceGrosz − taxGrosz − totalLivingCostsGrosz (do 0.26 bez ubezpieczenia i podatku, do 0.21 od netGrosz), może być ujemne, bez wpływu na pracę i sen |
 | Results.swift | `Summary.living` | POCHODNA | `LivingCosts?` | okres | zestawienie tygodnia, miesiąca lub roku przy odczycie i zapisie, nil w starszym JSON 0.17 |
 
 ## Czas i kalendarz
@@ -56,7 +58,7 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Model.swift | `Rules.limit` | PARAMETR | `Int` | min | 480 → sufit pracy łącznie z oczekiwaniem |
 | Model.swift | `Shift.start` | PARAMETR | `Int` | h | 7 / 16 → początek zegara i identyfikacja taryfy |
 | Model.swift | `Game.days` | SYSTEMOWE | `[String]` | dni | Monday…Sunday, indeks 0…6 |
-| Model.swift | `Game.closeDay()` | PARAMETR | `Int` | dni | 7 → zamknięcie po niedzieli, zerowanie worked i off, nowy plan gdy gra trwa |
+| Model.swift | `Game.closeDay()` | PARAMETR | `Int` | dni | 7 → zamknięcie tygodnia po niedzieli; na tygodniu kończącym miesiąc (W4, W8, W13…W52) rozlicza jednorazowo miesięczny podatek `Rules.incomeTax` od pełnej podstawy miesiąca, zeruje worked i off, ustawia nowy plan gdy gra trwa |
 | Model.swift | `Game.done` | POCHODNA | `Bool` | — | weeks.count == lifestyles.count, po 52 tygodniach (4 w kontroli) blokuje dalsze działania |
 | Model.swift | `Game.week` | POCHODNA | `Int` | tydz. | min(weeks.count + 1, 52) |
 | Model.swift | `Game.day` | POCHODNA | `Int` | dzień | worked + off, chwilowo 7 przy zamykaniu, po finale 0 |
@@ -202,18 +204,27 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Results.swift | `Result.tariff` | STAN | `String?` | klasa | Kopia vehicle.profile.tariff na koniec gry, wcześniej niż 0.23 nil |
 | Model.swift | `Vehicle.rentalGrosz` | PARAMETR | `Int` | gr/zmianę | 7000 za zamkniętą zmianę, również krótką lub bez kursów |
 | Model.swift | `Vehicle.installmentGrosz` | PARAMETR | `Int` | gr/okres | 200000 za miesiąc gry, także bez pracy |
+| Model.swift | `Vehicle.easyInsuranceGrosz` | PARAMETR | `Int` | gr/okres | 20000 (200 PLN/mies.) ubezpieczenia własnego auta Easy, także bez pracy (2400 PLN/rok) |
+| Model.swift | `Vehicle.hardInsuranceGrosz` | PARAMETR | `Int` | gr/okres | 30000 (300 PLN/mies.) ubezpieczenia własnego auta na kredyt Hard, także bez pracy (3600 PLN/rok) |
+| Model.swift | `Vehicle.monthlyInsuranceGrosz` | POCHODNA | `Int` | gr/okres | Easy 20000, Medium 0 (wliczone w najem), Hard 30000 |
+| Model.swift | `Vehicle.insuranceCost(days:period:offset:)` | POCHODNA | `Int` | gr | GameCalendar.accrual od monthlyInsuranceGrosz dla 28/35 dni (0 dla Medium), bez błędów sumowania |
 | Model.swift | `Vehicle.cost(days:shifts:period:offset:)` | POCHODNA | `Int` | gr | Easy 0, Medium rentalGrosz × zmiany, Hard GameCalendar.accrual od installmentGrosz. Okres 28 lub 35 dni, offset to pełne dni miesiąca przed tygodniem |
-| Model.swift | `Game.vehicle` | STAN | `Vehicle` | wariant | Start i reset Easy, setVehicle przed rozpoczęciem roku. Określa koszt auta i profil taryfy |
+| Model.swift | `Game.vehicle` | STAN | `Vehicle` | wariant | Start i reset Easy, setVehicle przed rozpoczęciem roku. Określa koszt auta, ubezpieczenie i profil taryfy |
 | Model.swift | `Game.canSetVehicle` | POCHODNA | `Bool` | blokada | Początkowo true, completed.isEmpty i canSetLifestyle. Blokada po starcie pracy lub pierwszym wolnym |
 | Model.swift | `Game.plannedVehicleGrosz` | POCHODNA | `Int` | gr/okres | bieżący miesiąc, zamknięte zmiany miesiąca + reszta planu z aktywną + 5 za każdy dalszy tydzień miesiąca |
+| Model.swift | `Game.plannedInsuranceGrosz` | POCHODNA | `Int` | gr/okres | monthlyInsuranceGrosz dla roku gry, 0 w kontroli 28 dni |
+| Model.swift | `Game.currentMonthTaxableGrosz` | POCHODNA | `Int` | gr | podstawa opodatkowania bieżącego miesiąca: month.netGrosz − vehicleCostGrosz − insuranceGrosz |
+| Model.swift | `Game.estimatedMonthTaxGrosz` | POCHODNA | `Int` | gr | prognoza 12% podatku otwartego miesiąca (Rules.incomeTax od currentMonthTaxableGrosz); 0 po finale lub w kontroli; niepomniejszająca salda przed końcem miesiąca |
 | Results.swift | `Summary.vehicleCostGrosz` | POCHODNA | `Int?` | gr | Vehicle.cost dla zamkniętych dni i liczby śladów zmian tygodnia, miesiąca lub roku. Od 0.22, wcześniej nil |
-| Results.swift | `Summary.afterVehicleGrosz` | POCHODNA | `Int?` | gr | netGrosz − vehicleCostGrosz, podstawa salda po utrzymaniu. Do 0.21 nil |
+| Results.swift | `Summary.afterVehicleGrosz` | POCHODNA | `Int?` | gr | netGrosz − vehicleCostGrosz. Do 0.21 nil |
+| Results.swift | `Summary.insuranceGrosz` | POCHODNA | `Int?` | gr | Vehicle.insuranceCost dla zamkniętych dni tygodnia, miesiąca lub roku w 0.28 (Easy 240000/rok, Medium 0, Hard 360000/rok); nil przed 0.28 i w kontroli 0.24 |
+| Results.swift | `Summary.taxGrosz` | POCHODNA | `Int?` | gr | faktycznie rozliczony 12% podatek miesięczny w 0.28 (0 w tygodniach niekończących miesiąca i w bieżącym otwartym miesiącu; suma 12 miesięcznych obliczeń w roku); nil przed 0.28 i w kontroli 0.24 |
 | Results.swift | `Result.vehicle` | STAN | `Vehicle?` | wariant | Kopia Game.vehicle po 364 dniach. Do 0.21 nil |
 | Results.swift | `Summary.netGrosz` | POCHODNA | `Int` | gr | revenueGrosz − fuelGrosz − feesGrosz |
 | Results.swift | `Summary.endEnergyPercent` | POCHODNA | `Double` | pkt | bieżąca energia na moment zestawienia |
 | Results.swift | `Summary.minimumEnergyPercent` | POCHODNA | `Double` | pkt | minimum z bieżącej energii i endEnergy zmian okresu |
 | Results.swift | `Summary.endFatigue` | POCHODNA | `Double` | pkt | bieżące zmęczenie na moment zestawienia |
-| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.26 dla roku, 0.24 w kontroli 28 dni |
+| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.28 dla roku, 0.24 w kontroli 28 dni |
 | Results.swift | `Result.weeklyLifestyles` | STAN | `[Lifestyle]?` | tygodnie | kopia Game.lifestyles po zakończeniu roku, nil dla starszych zapisów |
 | Results.swift | `Result.shifts` | STAN | `[ShiftTrace]` | zmiany | Game.traces |
 | Results.swift | `Result.forecast` | STAN | `[Weather]` | dni | Game.forecast |
@@ -299,14 +310,18 @@ Zakresy są fikcyjne. Wspólny algorytm SplitMix64 korzysta z osobnego stanu dla
 
 | Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
 |---|---|---|---|---|---|
+| Results.swift | `ScoreBoard` | SYSTEMOWE | `String` | tablica | `current` (`"0.28"`) i `legacy` (`"0.25–0.26"`), rozdziela rankingi po zmianie zasad finansowych bez mieszania wyników |
+| Results.swift | `ScoreBoard.versions` | SYSTEMOWE | `Set<String>` | wersje | `current`: `{"0.28"}`, `legacy`: `{"0.25", "0.26"}` |
 | Results.swift | `Score.id` | SYSTEMOWE | `UUID` | klucz | Result.id, jeden wpis na grę, przy remisie rosnący tekst UUID |
 | Results.swift | `Score.level` | STAN | `Vehicle` | klasa | Result.vehicle, oddzielne listy Easy, Medium, Hard |
+| Results.swift | `Score.board` | STAN | `ScoreBoard` | tablica | tablica rankingu przypisana do wersji wyniku (`current` dla 0.28, `legacy` dla 0.25–0.26) |
 | Results.swift | `Score.date` | STAN | `Date` | czas | Result.completedAt, w interfejsie data lokalna |
 | Results.swift | `Score.balance` | POCHODNA | `Int` | gr | Result.year.living.disposableBalanceGrosz, również ujemne |
-| Results.swift | `Score.supportedVersions` | SYSTEMOWE | `Set<String>` | wersje | {"0.25", "0.26"}, zestaw wersji rocznych akceptowanych przez ranking lokalny bez odrzucania zgodnych plików 0.25 |
-| Results.swift | `Score.init(_:)` | POCHODNA | `Score?` | wpis | Tylko pełny rok w wersji z Score.supportedVersions (0.25 lub 0.26), zgodna długość danych i sumy tygodni, miesięcy i roku. Inaczej nil |
-| Results.swift | `Score.load(in:)` | POCHODNA | `[Score]` | wpisy | Po zapisie odczyt lokalnych JSON wg nazwy pliku, pierwszy poprawny wpis UUID, saldo malejąco, remis wg id |
-| Results.swift | `Score.top(_:for:)` | PARAMETR | `[Score]` | wpisy | Pierwsze 10 wyników wybranej klasy po sortowaniu |
+| Results.swift | `Score.currentVersions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.28"}`, zestaw wersji bieżącego rankingu z ubezpieczeniem i 12% podatkiem |
+| Results.swift | `Score.legacyVersions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.25", "0.26"}`, zestaw wersji archiwalnego rankingu bez ubezpieczenia i podatku |
+| Results.swift | `Score.init(_:)` | POCHODNA | `Score?` | wpis | Pełny rok `0.28` (weryfikacja ubezpieczenia, 12 rozliczeń podatku i uzgodnienia tygodni/miesięcy/roku) albo archiwalny `0.25`/`0.26` (bez pól ubezpieczenia i podatku). Inaczej nil |
+| Results.swift | `Score.load(in:board:)` | POCHODNA | `[Score]` | wpisy | Po zapisie odczyt lokalnych JSON wg nazwy pliku (opcjonalny filtr tablicy), pierwszy poprawny wpis UUID, saldo malejąco, remis wg id |
+| Results.swift | `Score.top(_:for:board:)` | PARAMETR | `[Score]` | wpisy | Pierwsze 10 wyników wybranej klasy i tablicy (`current` domyślnie lub `legacy`) po sortowaniu |
 
 ## Podsumowanie dzienne
 
@@ -354,8 +369,8 @@ Stan oczekiwania przy symulacji tygodnia w interfejsie (15 s z przyciskiem Skip 
 
 ## Podsumowanie
 
-Liczba unikalnych pozycji — 245. Liczba kategorii — 14.
+Liczba unikalnych pozycji — 260. Liczba kategorii — 14.
 
-Ekonomia — 9, Koszty życia — 21, Czas i kalendarz — 13, Pogoda i prognoza — 16, Losowość i RNG — 6, Gracz i regeneracja — 9, Plan pracy — 15, Kursy i księgowość — 27, Wyniki i zapis — 55, Popyt i dopłata — 13, Rok gry i rozliczenia — 23, Ranking lokalny — 8, Podsumowanie dzienne — 13, Symulacja tygodnia (UI) — 17.
+Ekonomia — 11, Koszty życia — 21, Czas i kalendarz — 13, Pogoda i prognoza — 16, Losowość i RNG — 6, Gracz i regeneracja — 9, Plan pracy — 15, Kursy i księgowość — 27, Wyniki i zapis — 64, Popyt i dopłata — 13, Rok gry i rozliczenia — 23, Ranking lokalny — 12, Podsumowanie dzienne — 13, Symulacja tygodnia (UI) — 17.
 
-PARAMETR — 43, POCHODNA — 102, STAN — 63, SYSTEMOWE — 23, DANE ZEWNĘTRZNE — 1, ROZKŁAD / RNG — 13.
+PARAMETR — 46, POCHODNA — 110, STAN — 64, SYSTEMOWE — 26, DANE ZEWNĘTRZNE — 1, ROZKŁAD / RNG — 13.
