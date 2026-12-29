@@ -1,4 +1,4 @@
-# Rejestr zmiennych • Taxi 0.21
+# Rejestr zmiennych • Taxi 0.22
 
 Jeden wiersz oznacza pole, profil albo regułę, także wpisaną wprost w funkcję. Typ przy funkcji oznacza wynik lub typ zmienianego stanu. Nazwy argumentów po init wskazują wejścia. Parametry obejmują fikcyjne ustawienia gry i syntetyczne rozkłady. Jedynymi pomiarami są wagi IMGW. RNG opisuje mechanizm losowania. Wartości po ukośniku dla Shift oznaczają rano / wieczór. Zakresy obustronnie domknięte poza zapisem ..<. Div oznacza dzielenie całkowite. Punkty energii i zmęczenia mają zakres 0…100.
 
@@ -46,7 +46,7 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Results.swift | `LivingCosts.foodGrosz` | POCHODNA | `Int` | gr | suma foodPlan.grosz × liczba zamkniętych dni danego tygodnia |
 | Results.swift | `LivingCosts.entertainmentGrosz` | POCHODNA | `Int` | gr | suma entertainmentPlan.grosz × liczba zamkniętych dni danego tygodnia |
 | Results.swift | `LivingCosts.totalLivingCostsGrosz` | POCHODNA | `Int` | gr | suma trzech kategorii, 0…173000 za tydzień, 0…692000 za miesiąc |
-| Results.swift | `LivingCosts.disposableBalanceGrosz` | POCHODNA | `Int` | gr | Summary.netGrosz − totalLivingCostsGrosz, może być ujemne, bez wpływu na pracę i sen |
+| Results.swift | `LivingCosts.disposableBalanceGrosz` | POCHODNA | `Int` | gr | Summary.afterVehicleGrosz − totalLivingCostsGrosz (do 0.21 od netGrosz), może być ujemne, bez wpływu na pracę i sen |
 | Results.swift | `Summary.living` | POCHODNA | `LivingCosts?` | okres | zestawienie tygodnia lub miesiąca przy odczycie i zapisie, nil w starszym JSON 0.17 |
 
 ## Czas i kalendarz
@@ -193,11 +193,21 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Results.swift | `Summary.revenueGrosz` | POCHODNA | `Int` | gr | suma fare |
 | Results.swift | `Summary.fuelGrosz` | POCHODNA | `Int` | gr | suma fuel |
 | Results.swift | `Summary.feesGrosz` | POCHODNA | `Int` | gr | suma fee |
+| Model.swift | `Vehicle` | PARAMETR | `String` | wariant | Finansowanie Easy (własne), Medium (najem), Hard (rata). Wspólna taryfa Basic |
+| Model.swift | `Vehicle.rentalGrosz` | PARAMETR | `Int` | gr/zmianę | 7000 za zamkniętą zmianę, również krótką lub bez kursów |
+| Model.swift | `Vehicle.installmentGrosz` | PARAMETR | `Int` | gr/okres | 200000 za Rules.billingPeriodDays, także bez pracy |
+| Model.swift | `Vehicle.cost(days:shifts:)` | POCHODNA | `Int` | gr | Easy 0, Medium rentalGrosz × zmiany, Hard (installmentGrosz × dni + okres div 2) div okres. Dni wolne wliczane do raty |
+| Model.swift | `Game.vehicle` | STAN | `Vehicle` | wariant | Start i reset Easy, setVehicle przed rozpoczęciem okresu. Wpływa tylko na koszt auta |
+| Model.swift | `Game.canSetVehicle` | POCHODNA | `Bool` | blokada | Początkowo true, completed.isEmpty i canSetLifestyle. Blokada po starcie pracy lub pierwszym wolnym |
+| Model.swift | `Game.plannedVehicleGrosz` | POCHODNA | `Int` | gr/okres | Vehicle.cost dla pełnego okresu, finishedShifts + pozostałe zmiany planu z aktywną + 5 za każdy przyszły tydzień. Po zakończeniu tylko faktyczne zmiany |
+| Results.swift | `Summary.vehicleCostGrosz` | POCHODNA | `Int?` | gr | Vehicle.cost dla zamkniętych dni i liczby śladów zmian tygodnia lub miesiąca. Od 0.22, wcześniej nil |
+| Results.swift | `Summary.afterVehicleGrosz` | POCHODNA | `Int?` | gr | netGrosz − vehicleCostGrosz, podstawa salda po utrzymaniu. Do 0.21 nil |
+| Results.swift | `Result.vehicle` | STAN | `Vehicle?` | wariant | Kopia Game.vehicle po 28 dniach. Do 0.21 nil |
 | Results.swift | `Summary.netGrosz` | POCHODNA | `Int` | gr | revenueGrosz − fuelGrosz − feesGrosz |
 | Results.swift | `Summary.endEnergyPercent` | POCHODNA | `Double` | pkt | bieżąca energia na moment zestawienia |
 | Results.swift | `Summary.minimumEnergyPercent` | POCHODNA | `Double` | pkt | minimum z bieżącej energii i endEnergy zmian okresu |
 | Results.swift | `Summary.endFatigue` | POCHODNA | `Double` | pkt | bieżące zmęczenie na moment zestawienia |
-| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.21, dodano housing |
+| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.22, dodano vehicle i koszty auta |
 | Results.swift | `Result.weeklyLifestyles` | STAN | `[Lifestyle]?` | tygodnie | kopia Game.lifestyles po zakończeniu miesiąca, nil dla starszych zapisów |
 | Results.swift | `Result.shifts` | STAN | `[ShiftTrace]` | zmiany | Game.traces |
 | Results.swift | `Result.forecast` | STAN | `[Weather]` | dni | Game.forecast |

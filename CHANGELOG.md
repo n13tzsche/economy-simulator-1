@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.22 PREVIEW — Vehicle financing
+
+Choose ownership, per-shift rental or a fixed installment before day one. Compare accrued and projected charges, taxi net, income after vehicle costs and disposable balance. Earlier reports remain readable.
+
 ## 0.21 PREVIEW — Housing and fatigue
 
 - Choose housing once per 28-day period. Sleep quality scales both overnight gains. Days off retain their existing rules.

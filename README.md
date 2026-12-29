@@ -1,6 +1,6 @@
-# Economy Simulator #1 — Taxi 0.21 PREVIEW
+# Economy Simulator #1 — Taxi 0.22 PREVIEW
 
-Open **Taxi 0.21 PREVIEW.app** on macOS. Play four Monday-to-Sunday weeks. Each week starts with morning shifts on weekdays and a free weekend.
+Open **Taxi 0.22 PREVIEW.app** on macOS. Play four Monday-to-Sunday weeks. Each week starts with morning shifts on weekdays and a free weekend.
 
 ## Plan your week
 
@@ -21,6 +21,18 @@ Command–Return and both simulations take the first feasible ride from the top,
 
 The ride log shows completed fares and costs. Taxi net is revenue less fuel and corporation fees. All economic parameters are fictional.
 
+## Vehicle financing
+
+Choose in the header before starting work or closing day one. The choice locks for 28 days. New games default to Easy. All levels share the Basic fare, fuel consumption and 10% corporation fee.
+
+- Easy — own car, no financing charge.
+- Medium — rent for PLN 70 per completed shift, including short shifts and shifts without rides. Days off are free. The estimate counts completed shifts, the remaining weekly plan and five shifts per future week. Only closed shifts accrue rent, up to PLN 1,400.
+- Hard — PLN 2,000 per 28 days regardless of work. Each closed day, including rest, brings the cumulative charge to 200,000 grosz times closed days divided by 28, rounded half up. Each full week costs PLN 500.
+
+The header compares accrued charges with the projected total. Car is the financing charge. After car equals Taxi net less Car. Reports store vehicle and optional weekly/monthly vehicleCostGrosz and afterVehicleGrosz. These fields are absent through 0.21.
+
+Future corporation design goal only: rental income plus commission should reach about 110–120% of the installment under representative utilization. Actual totals depend on shifts and fares.
+
 ## Living costs
 
 Player shows accrued costs against the full plan and the disposable balance. Each completed day counts once, including days off. An open shift contributes completed fares to taxi net while its daily living costs wait until closing.
@@ -37,7 +49,7 @@ Before the first shift or first day off each week, select food and entertainment
 
 The selected relief percentage scales the reduction in fatigue after work and on days off. Food changes only the base sleep recovery after work. Both daily charges apply on days off.
 
-Disposable balance equals taxi net minus accrued living costs. Negative balances do not affect work or recovery. Weekly and monthly JSON summaries keep netGrosz as taxi net and add a living object with closedDays and integer amounts in grosz. The housing field records the period choice and is absent in earlier reports. The weeklyLifestyles array records the four weekly choices in order. Earlier reports lack that array and remain unchanged. Older 0.17 results decode with this object absent. They are never backfilled.
+Disposable balance equals After car minus accrued living costs. Negative balances do not affect work or recovery. Weekly and monthly JSON summaries keep netGrosz as taxi net and add a living object with closedDays and integer amounts in grosz. The housing field records the period choice and is absent in earlier reports. The weeklyLifestyles array records the four weekly choices in order. Earlier reports lack that array and remain unchanged. Older 0.17 results decode with this object absent. They are never backfilled.
 
 Player shows your energy and estimated recovery. Use Rides in the center to start, drive or rest with Command–Return. Rest & next day processes one day off. On Sundays the same button starts the next week or finishes the month. When only rest days remain, Finish week or Finish month processes them in order. The Work planner on the right keeps simulation controls below the schedule. On Saturday with a free weekend, **Simulate week** processes both rest days and advances to Monday.
 
@@ -83,7 +95,7 @@ Use the macOS Command Line Tools from the project directory.
 
 ~~~sh
 sh build.sh
-open "Taxi 0.21 PREVIEW.app"
+open "Taxi 0.22 PREVIEW.app"
 swiftc -O -module-cache-path .cache Weather.swift Model.swift Results.swift Tests.swift -o .tests && ./.tests
 ~~~
 

@@ -1,6 +1,7 @@
 import Foundation
 @main struct Tests {
  static func main() throws {
+    try vehicleTests()
     try housingTests()
     try lifestyleTests()
     offerTests()
@@ -275,7 +276,7 @@ extension Tests {
             try result.save(in:folder)
             try result.save(in:folder)
             let stored=try JSONDecoder().decode(Result.self,from:Data(contentsOf:result.file(in:folder)))
-            precondition(stored.version=="0.21" && stored.season==season && stored==result)
+            precondition(stored.version=="0.22" && stored.season==season && stored==result)
             game.reset()
             precondition(game.id != result.id && game.day==0 && game.season.days.count==28 && game.log.isEmpty)
         }
@@ -818,5 +819,63 @@ extension Tests {
             precondition(g.housing == .premium && g.canSetHousing)
         }
         print("OK: 84 housing days, locks, rounding, night and day off, reset, JSON")
+    }
+}
+
+extension Tests {
+    static func vehicleTests() throws {
+        for option in Vehicle.allCases {
+            for count in 0...5 {
+                var g=Game(seed:42)
+                precondition(g.vehicle == .easy && g.canSetVehicle)
+                g.setVehicle(option)
+                for w in 0..<4 {
+                    for d in 0..<7 { g.setPlan(d<count ? .evening : .off,on:d) }
+                    let projected=(w+1)*count+(3-w)*5
+                    precondition(g.plannedVehicleGrosz==option.cost(days:28,shifts:projected))
+                    var week=g, daily=g
+                    week.simulateWeek()
+                    for d in 0..<7 {
+                        daily.simulateDay()
+                        if d<count {
+                            g.startToday()
+                            precondition(!g.canSetVehicle)
+                            g.setVehicle(.easy)
+                            if g.next != nil { g.drive() }
+                            if d%2==0 {g.simulateDay()} else {
+                                while g.next != nil {g.drive()}
+                            }
+                        } else {g.simulateDay()}
+                        g.finish()
+                        g.setVehicle(option == .easy ? .hard : .easy)
+                        precondition(g==daily && !g.canSetVehicle && g.vehicle==option)
+                        let n=w*7+d+1
+                        let rent=7000*(w*count+min(d+1,count))
+                        let expected=option == .easy ? 0 : option == .medium ? rent : Int((Double(n)*200000/28).rounded())
+                        let m=g.month
+                        precondition(m.vehicleCostGrosz==expected && m.afterVehicleGrosz==g.net-expected)
+                        precondition(m.living!.disposableBalanceGrosz==g.net-expected-m.living!.totalLivingCostsGrosz)
+                    }
+                    precondition(g==week && g.weeks[w].vehicleCostGrosz==(option == .easy ? 0 : option == .medium ? 7000*count : 50000))
+                }
+                precondition(g.plannedVehicleGrosz==g.month.vehicleCostGrosz)
+                let saved=try JSONDecoder().decode(Result.self,from:JSONEncoder().encode(Result(g)!))
+                precondition(saved==Result(g) && saved.vehicle==option)
+                g.reset()
+                precondition(g.canSetVehicle && g.vehicle == .easy)
+            }
+        }
+        var g=Game(seed:7)
+        g.setVehicle(.medium)
+        g.startToday()
+        precondition(g.month.vehicleCostGrosz==0)
+        g.finish()
+        g.finish()
+        precondition(g.log.isEmpty && g.month.vehicleCostGrosz==7000)
+        g.energy=10
+        g.startToday()
+        g.simulate()
+        precondition(g.traces.last?.reason == .exhausted && g.month.vehicleCostGrosz==14000)
+        print("OK: 504 vehicle days, projections, lock, zero rides, exhaustion, equivalence and JSON")
     }
 }

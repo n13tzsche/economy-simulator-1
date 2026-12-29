@@ -36,12 +36,13 @@ struct LivingCosts: Codable, Equatable {
 }
 
 struct Summary: Codable, Equatable {
+    let vehicleCostGrosz, afterVehicleGrosz: Int? // Absent before 0.22
     let living: LivingCosts? // Absent in pre-0.18 reports.
     let rides, minutes, distanceTenthsKm: Int
     let revenueGrosz, fuelGrosz, feesGrosz, netGrosz: Int
     let endEnergyPercent, minimumEnergyPercent, endFatigue: Double
 
-    init(_ entries: [Entry], minutes: Int, energy: Double, fatigue: Double, traces: [ShiftTrace], closedDays: Int, plans: [Lifestyle], housing: Tier = .premium) {
+    init(_ entries: [Entry], minutes: Int, energy: Double, fatigue: Double, traces: [ShiftTrace], closedDays: Int, plans: [Lifestyle], housing: Tier = .premium, vehicle: Vehicle = .easy) {
         endFatigue = fatigue
         minimumEnergyPercent = traces.reduce(energy) { min($0, $1.endEnergy) }
         rides = entries.count
@@ -51,14 +52,19 @@ struct Summary: Codable, Equatable {
         fuelGrosz = entries.reduce(0) { $0 + $1.ride.fuel }
         feesGrosz = entries.reduce(0) { $0 + $1.ride.fee }
         netGrosz = revenueGrosz - fuelGrosz - feesGrosz
-        living = LivingCosts(days: closedDays, operatingNet: netGrosz, plans: plans, housing: housing)
+        let cost = vehicle.cost(days: closedDays, shifts: traces.count)
+        vehicleCostGrosz = cost
+        let available = netGrosz - cost
+        afterVehicleGrosz = available
+        living = LivingCosts(days: closedDays, operatingNet: available, plans: plans, housing: housing)
         endEnergyPercent = energy
     }
 }
 
 struct Result: Codable, Equatable {
     let version: String
-    let housing: Tier? // Absent before 0.21
+    let vehicle: Vehicle?
+    let housing: Tier? // Absent before 0.22
     let weeklyLifestyles: [Lifestyle]? // Absent before 0.20
     let shifts: [ShiftTrace]
     let forecast: [Weather]
@@ -70,7 +76,8 @@ struct Result: Codable, Equatable {
 
     init?(_ game: Game) {
         guard game.done else { return nil }
-        version = "0.21"
+        version = "0.22"
+        vehicle = game.vehicle
         housing = game.housing
         weeklyLifestyles = game.lifestyles
         shifts = game.traces

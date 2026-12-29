@@ -89,7 +89,33 @@ enum Choice:String, Codable, CaseIterable {
         }
     }
 }
+enum Vehicle: String, Codable, CaseIterable {
+    case easy = "Easy", medium = "Medium", hard = "Hard"
+    static let rentalGrosz = 7000
+    static let installmentGrosz = 200000
+
+    func cost(days: Int, shifts: Int) -> Int {
+        switch self {
+        case .easy: return 0
+        case .medium: return shifts * Self.rentalGrosz
+        case .hard:
+            let period = Rules.billingPeriodDays
+            return (days * Self.installmentGrosz + period/2) / period
+        }
+    }
+}
+
 struct Game:Equatable {
+    private(set) var vehicle: Vehicle = .easy
+    var canSetVehicle: Bool { completed.isEmpty && canSetLifestyle }
+    mutating func setVehicle(_ choice: Vehicle) {
+        if canSetVehicle { vehicle = choice }
+    }
+    var plannedVehicleGrosz: Int {
+        let remaining = done ? 0 : plan[day...].filter { $0 != .off }.count + (4-week)*5
+        return vehicle.cost(days: Rules.billingPeriodDays, shifts: finishedShifts + remaining)
+    }
+
     static let defaultPlan:[Choice]=[.morning,.morning,.morning,.morning,.morning,.off,.off]
     private(set) var plan=Game.defaultPlan
     private(set) var completed=[Choice]()
@@ -133,12 +159,12 @@ struct Game:Equatable {
     private(set) var fatigue=0.0
     private var startEnergy=100.0
     var month:Summary {
-        Summary(log, minutes:totalMinutes, energy:energy, fatigue:fatigue, traces:traces, closedDays:completed.count, plans:lifestyles,housing:housing)
+        Summary(log, minutes:totalMinutes, energy:energy, fatigue:fatigue, traces:traces, closedDays:completed.count, plans:lifestyles,housing:housing,vehicle:vehicle)
     }
     var current:Summary {
         let shifts=traces.filter{$0.week==week}
         return Summary(log.filter{$0.week==week}, minutes:shifts.reduce(elapsed){$0+$1.minutes},
-                       energy:energy, fatigue:fatigue, traces:shifts, closedDays:done ? 7 : day, plans:[lifestyle],housing:housing)
+                       energy:energy, fatigue:fatigue, traces:shifts, closedDays:done ? 7 : day, plans:[lifestyle],housing:housing,vehicle:vehicle)
     }
     static let days=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"]
     var worked=0, off=0, elapsed=0, idle=0

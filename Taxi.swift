@@ -5,7 +5,7 @@ func time(_ x:Int)->String { String(format:"%02d:%02d",x/60,x%60) }
 let gold=Color(red:1,green:0.76,blue:0.16)
 @main struct Taxi:App {
     var body: some Scene {
-        Window("Taxi Simulator • 0.21 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }.defaultSize(width:1080,height:765)
+        Window("Taxi Simulator • 0.22 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }.defaultSize(width:1080,height:765)
     }
 }
 private struct PrimaryAction:ButtonStyle {
@@ -51,6 +51,8 @@ struct Dashboard:View {
             Text(number(Double(value.fuelGrosz)/100))
             Text(number(Double(value.feesGrosz)/100))
             Text(number(Double(value.netGrosz)/100)).foregroundColor(gold)
+            Text(value.vehicleCostGrosz.map { number(Double($0)/100) } ?? "–")
+            Text(value.afterVehicleGrosz.map { number(Double($0)/100) } ?? "–")
             Text("\(Int(ceil(value.endEnergyPercent)))%")
             if let costs=value.living {
                 Text(number(Double(costs.housingGrosz)/100))
@@ -64,7 +66,7 @@ struct Dashboard:View {
     var report:some View {
         VStack(alignment:.leading,spacing:4){
             Text("RESULTS   /   PLN     ·     Living costs accrue after each completed day, including days off.").font(.caption.bold()).foregroundStyle(.secondary)
-            Grid(alignment:.trailing,horizontalSpacing:10,verticalSpacing:4){
+            Grid(alignment:.trailing,horizontalSpacing:6,verticalSpacing:4){
                 GridRow {
                     Text("Period").gridColumnAlignment(.leading)
                     Text("Rides")
@@ -74,11 +76,13 @@ struct Dashboard:View {
                     Text("Fuel")
                     Text("Corp. fee")
                     Text("Taxi net")
+                    Text("Car")
+                    Text("After car")
                     Text("Energy")
                     Text("Housing")
                     Text("Food")
-                    Text("Entertainment")
-                    Text("Living costs")
+                    Text("Leisure")
+                    Text("Living")
                     Text("Disposable")
                 }.foregroundStyle(.secondary)
                 ForEach(g.weeks.indices,id:\.self){ i in
@@ -87,7 +91,7 @@ struct Dashboard:View {
                 if !g.done { row("Week \(g.week) so far",g.current).bold() }
                 Divider().gridCellUnsizedAxes(.horizontal)
                 row(g.done ? "Month" : "Month so far",g.month).bold()
-            }.font(.system(size:12)).lineLimit(1).fixedSize()
+            }.font(.system(size:11)).lineLimit(1).fixedSize()
         }
     }
     func meter(_ name:String,_ value:Double,_ tint:Color) -> some View {
@@ -317,6 +321,14 @@ struct Dashboard:View {
          .background(gold.opacity(0.055),in:RoundedRectangle(cornerRadius:12))
     }
 
+    func vehicleTerms(_ option:Vehicle) -> String {
+        switch option {
+        case .easy: return "Own car"
+        case .medium: return "Rent \(Vehicle.rentalGrosz/100)/shift"
+        case .hard: return "Loan \(Vehicle.installmentGrosz/100)/28d"
+        }
+    }
+
     var header:some View {
         HStack {
             HStack(spacing:9) {
@@ -326,9 +338,23 @@ struct Dashboard:View {
                     Text(g.season.name+(g.done ? "" : "   ·   Week \(g.week) of 4")).foregroundStyle(.secondary).font(.callout)
                 }
             }.frame(width:225,alignment:.leading)
-            VStack(spacing:4) {
-                if g.done {Text("Taxi net   "+money(g.net)).font(.title2.bold()).foregroundStyle(gold)}
-                else {Color.clear}
+            VStack(spacing:3) {
+                if g.canSetVehicle {
+                    HStack(spacing:5) {
+                        ForEach(Vehicle.allCases,id:\.self) { option in
+                            Button { g.setVehicle(option) } label: {
+                                Text(option.rawValue+" · "+vehicleTerms(option))
+                                    .font(.caption.bold()).padding(.vertical,5).padding(.horizontal,7)
+                                    .foregroundColor(g.vehicle == option ? .black : .primary)
+                                    .background(g.vehicle == option ? gold : Color.gray.opacity(0.25),in:RoundedRectangle(cornerRadius:5))
+                            }.buttonStyle(.plain).accessibilityValue(g.vehicle == option ? "Selected":"")
+                        }
+                    }
+                } else {
+                    Label(g.vehicle.rawValue+" · "+vehicleTerms(g.vehicle),systemImage:"lock.fill").bold()
+                }
+                Text("Car · "+money(g.month.vehicleCostGrosz ?? 0)+" accrued · "+money(g.plannedVehicleGrosz)+" planned")
+                    .font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth:.infinity)
             VStack(alignment:.trailing,spacing:3) {
                 if let s=g.shift {
@@ -393,7 +419,7 @@ struct Dashboard:View {
                 TableColumn("Fuel"){e in Text(money(e.ride.fuel))}.width(min:78,ideal:96)
             }.frame(minHeight:76)
             HStack {
-                Text("Own car   •   8 L/100 km at 6.50 PLN/L   •   Corporation fee: 10%   •   Fictional rates").foregroundStyle(.secondary)
+                Text("Basic fare   •   8 L/100 km at 6.50 PLN/L   •   Corporation fee: 10%   •   Fictional rates").foregroundStyle(.secondary)
                 Spacer()
                 Button("Weather info"){showSource.toggle()}
                     .popover(isPresented:$showSource){
