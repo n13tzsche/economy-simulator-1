@@ -6,6 +6,7 @@ import Darwin
         try runV035Worker()
         return
     }
+    try v037Tests()
     try v036Tests()
     try v035Tests()
     try v034Tests()
@@ -1166,7 +1167,7 @@ extension Tests {
             g.simulateDay();g.simulateWeek();g.finish();g.startToday()
             precondition(g==closed)
             let result=Result(g,date:date)!
-            precondition(result.version=="0.36" && result.year==g.year && result.monthlyHousing==g.housingHistory && result.finalRating==g.rating && Score(result)?.date==date)
+            precondition(result.version=="0.37" && result.year==g.year && result.monthlyHousing==g.housingHistory && result.finalRating==g.rating && Score(result)?.date==date)
             try result.save(in:folder)
             try result.save(in:folder)
             g.reset()
@@ -1459,7 +1460,7 @@ extension Tests {
         precondition(sNormal.begin(canSimulate:!gNormal.done,now:tN+10) == .ignored)
         precondition(sSkip.begin(canSimulate:!gSkip.done,now:tS+10) == .ignored)
         precondition(sTest.begin(canSimulate:!gTest.done,now:0) == .ignored)
-        precondition(rNormal!.version=="0.36" && rSkip!.version=="0.36" && rTest!.version=="0.36")
+        precondition(rNormal!.version=="0.37" && rSkip!.version=="0.37" && rTest!.version=="0.37")
         precondition(rNormal!.year==rSkip!.year && rSkip!.year==rTest!.year)
         let savedFiles=try FileManager.default.contentsOfDirectory(atPath:folder.path)
         precondition(savedFiles.count==3)
@@ -1596,12 +1597,12 @@ extension Tests {
                 g.simulateWeek()
             }
             let r34 = Result(g, date:date)!
-            precondition(r34.version == "0.36" && r34.activeFinancing == option.startingFinancing && r34.serviceRecords!.isEmpty && r34.odometerTenthsKm! < Rules.serviceIntervalTenthsKm)
+            precondition(r34.version == "0.37" && r34.activeFinancing == option.startingFinancing && r34.serviceRecords!.isEmpty && r34.odometerTenthsKm! < Rules.serviceIntervalTenthsKm)
             try r34.save(in:folder)
             let s34 = Score(r34)!
             precondition(s34.board == .current && s34.balance == g.year.living!.disposableBalanceGrosz && s34.activeFinancing == option.startingFinancing)
-            // Also write matching 0.35 and 0.34 reports to verify 0.34, 0.35 and 0.36 coexist on ScoreBoard.current ("0.34–0.36").
-            for compatVer in ["0.35", "0.34"] {
+            // Also write matching 0.36, 0.35 and 0.34 reports to verify 0.34, 0.35, 0.36 and 0.37 coexist on ScoreBoard.current ("0.34–0.37").
+            for compatVer in ["0.36", "0.35", "0.34"] {
                 let idCompat = UUID()
                 var dictCompat = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r34)) as! [String:Any]
                 dictCompat["version"] = compatVer
@@ -1863,7 +1864,7 @@ extension Tests {
         }
 
         let allScores = try Score.load(in:folder)
-        precondition(allScores.count == 33) // 3 levels × (0.36 + 0.35 + 0.34 + 0.33 + 0.32 + 0.31 + 0.30 + 0.29 + 0.28 + 0.25 + 0.26)
+        precondition(allScores.count == 36) // 3 levels × (0.37 + 0.36 + 0.35 + 0.34 + 0.33 + 0.32 + 0.31 + 0.30 + 0.29 + 0.28 + 0.25 + 0.26)
         for option in Vehicle.allCases {
             let cur = Score.top(allScores, for:option, board:.current)
             let b33 = Score.top(allScores, for:option, board:.v033)
@@ -1873,7 +1874,7 @@ extension Tests {
             let b29 = Score.top(allScores, for:option, board:.v029)
             let b28 = Score.top(allScores, for:option, board:.v028)
             let leg = Score.top(allScores, for:option, board:.legacy)
-            precondition(cur.count == 3 && cur.allSatisfy { $0.board == .current })
+            precondition(cur.count == 4 && cur.allSatisfy { $0.board == .current })
             precondition(b33.count == 1 && b33.allSatisfy { $0.board == .v033 })
             precondition(b32.count == 1 && b32.allSatisfy { $0.board == .v032 })
             precondition(b31.count == 1 && b31.allSatisfy { $0.board == .v031 })
@@ -2595,7 +2596,7 @@ extension Tests {
             precondition(manual == byDay && byDay == byWeek)
             precondition(manual.done && manual.year.endRating == manual.rating)
             let res = Result(manual)!
-            precondition(res.version == "0.36" && res.finalRating == manual.rating && Score(res)?.board == .current)
+            precondition(res.version == "0.37" && res.finalRating == manual.rating && Score(res)?.board == .current)
         }
 
         // 7. 28-day 0.24 control MUST NOT apply reputation mechanic.
@@ -2630,7 +2631,7 @@ extension Tests {
             precondition(g.traces.count == 1 && g.traces[0].rides == 0 && g.traces[0].shiftQuality == nil && g.rating == 4.2)
             while !g.done { g.simulateWeek() }
             let res = Result(g)!
-            precondition(res.version == "0.36" && res.finalRating == g.rating && Score(res)?.board == .current)
+            precondition(res.version == "0.37" && res.finalRating == g.rating && Score(res)?.board == .current)
             let baseData = try JSONEncoder().encode(res)
             func tampered(_ mutate: (inout [String:Any]) -> Void) throws -> Result {
                 var d = try JSONSerialization.jsonObject(with: baseData) as! [String:Any]
@@ -2750,7 +2751,7 @@ extension Tests {
                 precondition(h.done && h.carTransactions.isEmpty && h.carHistory.count == 1 && h.ownedCarValueGrosz == 0)
                 precondition(h.carMarketBlock == .gameDone)
                 let res = Result(h)!
-                precondition(res.version == "0.36" && res.activeFinancing == .loan && res.ownedCarValueGrosz == 0 && res.carTransactions!.isEmpty)
+                precondition(res.version == "0.37" && res.activeFinancing == .loan && res.ownedCarValueGrosz == 0 && res.carTransactions!.isEmpty)
                 let sc = Score(res)!
                 precondition(sc.board == .current && sc.level == .hard && sc.ownedCarValueGrosz == 0 && sc.activeFinancing == .loan)
             }
@@ -2772,7 +2773,7 @@ extension Tests {
                 precondition(m.done && m.activeFinancing == .rental && m.carTransactions.isEmpty && m.carHistory.count == 1 && m.ownedCarValueGrosz == 0)
                 precondition(m.carMarketBlock == .gameDone)
                 let res = Result(m)!
-                precondition(res.version == "0.36" && res.activeFinancing == .rental && res.ownedCarValueGrosz == 0 && res.carTransactions!.isEmpty)
+                precondition(res.version == "0.37" && res.activeFinancing == .rental && res.ownedCarValueGrosz == 0 && res.carTransactions!.isEmpty)
                 let sc = Score(res)!
                 precondition(sc.board == .current && sc.level == .medium && sc.ownedCarValueGrosz == 0 && sc.activeFinancing == .rental)
             }
@@ -2971,7 +2972,7 @@ extension Tests {
             // Verify Result JSON 0.33 save/load + Score validation + tamper rejections!
             let res = Result(g)!
             let expectedClosingOwnedVal = CarModel.corolla.resaleValueGrosz(atOdometerTenthsKm: g.activeCarOdometerTenthsKm)
-            precondition(res.version == "0.36" && res.vehicle == .easy && res.activeFinancing == .owned && res.startingVehicleModel == "Toyota Yaris" && res.startingTariff == "Basic")
+            precondition(res.version == "0.37" && res.vehicle == .easy && res.activeFinancing == .owned && res.startingVehicleModel == "Toyota Yaris" && res.startingTariff == "Basic")
             precondition(res.activeCarModel == .corolla && res.vehicleModel == "Toyota Corolla" && res.tariff == "Comfort")
             precondition(res.ownedCarValueGrosz == expectedClosingOwnedVal && expectedClosingOwnedVal < 5_200_000 && res.activeCarOdometerTenthsKm == g.activeCarOdometerTenthsKm && res.odometerTenthsKm == g.odometerTenthsKm)
             let sc = Score(res)!
@@ -3387,7 +3388,7 @@ extension Tests {
 
             // Validate full 0.33 Result JSON (live dynamic trade + dynamic closing valuation) + tamper rejections!
             let res32 = Result(g)!
-            precondition(res32.version == "0.36")
+            precondition(res32.version == "0.37")
             let sc32 = Score(res32)!
             precondition(sc32.board == .current && sc32.balance == g.disposableBalanceGrosz && sc32.ownedCarValueGrosz == g.ownedCarValueGrosz && sc32.activeCarModel == .corolla)
 
@@ -3598,8 +3599,8 @@ extension Tests {
             precondition(sc31.board == .v031 && sc31.level == .easy && sc31.ownedCarValueGrosz == 5_200_000 && sc31.activeCarModel == .corolla)
             precondition(sc31.balance == g.disposableBalanceGrosz + deltaSale)
 
-            // Relabeling that authentic 0.31 fixture to 0.32, 0.33, 0.34, 0.35 or 0.36 MUST be rejected!
-            for ver in ["0.32", "0.33", "0.34", "0.35", "0.36"] {
+            // Relabeling that authentic 0.31 fixture to 0.32, 0.33, 0.34, 0.35, 0.36 or 0.37 MUST be rejected!
+            for ver in ["0.32", "0.33", "0.34", "0.35", "0.36", "0.37"] {
                 var spoof = d31
                 spoof["version"] = ver
                 spoof["id"] = UUID().uuidString
@@ -3869,9 +3870,9 @@ extension Tests {
             let wrongCareerVal = CarModel.yaris.resaleValueGrosz(atOdometerTenthsKm: g.odometerTenthsKm)
             precondition(g.ownedCarValueGrosz == expectedVal && expectedVal > wrongCareerVal)
 
-            // Valid 0.36 JSON & Score under Medium!
+            // Valid 0.37 JSON & Score under Medium!
             let res = Result(g)!
-            precondition(res.version == "0.36" && res.vehicle == .medium && res.activeFinancing == .owned && res.activeCarModel == .yaris)
+            precondition(res.version == "0.37" && res.vehicle == .medium && res.activeFinancing == .owned && res.activeCarModel == .yaris)
             precondition(res.ownedCarValueGrosz == expectedVal)
             let sc = Score(res)!
             precondition(sc.board == .current && sc.level == .medium && sc.balance == g.disposableBalanceGrosz && sc.ownedCarValueGrosz == expectedVal && sc.activeCarModel == .yaris && sc.activeFinancing == .owned)
@@ -4468,7 +4469,7 @@ extension Tests {
             precondition(g.netCarValueGrosz == g.carMarketValueGrosz - g.loanBalanceGrosz)
             let res = Result(g)!
             let sc = Score(res)!
-            precondition(res.version == "0.36" && sc.board == .current && sc.level == .hard && sc.balance == g.disposableBalanceGrosz && sc.loanBalanceGrosz == g.loanBalanceGrosz && sc.netCarValueGrosz == g.netCarValueGrosz)
+            precondition(res.version == "0.37" && sc.board == .current && sc.level == .hard && sc.balance == g.disposableBalanceGrosz && sc.loanBalanceGrosz == g.loanBalanceGrosz && sc.netCarValueGrosz == g.netCarValueGrosz)
         }
 
         // 5. Synthetic FULL PAYOFF tests:
@@ -5528,7 +5529,7 @@ extension Tests {
             let dChild = try JSONSerialization.data(withJSONObject: childObj, options: [.sortedKeys])
             let dTwin = try JSONSerialization.data(withJSONObject: twinObj, options: [.sortedKeys])
             precondition(dChild == dTwin)
-            precondition(childRes.version == "0.36" && Score(childRes)?.board == .current)
+            precondition(childRes.version == "0.37" && Score(childRes)?.board == .current)
         }
 
         // 6. Edge cases across all 12 monthly settlements, all 3 modes & financings, Service Day mid-shift crossing,
@@ -5680,7 +5681,7 @@ extension Tests {
                 }
                 precondition(monthCheckpoints == 12 && didSpecial && g == twin)
                 let r = Result(g)!
-                precondition(r.version == "0.36" && Score(r)?.board == .current)
+                precondition(r.version == "0.37" && Score(r)?.board == .current)
             }
             _ = resultsDir
         }
@@ -5902,7 +5903,7 @@ extension Tests {
             let rawData = try encoder.encode(save36)
             var dict = try JSONSerialization.jsonObject(with: rawData) as! [String: Any]
             precondition((dict["schemaVersion"] as? Int) == 1)
-            precondition((dict["appVersion"] as? String) == "0.36")
+            precondition((dict["appVersion"] as? String) == "0.37")
             dict["appVersion"] = "0.35"
             let data35 = try JSONSerialization.data(withJSONObject: dict, options: [.prettyPrinted, .sortedKeys])
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -5912,8 +5913,8 @@ extension Tests {
         // 1. v0.35 active save compatibility across all critical gameplay phases (zero reset, zero RNG/offer loss, backup restore)!
         do {
             precondition(ActiveGameSave.currentSchemaVersion == 1)
-            precondition(ActiveGameSave.currentAppVersion == "0.36")
-            precondition(ActiveGameSave.supportedAppVersions == ["0.35", "0.36"])
+            precondition(ActiveGameSave.currentAppVersion == "0.37")
+            precondition(ActiveGameSave.supportedAppVersions == ["0.35", "0.36", "0.37"])
 
             // (1a) Mid-shift v0.35 save with high-bit 64-bit RNG seed & active offers -> resume 1:1 -> next 5 rides match twin -> next save writes "0.36" & promotes v0.35 backup!
             let (store, resultsDir) = try makeIsolatedDirs("v035-midshift-compat")
@@ -5947,7 +5948,7 @@ extension Tests {
             // Primary is now "0.36", backup is authentic "0.35" (and both validate cleanly)!
             let (primSave, primGame) = try store.load()
             let (bakSave, bakGame) = try ActiveGameSave.decodeAndValidate(from: Data(contentsOf: store.backupURL))
-            precondition(primSave.appVersion == "0.36" && primGame == twin)
+            precondition(primSave.appVersion == "0.37" && primGame == twin)
             precondition(bakSave.appVersion == "0.35" && bakGame == gMid)
 
             // Corrupt primary -> v0.36 MUST cleanly offer & restore the v0.35 backup!
@@ -6013,11 +6014,11 @@ extension Tests {
                 precondition(pSess.resume())
             }
 
-            // (1c) Incompatible appVersion ("0.34", "0.33", "0.37") & schemaVersion (2) MUST be rejected without silent reset!
+            // (1c) Incompatible appVersion ("0.34", "0.33", "0.38") & schemaVersion (2) MUST be rejected without silent reset!
             let (badStore, badRes) = try makeIsolatedDirs("v036-version-reject")
             let baseG = Game(yearSeed: 3620, weatherSeed: 3621, forecastSeed: 3622, demandSeed: 3623)
             let baseData = try JSONEncoder().encode(ActiveGameSave(game: baseG))
-            for badApp in ["0.34", "0.33", "0.37"] {
+            for badApp in ["0.34", "0.33", "0.38"] {
                 var d = try JSONSerialization.jsonObject(with: baseData) as! [String: Any]
                 d["appVersion"] = badApp
                 try JSONSerialization.data(withJSONObject: d).write(to: badStore.fileURL)
@@ -6025,7 +6026,7 @@ extension Tests {
                 guard case .corruptSave(.incompatibleAppVersion(let found, let supported), false) = s.startupState else {
                     preconditionFailure("Expected incompatibleAppVersion for '\(badApp)', got \(s.startupState)")
                 }
-                precondition(found == badApp && supported == ["0.35", "0.36"])
+                precondition(found == badApp && supported == ["0.35", "0.36", "0.37"])
             }
             var badSchema = try JSONSerialization.jsonObject(with: baseData) as! [String: Any]
             badSchema["schemaVersion"] = 2
@@ -6036,25 +6037,25 @@ extension Tests {
             }
         }
 
-        // 2. Shared 0.34–0.36 leaderboard & report compatibility (all 3 versions rank together, historical boards untouched)!
+        // 2. Shared 0.34–0.37 leaderboard & report compatibility (all 4 versions rank together, historical boards untouched)!
         do {
-            precondition(ScoreBoard.current.rawValue == "0.34–0.36")
-            precondition(ScoreBoard.current.versions == ["0.34", "0.35", "0.36"])
-            let (_, resDir) = try makeIsolatedDirs("v036-leaderboard-034-036")
+            precondition(ScoreBoard.current.rawValue == "0.34–0.37")
+            precondition(ScoreBoard.current.versions == ["0.34", "0.35", "0.36", "0.37"])
+            let (_, resDir) = try makeIsolatedDirs("v036-leaderboard-034-037")
             let fixedDate = Date(timeIntervalSinceReferenceDate: 827_000_000)
 
             for level in Vehicle.allCases {
                 var g = Game(yearSeed: 3630, weatherSeed: 3631, forecastSeed: 3632, demandSeed: 3633)
                 g.setVehicle(level)
                 while !g.done { g.simulateWeek() }
-                let r36 = Result(g, date: fixedDate)!
-                precondition(r36.version == "0.36" && Score(r36)?.board == .current)
-                try r36.save(in: resDir)
+                let r37 = Result(g, date: fixedDate)!
+                precondition(r37.version == "0.37" && Score(r37)?.board == .current)
+                try r37.save(in: resDir)
 
-                // Write matching 0.35 and 0.34 reports with distinct UUIDs
-                for v in ["0.35", "0.34"] {
+                // Write matching 0.36, 0.35 and 0.34 reports with distinct UUIDs
+                for v in ["0.36", "0.35", "0.34"] {
                     let uid = UUID()
-                    var d = try JSONSerialization.jsonObject(with: JSONEncoder().encode(r36)) as! [String: Any]
+                    var d = try JSONSerialization.jsonObject(with: JSONEncoder().encode(r37)) as! [String: Any]
                     d["version"] = v
                     d["id"] = uid.uuidString
                     try JSONSerialization.data(withJSONObject: d).write(to: resDir.appendingPathComponent(uid.uuidString + ".json"))
@@ -6062,10 +6063,10 @@ extension Tests {
             }
 
             let loadedCurrent = try Score.load(in: resDir, board: .current)
-            precondition(loadedCurrent.count == 9) // 3 levels × (0.34, 0.35, 0.36)
+            precondition(loadedCurrent.count == 12) // 3 levels × (0.34, 0.35, 0.36, 0.37)
             for level in Vehicle.allCases {
                 let top = Score.top(loadedCurrent, for: level, board: .current)
-                precondition(top.count == 3 && top[0].balance == top[1].balance && top[1].balance == top[2].balance)
+                precondition(top.count == 4 && top[0].balance == top[1].balance && top[1].balance == top[2].balance && top[2].balance == top[3].balance)
                 precondition(Score.top(loadedCurrent, for: level, board: .v033).isEmpty)
             }
         }
@@ -6222,6 +6223,402 @@ extension Tests {
             precondition(test.durationSeconds == 0 && test.cooldownSeconds == 0)
         }
 
-        print("OK: v0.36 UX simplification, v0.35->0.36 active save compat, 0.34-0.36 shared leaderboard, zero-mutation/zero-RNG/zero-save presentation isolation & main-screen alert visibility")
+        print("OK: v0.36 UX simplification, v0.35->0.37 active save compat, 0.34-0.37 shared leaderboard, zero-mutation/zero-RNG/zero-save presentation isolation & main-screen alert visibility")
+    }
+
+    static func v037Tests() throws {
+        let baseTmp = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent(".build/v037-tests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: baseTmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: baseTmp) }
+
+        func makeIsolatedDirs(_ name: String) throws -> (ActiveGameStore, URL) {
+            let root = baseTmp.appendingPathComponent(name, isDirectory: true)
+            let activeDir = root.appendingPathComponent("ActiveGame", isDirectory: true)
+            let resultsDir = root.appendingPathComponent("Results", isDirectory: true)
+            try FileManager.default.createDirectory(at: activeDir, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: resultsDir, withIntermediateDirectories: true)
+            return (ActiveGameStore(directory: activeDir, fullSync: false), resultsDir)
+        }
+
+        func assertFiniteInBounds(_ pt: MapPoint, size: MapSize, context: String) {
+            precondition(pt.x.isFinite && pt.y.isFinite, "Non-finite point in \(context): \(pt)")
+            precondition(pt.x >= 0 && pt.x <= size.width && pt.y >= 0 && pt.y <= size.height,
+                         "Point out of bounds in \(context): \(pt) vs \(size)")
+        }
+
+        func assertFrameValid(_ frame: MapSceneFrame, context: String) {
+            precondition(frame.canvasSize.width.isFinite && frame.canvasSize.height.isFinite &&
+                         frame.canvasSize.width >= 0 && frame.canvasSize.height >= 0,
+                         "Invalid canvasSize in \(context)")
+            precondition(frame.contentRect.minX.isFinite && frame.contentRect.minY.isFinite &&
+                         frame.contentRect.width.isFinite && frame.contentRect.height.isFinite &&
+                         frame.contentRect.minX >= 0 && frame.contentRect.minY >= 0 &&
+                         frame.contentRect.maxX <= frame.canvasSize.width + 1e-9 &&
+                         frame.contentRect.maxY <= frame.canvasSize.height + 1e-9,
+                         "Invalid contentRect in \(context)")
+            precondition(frame.progress.isFinite && frame.progress >= 0 && frame.progress <= 1,
+                         "Invalid progress in \(context): \(frame.progress)")
+            precondition(frame.remainingSeconds >= 0, "Negative remainingSeconds in \(context)")
+            precondition(frame.ambientWarmth.isFinite && frame.ambientWarmth >= 0 && frame.ambientWarmth <= 1.05,
+                         "Invalid ambientWarmth in \(context)")
+            precondition(frame.car.headingRadians.isFinite &&
+                         frame.car.progress.isFinite && frame.car.progress >= 0 && frame.car.progress <= 1 &&
+                         frame.car.headlightsOpacity.isFinite && frame.car.headlightsOpacity >= 0 && frame.car.headlightsOpacity <= 1,
+                         "Invalid car fields in \(context)")
+            precondition(frame.car.normalizedPosition.x.isFinite && frame.car.normalizedPosition.y.isFinite &&
+                         frame.car.normalizedPosition.x >= 0 && frame.car.normalizedPosition.x <= 1 &&
+                         frame.car.normalizedPosition.y >= 0 && frame.car.normalizedPosition.y <= 1,
+                         "Invalid normalized car position in \(context)")
+            assertFiniteInBounds(frame.car.position, size: frame.canvasSize, context: context + ".car")
+            for (idx, tp) in frame.trailPoints.enumerated() {
+                assertFiniteInBounds(tp, size: frame.canvasSize, context: context + ".trail[\(idx)]")
+            }
+        }
+
+        // 1. Static city layout geometry sanity: finite and strictly within [0, 1] x [0, 1].
+        do {
+            precondition(MapAnimationProjection.targetFPS > 0 && MapAnimationProjection.targetFPS <= 30)
+            precondition(MapAnimationProjection.frameIntervalSeconds > 0 && MapAnimationProjection.frameIntervalSeconds.isFinite)
+            precondition(MapCityLayout.loopVertices.count >= 6)
+            precondition(MapAnimationProjection.sampledLoop.count >= 120)
+            for p in MapCityLayout.loopVertices + MapAnimationProjection.sampledLoop + MapCityLayout.canalShoreline {
+                precondition(p.x.isFinite && p.y.isFinite && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1)
+            }
+            for seg in MapCityLayout.secondaryStreets {
+                for p in [seg.from, seg.to] {
+                    precondition(p.x.isFinite && p.y.isFinite && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1)
+                }
+            }
+            for b in MapCityLayout.buildings {
+                precondition(b.x >= 0 && b.y >= 0 && b.width > 0 && b.height > 0 && b.x + b.width <= 1 && b.y + b.height <= 1)
+            }
+            for pk in MapCityLayout.parks {
+                precondition(pk.cx - pk.rx >= 0 && pk.cx + pk.rx <= 1 && pk.cy - pk.ry >= 0 && pk.cy + pk.ry <= 1)
+            }
+            for t in MapCityLayout.trees {
+                precondition(t.x >= 0 && t.x <= 1 && t.y >= 0 && t.y <= 1 && t.radiusFactor > 0)
+            }
+            for l in MapCityLayout.lamps {
+                precondition(l.x >= 0 && l.x <= 1 && l.y >= 0 && l.y <= 1 && l.intensity > 0 && l.intensity <= 1)
+            }
+        }
+
+        // 2. Extreme canvas sizes, boundary times (t=0, t=15, out-of-range, NaN/Inf, duration<=0), no NaN & never out of bounds.
+        do {
+            let extremeSizes: [MapSize] = [
+                MapSize(width: 0, height: 0),
+                MapSize(width: -120, height: 300),
+                MapSize(width: 300, height: -40),
+                MapSize(width: 1, height: 1),
+                MapSize(width: 15, height: 15),
+                MapSize(width: 16, height: 16),
+                MapSize(width: 20, height: 20),
+                MapSize(width: 260, height: 18),
+                MapSize(width: 18, height: 260),
+                MapSize(width: 590, height: 175),   // ~940x640 compact map panel
+                MapSize(width: 760, height: 290),   // ~1180x780 default map panel
+                MapSize(width: 10_000, height: 10_000),
+                MapSize(width: Double.nan, height: 240),
+                MapSize(width: 400, height: Double.infinity),
+                MapSize(width: -Double.infinity, height: Double.nan)
+            ]
+            let times: [Double] = [
+                -100.0, -0.0001, 0.0, 0.5, 3.75, 7.5, 11.25, 14.999, 15.0, 15.001, 9999.0,
+                Double.nan, Double.infinity, -Double.infinity
+            ]
+            let durations: [Double] = [-5.0, 0.0, 15.0, Double.nan, Double.infinity]
+
+            for sz in extremeSizes {
+                for dur in durations {
+                    for t in times {
+                        for sim in [false, true] {
+                            for rm in [false, true] {
+                                let rem = sim ? (t.isFinite ? Int(max(0, min(15, ceil(15.0 - t)))) : 15) : 0
+                                let frame = MapAnimationProjection.project(
+                                    elapsedSeconds: t,
+                                    durationSeconds: dur,
+                                    remainingSeconds: rem,
+                                    isSimulating: sim,
+                                    reduceMotion: rm,
+                                    canvasSize: sz
+                                )
+                                assertFrameValid(frame, context: "sz=\(sz) dur=\(dur) t=\(t) sim=\(sim) rm=\(rm)")
+                                if !sz.width.isFinite || !sz.height.isFinite || sz.width < MapAnimationProjection.minDrawableDimension || sz.height < MapAnimationProjection.minDrawableDimension {
+                                    precondition(!frame.isValidCanvas)
+                                    precondition(frame.trailPoints.isEmpty)
+                                } else {
+                                    precondition(frame.isValidCanvas)
+                                    precondition(frame.car.position.x >= frame.contentRect.minX && frame.car.position.x <= frame.contentRect.maxX)
+                                    precondition(frame.car.position.y >= frame.contentRect.minY && frame.car.position.y <= frame.contentRect.maxY)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Normalized progress boundaries
+            precondition(MapAnimationProjection.normalizedProgress(elapsedSeconds: 0, durationSeconds: 15) == 0)
+            precondition(MapAnimationProjection.normalizedProgress(elapsedSeconds: 7.5, durationSeconds: 15) == 0.5)
+            precondition(MapAnimationProjection.normalizedProgress(elapsedSeconds: 15, durationSeconds: 15) == 1)
+            precondition(MapAnimationProjection.normalizedProgress(elapsedSeconds: -3, durationSeconds: 15) == 0)
+            precondition(MapAnimationProjection.normalizedProgress(elapsedSeconds: 42, durationSeconds: 15) == 1)
+            precondition(MapAnimationProjection.normalizedProgress(elapsedSeconds: .nan, durationSeconds: 15) == 0)
+            precondition(MapAnimationProjection.normalizedProgress(elapsedSeconds: .infinity, durationSeconds: 15) == 1)
+            precondition(MapAnimationProjection.normalizedProgress(elapsedSeconds: -.infinity, durationSeconds: 15) == 0)
+            precondition(MapAnimationProjection.normalizedProgress(elapsedSeconds: 5, durationSeconds: 0) == 0)
+            precondition(MapAnimationProjection.normalizedProgress(elapsedSeconds: 5, durationSeconds: -10) == 0)
+        }
+
+        // 3. Closed loop continuity: exact wrap (t=0 == t=15), smooth motion, no teleports, continuous heading across resize.
+        do {
+            let p0 = MapAnimationProjection.loopPoint(at: 0.0)
+            let p1 = MapAnimationProjection.loopPoint(at: 1.0)
+            let pNeg = MapAnimationProjection.loopPoint(at: -1.0)
+            precondition(abs(p0.x - p1.x) < 1e-12 && abs(p0.y - p1.y) < 1e-12)
+            precondition(abs(p0.x - pNeg.x) < 1e-12 && abs(p0.y - pNeg.y) < 1e-12)
+
+            for sz in [MapSize(width: 760, height: 290), MapSize(width: 590, height: 175), MapSize(width: 320, height: 320)] {
+                let startFrame = MapAnimationProjection.project(elapsedSeconds: 0.0, durationSeconds: 15.0, remainingSeconds: 15, isSimulating: true, reduceMotion: false, canvasSize: sz)
+                let endFrame = MapAnimationProjection.project(elapsedSeconds: 15.0, durationSeconds: 15.0, remainingSeconds: 0, isSimulating: true, reduceMotion: false, canvasSize: sz)
+                let midFrame = MapAnimationProjection.project(elapsedSeconds: 7.5, durationSeconds: 15.0, remainingSeconds: 8, isSimulating: true, reduceMotion: false, canvasSize: sz)
+
+                precondition(startFrame.mode == .animating && endFrame.mode == .animating && midFrame.mode == .animating)
+                precondition(abs(startFrame.car.position.x - endFrame.car.position.x) < 1e-9)
+                precondition(abs(startFrame.car.position.y - endFrame.car.position.y) < 1e-9)
+                precondition(abs(startFrame.car.headingRadians - endFrame.car.headingRadians) < 1e-9)
+                // Car visibly moves between start and mid!
+                let startMidDist = hypot(midFrame.car.position.x - startFrame.car.position.x,
+                                         midFrame.car.position.y - startFrame.car.position.y)
+                precondition(startMidDist > min(sz.width, sz.height) * 0.25)
+
+                // Dense sweep: 1000 steps over 15s -> no jump/teleport and smooth continuous heading!
+                let steps = 1000
+                let diag = hypot(sz.width, sz.height)
+                var prev = startFrame
+                var totalPathLen = 0.0
+                for k in 1...steps {
+                    let t = 15.0 * Double(k) / Double(steps)
+                    let cur = MapAnimationProjection.project(elapsedSeconds: t, durationSeconds: 15.0, remainingSeconds: max(0, 15 - Int(t)), isSimulating: true, reduceMotion: false, canvasSize: sz)
+                    assertFrameValid(cur, context: "sweep[\(k)]")
+                    let stepDist = hypot(cur.car.position.x - prev.car.position.x, cur.car.position.y - prev.car.position.y)
+                    totalPathLen += stepDist
+                    precondition(stepDist < diag * 0.012, "Unexpected jump at step \(k): \(stepDist)")
+                    var dAngle = cur.car.headingRadians - prev.car.headingRadians
+                    while dAngle > Double.pi { dAngle -= 2 * Double.pi }
+                    while dAngle < -Double.pi { dAngle += 2 * Double.pi }
+                    precondition(abs(dAngle) < 0.12, "Heading discontinuity at step \(k): \(dAngle)")
+                    prev = cur
+                }
+                precondition(totalPathLen > diag * 1.1)
+            }
+        }
+
+        // 4. Idle & Reduce Motion behavior: static car pose regardless of elapsed time, live countdown preserved.
+        do {
+            let sz = MapSize(width: 760, height: 290)
+            let idleA = MapAnimationProjection.project(elapsedSeconds: 0.0, durationSeconds: 15.0, remainingSeconds: 0, isSimulating: false, reduceMotion: false, canvasSize: sz)
+            let idleB = MapAnimationProjection.project(elapsedSeconds: 9.2, durationSeconds: 15.0, remainingSeconds: 0, isSimulating: false, reduceMotion: false, canvasSize: sz)
+            precondition(idleA.mode == .idle && !idleA.car.isMoving && idleA.car.headlightsOpacity == 0 && idleA.trailPoints.isEmpty)
+            precondition(idleA == idleB)
+
+            let rm0 = MapAnimationProjection.project(elapsedSeconds: 0.0, durationSeconds: 15.0, remainingSeconds: 15, isSimulating: true, reduceMotion: true, canvasSize: sz)
+            let rmMid = MapAnimationProjection.project(elapsedSeconds: 7.5, durationSeconds: 15.0, remainingSeconds: 8, isSimulating: true, reduceMotion: true, canvasSize: sz)
+            let rmEnd = MapAnimationProjection.project(elapsedSeconds: 14.9, durationSeconds: 15.0, remainingSeconds: 1, isSimulating: true, reduceMotion: true, canvasSize: sz)
+            precondition(rm0.mode == .reducedMotion && !rm0.car.isMoving && rm0.progress == 0 && rm0.trailPoints.isEmpty)
+            precondition(rm0.remainingSeconds == 15 && rmMid.remainingSeconds == 8 && rmEnd.remainingSeconds == 1)
+            precondition(rm0.car == rmMid.car && rmMid.car == rmEnd.car)
+            precondition(rm0.car.position == idleA.car.position && rm0.car.headingRadians == idleA.car.headingRadians)
+        }
+
+        // 5. No-UI-tick mutation, zero RNG consumption, zero disk writes across 360+ animation ticks!
+        do {
+            let (store, resultsDir) = try makeIsolatedDirs("v037-no-tick-mutation")
+            let seedG = Game(yearSeed: 3701, weatherSeed: 3702, forecastSeed: 3703, demandSeed: 3704)
+            var sess = ActiveGameSession(store: store, resultsFolder: resultsDir, newGame: seedG)
+            precondition(sess.apply { $0.setVehicle(.medium) })
+            precondition(sess.apply { $0.startToday() })
+            let idx = sess.game.firstAvailable!
+            let b = sess.game.seed
+            precondition(sess.apply { $0.drive(idx, batch: b) })
+
+            let snapshotGame = sess.game
+            let snapshotSeed = sess.game.seed
+            let snapshotOffers = sess.game.offers
+            let snapshotSaveCount = sess.saveCount
+            let snapshotBytes = try Data(contentsOf: store.fileURL)
+
+            var sim = WeekSimulation(testMode: false)
+            var clock = MapAnimationClock()
+            let tStart = 1000.0
+            guard case .waiting(let tok) = sim.begin(canSimulate: !sess.game.done, now: tStart) else {
+                preconditionFailure("Expected waiting state for normal WeekSimulation")
+            }
+            clock.start(token: tok, now: tStart)
+
+            // Simulate 360 animation frames (24 FPS x 15s) across resizes and Reduce Motion toggles without touching Game!
+            let resizeCycle: [MapSize] = [
+                MapSize(width: 760, height: 290),
+                MapSize(width: 590, height: 175),
+                MapSize(width: 420, height: 160),
+                MapSize(width: 900, height: 340)
+            ]
+            for frameIdx in 0...360 {
+                let nowTick = tStart + Double(frameIdx) * MapAnimationProjection.frameIntervalSeconds
+                let elapsed = clock.elapsedSeconds(for: sim.activeToken, now: nowTick, durationSeconds: sim.durationSeconds, remainingSeconds: sim.remainingSeconds)
+                let frame = MapAnimationProjection.project(
+                    elapsedSeconds: elapsed,
+                    durationSeconds: Double(sim.durationSeconds),
+                    remainingSeconds: sim.remainingSeconds,
+                    isSimulating: sim.isSimulating,
+                    reduceMotion: (frameIdx % 40 == 0),
+                    canvasSize: resizeCycle[frameIdx % resizeCycle.count]
+                )
+                assertFrameValid(frame, context: "live-tick-\(frameIdx)")
+            }
+
+            // Engine, RNG, offers and active save bytes MUST be 100% untouched by all 361 animation ticks!
+            precondition(sess.game == snapshotGame)
+            precondition(sess.game.seed == snapshotSeed)
+            precondition(sess.game.offers == snapshotOffers)
+            precondition(sess.saveCount == snapshotSaveCount)
+            let afterTickBytes = try Data(contentsOf: store.fileURL)
+            precondition(afterTickBytes == snapshotBytes)
+
+            // Cancel simulation -> zero week simulated, zero mutation!
+            sim.cancel()
+            clock.stop()
+            precondition(!sim.isSimulating && clock.activeToken == nil)
+            precondition(sess.game == snapshotGame && sess.saveCount == snapshotSaveCount)
+        }
+
+        // 6. WeekSimulation + MapAnimationClock lifecycle: normal 15s timer, Skip, cancel, cooldown, restart, year-end & testMode exactly-once!
+        do {
+            // (6a) Normal 15s timer -> natural tick completion executes simulateWeek() exactly once, cooldown blocks rapid restart!
+            var gNormal = Game(yearSeed: 3710, weatherSeed: 3711, forecastSeed: 3712, demandSeed: 3713)
+            var gTest = gNormal
+            var sim = WeekSimulation(testMode: false)
+            var clock = MapAnimationClock()
+            var executions = 0
+            let t0 = 500.0
+            guard case .waiting(let tok1) = sim.begin(canSimulate: !gNormal.done, now: t0) else {
+                preconditionFailure("Expected waiting(tok1)")
+            }
+            clock.start(token: tok1, now: t0)
+            precondition(sim.begin(canSimulate: !gNormal.done, now: t0 + 1) == .ignored) // blocked while active
+            precondition(abs(clock.elapsedSeconds(for: tok1, now: t0 + 7.5, durationSeconds: 15, remainingSeconds: 8) - 7.5) < 1e-9)
+            precondition(clock.elapsedSeconds(for: tok1 + 99, now: t0 + 7.5, durationSeconds: 15, remainingSeconds: 8) == 0) // stale token rejected
+
+            for sec in 1...15 {
+                let fired = sim.tick(token: tok1, now: t0 + Double(sec))
+                if sec < 15 {
+                    precondition(!fired && sim.isSimulating && sim.remainingSeconds == 15 - sec)
+                } else {
+                    precondition(fired && !sim.isSimulating)
+                    clock.stop()
+                    gNormal.simulateWeek()
+                    executions += 1
+                }
+            }
+            precondition(executions == 1 && gNormal.weeks.count == 1 && clock.activeToken == nil)
+            // Late stale tick / skip / complete MUST NOT fire again!
+            precondition(!sim.tick(token: tok1, now: t0 + 16))
+            precondition(!sim.complete(token: tok1, now: t0 + 16))
+            precondition(!sim.skip(now: t0 + 16))
+            // Cooldown 0.6s blocks immediate restart, then allows fresh monotonic token > tok1
+            precondition(sim.isCoolingDown(now: t0 + 15.3))
+            precondition(sim.begin(canSimulate: !gNormal.done, now: t0 + 15.3) == .ignored)
+            guard case .waiting(let tok2) = sim.begin(canSimulate: !gNormal.done, now: t0 + 15.65) else {
+                preconditionFailure("Expected waiting(tok2) after cooldown")
+            }
+            precondition(tok2 > tok1)
+
+            // (6b) Skip -> executes exactly once, stops clock, invalidates pending ticks, arms 0.6s cooldown!
+            clock.start(token: tok2, now: t0 + 15.65)
+            precondition(sim.skip(now: t0 + 18.0))
+            clock.stop()
+            gNormal.simulateWeek()
+            executions += 1
+            precondition(executions == 2 && gNormal.weeks.count == 2 && !sim.isSimulating && clock.activeToken == nil)
+            precondition(!sim.skip(now: t0 + 18.05))
+            precondition(!sim.tick(token: tok2, now: t0 + 19.0))
+            precondition(sim.begin(canSimulate: !gNormal.done, now: t0 + 18.3) == .ignored)
+
+            // (6c) Cancel (window close / restart) -> stops clock, zero week simulated, immediate clean restart with tok3 > tok2!
+            guard case .waiting(let tok3) = sim.begin(canSimulate: !gNormal.done, now: t0 + 19.0) else {
+                preconditionFailure("Expected waiting(tok3)")
+            }
+            precondition(tok3 > tok2)
+            clock.start(token: tok3, now: t0 + 19.0)
+            sim.cancel()
+            clock.stop()
+            precondition(!sim.isSimulating && !sim.isCoolingDown(now: t0 + 19.1) && clock.activeToken == nil)
+            precondition(!sim.tick(token: tok3, now: t0 + 20.0))
+            precondition(gNormal.weeks.count == 2) // zero mutation on cancel!
+
+            // (6d) Test mode bypass (0s wait, 0s cooldown) -> immediate exactly-once without starting clock!
+            var simTest = WeekSimulation(testMode: true)
+            let testClock = MapAnimationClock()
+            precondition(simTest.durationSeconds == 0 && simTest.cooldownSeconds == 0)
+            precondition(simTest.begin(canSimulate: !gTest.done, now: 0) == .immediate)
+            gTest.simulateWeek()
+            precondition(simTest.begin(canSimulate: !gTest.done, now: 0) == .immediate)
+            gTest.simulateWeek()
+            precondition(gTest == gNormal && testClock.activeToken == nil)
+
+            // (6e) Year end blocks further simulation and leaves clock stopped.
+            while !gTest.done {
+                precondition(simTest.begin(canSimulate: !gTest.done, now: 0) == .immediate)
+                gTest.simulateWeek()
+            }
+            precondition(simTest.begin(canSimulate: !gTest.done, now: 100) == .ignored)
+            precondition(sim.begin(canSimulate: !gTest.done, now: 100) == .ignored)
+        }
+
+        // 7. Authentic v0.35 and v0.36 active saves load seamlessly in v0.37 (schemaVersion 1, zero migration),
+        //    plus shared 0.34–0.37 leaderboard & untouched historical boards!
+        do {
+            precondition(ActiveGameSave.currentSchemaVersion == 1)
+            precondition(ActiveGameSave.currentAppVersion == "0.37")
+            precondition(ActiveGameSave.supportedAppVersions == ["0.35", "0.36", "0.37"])
+            precondition(ScoreBoard.current.rawValue == "0.34–0.37")
+            precondition(ScoreBoard.current.versions == ["0.34", "0.35", "0.36", "0.37"])
+
+            for legacyActiveVer in ["0.35", "0.36"] {
+                let (store, resDir) = try makeIsolatedDirs("v037-load-active-\(legacyActiveVer)")
+                var g = Game(yearSeed: 0xABCD_0000_0000_0037, weatherSeed: 3721, forecastSeed: 3722, demandSeed: 3723)
+                g.setVehicle(.hard)
+                g.setPlan(.evening, on: 0)
+                g.startToday()
+                let idx = g.firstAvailable!
+                g.drive(idx, batch: g.seed)
+
+                let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+                var obj = try JSONSerialization.jsonObject(with: enc.encode(ActiveGameSave(game: g))) as! [String: Any]
+                obj["appVersion"] = legacyActiveVer
+                try JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys]).write(to: store.fileURL)
+
+                var sess = ActiveGameSession(store: store, resultsFolder: resDir)
+                guard case .resumePrompt(let loaded) = sess.startupState else {
+                    preconditionFailure("Expected resumePrompt for v\(legacyActiveVer) active save")
+                }
+                precondition(loaded.schemaVersion == 1 && loaded.appVersion == legacyActiveVer)
+                precondition(sess.game == g && sess.game.seed == g.seed && sess.game.offers == g.offers)
+                precondition(sess.resume() && sess.startupState == .ready)
+
+                var twin = g
+                let nextIdx = twin.firstAvailable!
+                let nextBatch = twin.seed
+                twin.drive(nextIdx, batch: nextBatch)
+                precondition(sess.apply { $0.drive(nextIdx, batch: nextBatch) })
+                precondition(sess.game == twin && sess.game.seed == twin.seed)
+                let (prim, _) = try store.load()
+                let (bak, bakGame) = try ActiveGameSave.decodeAndValidate(from: Data(contentsOf: store.backupURL))
+                precondition(prim.appVersion == "0.37" && bak.appVersion == legacyActiveVer && bakGame == g)
+            }
+        }
+
+        print("OK: v0.37 stylized 2D map animation projection (extreme sizes, boundaries, loop continuity, no NaN/OOB, Reduce Motion, zero-tick mutation/RNG/save, Skip/timer/cancel/cooldown/test bypass exactly-once, 0.35/0.36/0.37 save compat & 0.34-0.37 shared leaderboard)")
     }
 }

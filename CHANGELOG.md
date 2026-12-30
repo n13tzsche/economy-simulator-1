@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.37 PREVIEW — Chill stylized 2D map animation
+
+- Replace the empty schematic placeholder inside the lower-left Map panel with a custom, repo-native stylized 2D city map rendered with SwiftUI `Canvas` and `Path` (readable streets, small building blocks, parks and greenery, coastal canal, calm dusk-meadow palette with warmer light accents, and a little taxi car following a fictional closed loop) without external map/GPS services, network calls, audio, or third-party dependencies.
+- Keep an attractive static idle city view with the taxi parked and no background animation timer running when not simulating, while showing a crisp, unobtrusive countdown and Skip control inside the Map panel during weekly simulation without covering Rides, Weekly Calendar, or main-screen warnings.
+- Drive the map animation strictly as a pure deterministic projection of presentation time bound to `WeekSimulation`'s monotonic token via a framerate-capped `TimelineView` active only inside the visible simulating Map panel; handle macOS Reduce Motion (static scene with live countdown), dynamic window resizing, window close, Skip, cancellation, restart, cooldown, year end, and zero-wait test mode cleanly.
+- Guarantee complete isolation from the economic engine: animation ticks never mutate game state, never draw RNG, never trigger autosaves, and never invoke week simulation on their own, keeping `Model.swift`, `Weather.swift`, rules, balance, dashboard layout, and actions unchanged.
+- Preserve seamless active-save compatibility across `0.35`, `0.36`, and `0.37` without schema migration, share the current economic leaderboard across `0.34–0.37` alongside untouched historical boards and reports, and package in a separate signed `0.37 PREVIEW` app bundle built atomically in a staging directory after compilation (so macOS LaunchServices/Spotlight never indexes a half-built bundle missing its executable) while leaving earlier bundles untouched.
+
 ## 0.36 PREVIEW — UX simplification with full economic parity
 
 - Simplify the primary dashboard so cash, energy, long-term fatigue, driver rating, calendar day/week, live weather and demand, the compact Weekly Calendar, and the three ride offers (including duration, distance, wait time, fare, direct operating cost, and energy impact) are immediately legible at a glance, including when resized to compact macOS window sizes.

@@ -1,4 +1,4 @@
-# Rejestr zmiennych • Taxi 0.36
+# Rejestr zmiennych • Taxi 0.37
 
 Jeden wiersz oznacza pole, profil albo regułę, także wpisaną wprost w funkcję. Typ przy funkcji oznacza wynik lub typ zmienianego stanu. Nazwy argumentów po init wskazują wejścia. Parametry obejmują fikcyjne ustawienia gry i syntetyczne rozkłady. Jedynymi pomiarami są wagi IMGW. RNG opisuje mechanizm losowania. Wartości po ukośniku dla Shift oznaczają rano / wieczór. Zakresy obustronnie domknięte poza zapisem ..<. Div oznacza dzielenie całkowite. Punkty energii i zmęczenia mają zakres 0…100.
 
@@ -224,7 +224,7 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Results.swift | `Summary.endEnergyPercent` | POCHODNA | `Double` | pkt | bieżąca energia na moment zestawienia |
 | Results.swift | `Summary.minimumEnergyPercent` | POCHODNA | `Double` | pkt | minimum z bieżącej energii i endEnergy zmian okresu |
 | Results.swift | `Summary.endFatigue` | POCHODNA | `Double` | pkt | bieżące zmęczenie na moment zestawienia |
-| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.36 dla roku (parytet modelu 0.34–0.36), 0.24 w kontroli 28 dni |
+| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.37 dla roku (parytet modelu 0.34–0.37), 0.24 w kontroli 28 dni |
 | Results.swift | `Result.weeklyLifestyles` | STAN | `[Lifestyle]?` | tygodnie | kopia Game.lifestyles po zakończeniu roku, nil dla starszych zapisów |
 | Results.swift | `Result.shifts` | STAN | `[ShiftTrace]` | zmiany | Game.traces |
 | Results.swift | `Result.forecast` | STAN | `[Weather]` | dni | Game.forecast |
@@ -310,19 +310,19 @@ Zakresy są fikcyjne. Wspólny algorytm SplitMix64 korzysta z osobnego stanu dla
 
 | Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
 |---|---|---|---|---|---|
-| Results.swift | `ScoreBoard` | SYSTEMOWE | `String` | tablica | `current` (`"0.34–0.36"`), `v033` (`"0.33"`), `v032` (`"0.32"`), `v031` (`"0.31"`), `v030` (`"0.30"`), `v029` (`"0.29"`), `v028` (`"0.28"`) i `legacy` (`"0.25–0.26"`), rozdziela rankingi po zmianach zasad bez mieszania wyników |
-| Results.swift | `ScoreBoard.versions` | SYSTEMOWE | `Set<String>` | wersje | `current`: `{"0.34", "0.35", "0.36"}`, `v033`: `{"0.33"}`, `v032`: `{"0.32"}`, `v031`: `{"0.31"}`, `v030`: `{"0.30"}`, `v029`: `{"0.29"}`, `v028`: `{"0.28"}`, `legacy`: `{"0.25", "0.26"}` |
+| Results.swift | `ScoreBoard` | SYSTEMOWE | `String` | tablica | `current` (`"0.34–0.37"`), `v033` (`"0.33"`), `v032` (`"0.32"`), `v031` (`"0.31"`), `v030` (`"0.30"`), `v029` (`"0.29"`), `v028` (`"0.28"`) i `legacy` (`"0.25–0.26"`), rozdziela rankingi po zmianach zasad bez mieszania wyników |
+| Results.swift | `ScoreBoard.versions` | SYSTEMOWE | `Set<String>` | wersje | `current`: `{"0.34", "0.35", "0.36", "0.37"}`, `v033`: `{"0.33"}`, `v032`: `{"0.32"}`, `v031`: `{"0.31"}`, `v030`: `{"0.30"}`, `v029`: `{"0.29"}`, `v028`: `{"0.28"}`, `legacy`: `{"0.25", "0.26"}` |
 | Results.swift | `Score.id` | SYSTEMOWE | `UUID` | klucz | Result.id, jeden wpis na grę, przy remisie rosnący tekst UUID |
 | Results.swift | `Score.level` | STAN | `Vehicle` | klasa | Startowy poziom trudności `Result.vehicle`, oddzielne listy Easy, Medium, Hard (niezmienny po zakupie auta ani spłacie kredytu) |
-| Results.swift | `Score.board` | STAN | `ScoreBoard` | tablica | tablica rankingu przypisana do wersji wyniku (`current` dla 0.34–0.36, `v033` dla 0.33, `v032` dla 0.32, `v031` dla 0.31, `v030` dla 0.30, `v029` dla 0.29, `v028` dla 0.28, `legacy` dla 0.25–0.26) |
+| Results.swift | `Score.board` | STAN | `ScoreBoard` | tablica | tablica rankingu przypisana do wersji wyniku (`current` dla 0.34–0.37, `v033` dla 0.33, `v032` dla 0.32, `v031` dla 0.31, `v030` dla 0.30, `v029` dla 0.29, `v028` dla 0.28, `legacy` dla 0.25–0.26) |
 | Results.swift | `Score.date` | STAN | `Date` | czas | Result.completedAt, w interfejsie data lokalna |
 | Results.swift | `Score.balance` | POCHODNA | `Int` | gr | `Result.year.living.disposableBalanceGrosz` po wszystkich przepływach gotówkowych (bez wartości auta i bez salda długu), również ujemne |
-| Results.swift | `Score.ownedCarValueGrosz` | STAN | `Int?` | gr | Oddzielna wycena posiadanego auta bez długu: w 0.33–0.36 dla `activeFinancing == .owned` (dynamiczna), w 0.32 dla Easy (dynamiczna), w 0.31 dla Easy (stałe 80%), 0 dla najmu/kredytu, `nil` dla 0.30 i starszych; nie wpływa na sortowanie rankingu |
-| Results.swift | `Score.activeCarModel` | STAN | `CarModel?` | model | Końcowy aktywny model auta w 0.36, 0.35, 0.34, 0.33, 0.32 i 0.31 (`nil` dla tablic 0.30 i starszych) |
-| Results.swift | `Score.activeFinancing` | STAN | `VehicleFinancing?` | forma | Końcowa forma finansowania/posiadania w 0.36, 0.35, 0.34 i 0.33 (`Owned`/`Rental`/`Loan`); `nil` dla tablic 0.32 i starszych |
-| Results.swift | `Score.loanBalanceGrosz` | STAN | `Int?` | gr | Końcowe saldo zadłużenia kredytu w 0.34–0.36 (`≥ 0`; `nil` dla tablic 0.33 i starszych); nie wpływa na sortowanie rankingu |
-| Results.swift | `Score.netCarValueGrosz` | STAN | `Int?` | gr | Końcowa wartość auta netto (`carMarketValueGrosz − loanBalanceGrosz`, może być ujemna) w 0.34–0.36 (`nil` dla tablic 0.33 i starszych); nie wpływa na sortowanie rankingu |
-| Results.swift | `Score.currentVersions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.34", "0.35", "0.36"}`, zestaw wersji bieżącego rankingu z pełnym parytetem modelu 0.34–0.36 |
+| Results.swift | `Score.ownedCarValueGrosz` | STAN | `Int?` | gr | Oddzielna wycena posiadanego auta bez długu: w 0.33–0.37 dla `activeFinancing == .owned` (dynamiczna), w 0.32 dla Easy (dynamiczna), w 0.31 dla Easy (stałe 80%), 0 dla najmu/kredytu, `nil` dla 0.30 i starszych; nie wpływa na sortowanie rankingu |
+| Results.swift | `Score.activeCarModel` | STAN | `CarModel?` | model | Końcowy aktywny model auta w 0.37, 0.36, 0.35, 0.34, 0.33, 0.32 i 0.31 (`nil` dla tablic 0.30 i starszych) |
+| Results.swift | `Score.activeFinancing` | STAN | `VehicleFinancing?` | forma | Końcowa forma finansowania/posiadania w 0.37, 0.36, 0.35, 0.34 i 0.33 (`Owned`/`Rental`/`Loan`); `nil` dla tablic 0.32 i starszych |
+| Results.swift | `Score.loanBalanceGrosz` | STAN | `Int?` | gr | Końcowe saldo zadłużenia kredytu w 0.34–0.37 (`≥ 0`; `nil` dla tablic 0.33 i starszych); nie wpływa na sortowanie rankingu |
+| Results.swift | `Score.netCarValueGrosz` | STAN | `Int?` | gr | Końcowa wartość auta netto (`carMarketValueGrosz − loanBalanceGrosz`, może być ujemna) w 0.34–0.37 (`nil` dla tablic 0.33 i starszych); nie wpływa na sortowanie rankingu |
+| Results.swift | `Score.currentVersions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.34", "0.35", "0.36", "0.37"}`, zestaw wersji bieżącego rankingu z pełnym parytetem modelu 0.34–0.37 |
 | Results.swift | `Score.v033Versions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.33"}`, zestaw wersji rankingu 0.33 z wykupem najmu Medium (bez spłaty kredytu) |
 | Results.swift | `Score.v032Versions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.32"}`, zestaw wersji rankingu 0.32 z dynamiczną wyceną pojazdu (bez przejścia najem→własność) |
 | Results.swift | `Score.v031Versions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.31"}`, zestaw wersji rankingu 0.31 ze stałą wyceną odsprzedaży 80% |
@@ -330,7 +330,7 @@ Zakresy są fikcyjne. Wspólny algorytm SplitMix64 korzysta z osobnego stanu dla
 | Results.swift | `Score.v029Versions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.29"}`, zestaw wersji rankingu 0.29 z przebiegiem, zużyciem i obowiązkowym serwisem bez reputacji |
 | Results.swift | `Score.v028Versions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.28"}`, zestaw wersji rankingu 0.28 z ubezpieczeniem i 12% podatkiem bez serwisu i reputacji |
 | Results.swift | `Score.legacyVersions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.25", "0.26"}`, zestaw wersji archiwalnego rankingu bez ubezpieczenia, serwisu, podatku i reputacji |
-| Results.swift | `Score.init(_:)` | POCHODNA | `Score?` | wpis | Pełny rok `0.34`/`0.35`/`0.36` (chronologiczny replay salda kredytu, nadpłat, rat z limitem `min(saldo, rata)`, przejścia `.loan→.owned` i `.rental→.owned`, rynku aut per `activeFinancing`, wartości auta netto, odometrów, serwisów, oceny, podatków i salda), `0.33`, `0.32`, `0.31`, `0.30`, `0.29`, `0.28` albo archiwalny `0.25`/`0.26`. Inaczej nil |
+| Results.swift | `Score.init(_:)` | POCHODNA | `Score?` | wpis | Pełny rok `0.34`/`0.35`/`0.36`/`0.37` (chronologiczny replay salda kredytu, nadpłat, rat z limitem `min(saldo, rata)`, przejścia `.loan→.owned` i `.rental→.owned`, rynku aut per `activeFinancing`, wartości auta netto, odometrów, serwisów, oceny, podatków i salda), `0.33`, `0.32`, `0.31`, `0.30`, `0.29`, `0.28` albo archiwalny `0.25`/`0.26`. Inaczej nil |
 | Results.swift | `Score.load(in:board:)` | POCHODNA | `[Score]` | wpisy | Po zapisie odczyt lokalnych JSON wg nazwy pliku (opcjonalny filtr tablicy), pierwszy poprawny wpis UUID, saldo malejąco, remis wg id |
 | Results.swift | `Score.top(_:for:board:)` | PARAMETR | `[Score]` | wpisy | Pierwsze 10 wyników wybranej klasy i tablicy (`current` domyślnie, `v033`, `v032`, `v031`, `v030`, `v029`, `v028` lub `legacy`) po sortowaniu |
 
@@ -634,8 +634,8 @@ Realizacja odłożonego v0.27 w wersji **0.35 PREVIEW** przy zachowaniu 100% par
 | Results.swift | `GameSnapshot.activeShift` | STAN | `Choice?` | zmiana | identyfikator otwartej zmiany (`Morning` / `Evening` / `nil`), walidowany względem `plan[day]` |
 | Results.swift | `GameSnapshot.seed` | ROZKŁAD / RNG | `String` | ziarno | dokładny zapis dziesiętny ASCII 64-bitowego `Game.seed: UInt64` bez ryzyka utraty precyzji liczb > 2⁵³ w JSON |
 | Results.swift | `ActiveGameSave.currentSchemaVersion` | PARAMETR | `Int` | wersja | `1` → bieżąca obsługiwana wersja schematu aktywnego zapisu |
-| Results.swift | `ActiveGameSave.currentAppVersion` | SYSTEMOWE | `String` | wersja | `"0.36"` → znacznik wersji aplikacji zapisującej aktywną rozgrywkę |
-| Results.swift | `ActiveGameSave.supportedAppVersions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.35", "0.36"}` → zbiór akceptowanych wersji aplikacji w aktywnym zapisie (bez migracji schematu `schemaVersion = 1`) |
+| Results.swift | `ActiveGameSave.currentAppVersion` | SYSTEMOWE | `String` | wersja | `"0.37"` → znacznik wersji aplikacji zapisującej aktywną rozgrywkę |
+| Results.swift | `ActiveGameSave.supportedAppVersions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.35", "0.36", "0.37"}` → zbiór akceptowanych wersji aplikacji w aktywnym zapisie (bez migracji schematu `schemaVersion = 1`) |
 | Results.swift | `ActiveGameSave.schemaVersion` | STAN | `Int` | wersja | zapisany numer wersji schematu aktywnego zapisu |
 | Results.swift | `ActiveGameSave.appVersion` | STAN | `String` | wersja | zapisany numer wersji aplikacji aktywnego zapisu |
 | Results.swift | `ActiveGameSave.savedAt` | STAN | `Date` | czas | lokalny znacznik czasu ostatniego atomowego autozapisu |
@@ -691,7 +691,7 @@ Realizacja odłożonego v0.27 w wersji **0.35 PREVIEW** przy zachowaniu 100% par
 
 ## Prezentacja UI
 
-Czysto prezentacyjna warstwa interfejsu wydzielona w **v0.36 PREVIEW** (`Presentation.swift` i stan widoku w `Taxi.swift`). Żadna z pozycji tej sekcji **nie jest parametrem ani stanem ekonomicznym**: przełączanie sekcji, zmiana zakładek lub otwieranie/zamykanie arkuszy nigdy nie mutuje `Game`, nie pobiera RNG, nie zmienia walidacji akcji i nie wyzwala zapisu na dysk.
+Czysto prezentacyjna warstwa interfejsu wydzielona w **v0.36 PREVIEW** i rozszerzona o stylizowaną animację 2D mapy w **v0.37 PREVIEW** (`Presentation.swift` i stan/widok w `Taxi.swift`). Żadna z pozycji tej sekcji **nie jest parametrem ani stanem ekonomicznym**: przełączanie sekcji, zmiana zakładek, otwieranie/zamykanie arkuszy ani projekcja i renderowanie klatek mapy 2D nigdy nie mutuje `Game`, nie pobiera RNG, nie zmienia walidacji akcji, nie uruchamia symulacji i nie wyzwala zapisu na dysk.
 
 | Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
 |---|---|---|---|---|---|
@@ -706,17 +706,51 @@ Czysto prezentacyjna warstwa interfejsu wydzielona w **v0.36 PREVIEW** (`Present
 | Presentation.swift | `DashboardPresentation.loanPrepayInput` | PREZENTACJA | `String` | UI | tekst kwoty wpisany w polu arkusza `Loan prepayment` przed jawnym potwierdzeniem |
 | Presentation.swift | `DashboardPresentation.showNewGameConfirm` | PREZENTACJA | `Bool` | UI | stan okna jawnego potwierdzenia nadpisania aktywnej rozgrywki przed rozpoczęciem nowej gry |
 | Presentation.swift | `DashboardPresentation.rankingLevel` | PREZENTACJA | `Vehicle` | UI | filtr klasy trudności w widoku `Local top 10` po zakończeniu roku |
-| Presentation.swift | `DashboardPresentation.rankingBoard` | PREZENTACJA | `ScoreBoard` | UI | filtr tablicy zasad (`0.34–0.36` i historyczne) w widoku `Local top 10` |
+| Presentation.swift | `DashboardPresentation.rankingBoard` | PREZENTACJA | `ScoreBoard` | UI | filtr tablicy zasad (`0.34–0.37` i historyczne) w widoku `Local top 10` |
 | Presentation.swift | `DashboardProjection.rideEnergyCost(ride:shift:)` | PREZENTACJA | `Double` | pkt | odczytowy szacunek zużycia energii dla pojedynczej oferty kursu z istniejących reguł zmiany (`Shift.fatigue × ride.time / Rules.limit`) |
 | Presentation.swift | `DashboardProjection.rideDirectCostGrosz(ride:)` | PREZENTACJA | `Int` | gr | odczytowa suma kosztów bezpośrednich oferty (`ride.fuel + ride.fee`) do wyświetlenia na karcie kursu |
 | Presentation.swift | `DashboardProjection.rideNetGrosz(ride:)` | PREZENTACJA | `Int` | gr | odczytowy wynik netto oferty (`ride.fare − ride.fuel − ride.fee`) do podpowiedzi kursu |
 | Presentation.swift | `DashboardProjection.mainAlerts(for:)` | PREZENTACJA | `[MainScreenAlert]` | alerty | czysta projekcja bieżących ostrzeżeń serwisowych i gotowości akcji miesiąca z niemutowanego `Game` |
+| Presentation.swift | `MapPoint` | PREZENTACJA | `struct` | punkt | czysta para współrzędnych 2D `(x, y)` dla geometrii stylizowanej mapy (bez wpływu na ekonomię) |
+| Presentation.swift | `MapSize` | PREZENTACJA | `struct` | rozmiar | rozmiar płótna mapy `(width, height)` przekazywany do czystej projekcji |
+| Presentation.swift | `MapRect` | PREZENTACJA | `struct` | obszar | bezpieczny wewnętrzny prostokąt rysowania mapy w granicach panelu |
+| Presentation.swift | `MapAnimationMode` | PREZENTACJA | `enum` | tryb | tryb wizualny panelu mapy: `idle` (zaparkowane auto), `animating` (aktywny przejazd po pętli), `reducedMotion` (statyczna scena z żywym licznikiem) |
+| Presentation.swift | `MapAnimationClock` | PREZENTACJA | `struct` | zegar | nietrwały zegar prezentacji sprzężony wyłącznie z monotonicznym tokenem `WeekSimulation` (bez timerów ekonomicznych i bez zapisu) |
+| Presentation.swift | `MapAnimationClock.activeToken` | PREZENTACJA | `UInt64?` | token | token `WeekSimulation` aktualnej animacji albo `nil` w spoczynku (odrzuca nieaktualne tokeny) |
+| Presentation.swift | `MapAnimationClock.startedAtUptime` | PREZENTACJA | `Double?` | s | monotoniczny znacznik `systemUptime` startu bieżącej prezentacji 15 s albo `nil` |
+| Presentation.swift | `MapAnimationClock.start(token:now:)` | PREZENTACJA | `Void` | start | rejestruje token i monotoniczny czas startu przy wejściu w `.waiting(token)` |
+| Presentation.swift | `MapAnimationClock.stop()` | PREZENTACJA | `Void` | stop | zatrzymuje zegar prezentacji przy `Skip`, zakończeniu odliczania, `cancel`, restarcie, końcu roku i `onDisappear` |
+| Presentation.swift | `MapAnimationClock.elapsedSeconds(for:now:durationSeconds:remainingSeconds:)` | PREZENTACJA | `Double` | s | czysto odczytowy czas trwania prezentacji `0…durationSeconds` dla zgodnego tokenu (`0` dla tokenu `nil` lub nieaktualnego) |
+| Presentation.swift | `MapCarPose` | PREZENTACJA | `struct` | poza | zrzut wizualny pozycji, orientacji (w przestrzeni pikseli panelu), postępu pętli i akcentu świateł samochodziku |
+| Presentation.swift | `MapSceneFrame` | PREZENTACJA | `struct` | klatka | kompletna, deterministyczna klatka sceny mapy (tryb, poprawność rozmiaru, obszar, poza auta, ciepło otoczenia, krótki ślad za autem) — zawsze skończona i w granicach panelu |
+| Presentation.swift | `MapBuildingBlock` | PREZENTACJA | `struct` | bryła | statyczny opis pojedynczej małej bryły budynku w układzie znormalizowanym `[0, 1] × [0, 1]` z paletą dachu i ciepłymi oknami |
+| Presentation.swift | `MapParkPatch` | PREZENTACJA | `struct` | park | statyczny opis plamy zieleni/parku na stylizowanej mapie 2D |
+| Presentation.swift | `MapTreeNode` | PREZENTACJA | `struct` | drzewo | statyczny opis korony drzewa w parkach i wzdłuż alei (bez RNG) |
+| Presentation.swift | `MapLampNode` | PREZENTACJA | `struct` | światło | statyczny opis ciepłego akcentu latarni ulicznej wzdłuż pętli i placu |
+| Presentation.swift | `MapStreetSegment` | PREZENTACJA | `struct` | ulica | statyczny odcinek bocznej ulicy dzielnicowej dla czytelnej struktury miasta |
+| Presentation.swift | `MapCityLayout` | PREZENTACJA | `enum` | mapa 2D | deterministyczna, repo-native geometria fikcyjnego miasteczka 2D (pętla, ulice boczne, kanał, parki, bryły budynków, drzewa, latarnie) |
+| Presentation.swift | `MapAnimationProjection.targetFPS` | PREZENTACJA | `Double` | kl./s | `24,0` → ograniczona docelowa częstotliwość odświeżania `TimelineView` dla płynności i wydajności Neo |
+| Presentation.swift | `MapAnimationProjection.frameIntervalSeconds` | PREZENTACJA | `Double` | s | `1 / 24` → minimalny odstęp klatek przekazywany do `TimelineView(.animation(minimumInterval:))` |
+| Presentation.swift | `MapAnimationProjection.minDrawableDimension` | PREZENTACJA | `Double` | pt | `16,0` → minimalny poprawny wymiar płótna mapy chroniący przed degeneracją przy skrajnie małym rozmiarze |
+| Presentation.swift | `MapAnimationProjection.lapsPerSimulation` | PREZENTACJA | `Double` | okr. | `1,0` → jedno spokojne, pełne okrążenie pętli w trakcie 15-sekundowej prezentacji (płynny domknięty cykl) |
+| Presentation.swift | `MapAnimationProjection.trailSampleCount` | PREZENTACJA | `Int` | próbki | `14` → liczba próbek subtelnego ciepłego śladu za poruszającym się autem (puste w idle i Reduce Motion) |
+| Presentation.swift | `MapAnimationProjection.trailSpanProgress` | PREZENTACJA | `Double` | ułamek | `0,095` → długość kątowo-łukowa subtelnego śladu za autem jako ułamek pętli |
+| Presentation.swift | `MapAnimationProjection.sampledLoop` | PREZENTACJA | `[MapPoint]` | pętla | 240 równomiernie rozłożonych po długości łuku punktów domkniętej, gładkiej (C¹) pętli miejskiej |
+| Presentation.swift | `MapAnimationProjection.normalizedProgress(elapsedSeconds:durationSeconds:)` | PREZENTACJA | `Double` | ułamek | deterministyczne mapowanie czasu na `0…1` z bezpieczną obsługą `t < 0`, `t > duration`, `duration ≤ 0`, `NaN` i `±Inf` |
+| Presentation.swift | `MapAnimationProjection.loopPoint(at:)` | PREZENTACJA | `MapPoint` | punkt | ciągła interpolacja punktu po domkniętej pętli (`loopPoint(0) == loopPoint(1)`) |
+| Presentation.swift | `MapAnimationProjection.sanitizeCanvasSize(_:)` | PREZENTACJA | `MapSize` | rozmiar | oczyszczanie rozmiarów skrajnych (ujemnych, zerowych, `NaN`, `±Inf`) do bezpiecznych liczb nieujemnych |
+| Presentation.swift | `MapAnimationProjection.projectPoint(_:into:bounds:)` | PREZENTACJA | `MapPoint` | punkt | rzutowanie punktu znormalizowanego do bezpiecznych współrzędnych pikseli panelu bez wyjścia poza granice |
+| Presentation.swift | `MapAnimationProjection.project(elapsedSeconds:durationSeconds:remainingSeconds:isSimulating:reduceMotion:canvasSize:)` | PREZENTACJA | `MapSceneFrame` | klatka | główna czysta funkcja projekcji animacji mapy 2D (bez mutacji `Game`, bez RNG, bez zapisu, z pełną obsługą Reduce Motion i skrajnych rozmiarów) |
+| Taxi.swift | `AppConfig.reduceMotionOverride` | PREZENTACJA | `Bool` | flaga | opcjonalne wymuszenie Reduce Motion flagą `--reduce-motion` lub `TAXI_REDUCE_MOTION=1` dla powtarzalnej weryfikacji UI (w zwykłym użyciu uzupełnia systemowe `accessibilityReduceMotion`) |
 | Taxi.swift | `Dashboard.ui` | PREZENTACJA | `DashboardPresentation` | UI | kontener nietrwałego stanu prezentacji w `Dashboard` (oddzielony od `ActiveGameSession`) |
+| Taxi.swift | `Dashboard.mapClock` | PREZENTACJA | `MapAnimationClock` | zegar | nietrwały zegar prezentacji animacji mapy w `Dashboard`, zawsze zerowany przy zakończeniu/anulowaniu/restarcie/zamknięciu |
+| Taxi.swift | `Dashboard.reduceMotion` | PREZENTACJA | `Bool` | dostępność | połączenie systemowego `@Environment(\.accessibilityReduceMotion)` z `AppConfig.reduceMotionOverride` wyłączające `TimelineView` i ruch auta |
+| Taxi.swift | `StylizedCityMapCanvas` | PREZENTACJA | `View` | mapa 2D | czysto prezentacyjny widok SwiftUI `Canvas` renderujący stylizowaną mapę 2D wyłącznie z `MapSceneFrame` w granicach panelu `Map` |
 
 ## Podsumowanie
 
-Liczba unikalnych pozycji — 564. Liczba kategorii — 20.
+Liczba unikalnych pozycji — 598. Liczba kategorii — 20.
 
-Ekonomia — 11, Koszty życia — 21, Czas i kalendarz — 13, Pogoda i prognoza — 16, Losowość i RNG — 6, Gracz i regeneracja — 9, Plan pracy — 15, Kursy i księgowość — 27, Wyniki i zapis — 64, Popyt i dopłata — 13, Rok gry i rozliczenia — 23, Ranking lokalny — 23, Podsumowanie dzienne — 13, Symulacja tygodnia (UI) — 17, Przebieg, zużycie i serwis — 34, Jakość i reputacja — 18, Rynek samochodów — 111, Kredyt i wcześniejsza spłata — 45, Autozapis i wznawianie gry — 68, Prezentacja UI — 17.
+Ekonomia — 11, Koszty życia — 21, Czas i kalendarz — 13, Pogoda i prognoza — 16, Losowość i RNG — 6, Gracz i regeneracja — 9, Plan pracy — 15, Kursy i księgowość — 27, Wyniki i zapis — 64, Popyt i dopłata — 13, Rok gry i rozliczenia — 23, Ranking lokalny — 23, Podsumowanie dzienne — 13, Symulacja tygodnia (UI) — 17, Przebieg, zużycie i serwis — 34, Jakość i reputacja — 18, Rynek samochodów — 111, Kredyt i wcześniejsza spłata — 45, Autozapis i wznawianie gry — 68, Prezentacja UI — 51.
 
-PARAMETR — 79, POCHODNA — 208, STAN — 185, SYSTEMOWE — 60, DANE ZEWNĘTRZNE — 1, ROZKŁAD / RNG — 14, PREZENTACJA — 17.
+PARAMETR — 79, POCHODNA — 208, STAN — 185, SYSTEMOWE — 60, DANE ZEWNĘTRZNE — 1, ROZKŁAD / RNG — 14, PREZENTACJA — 51.

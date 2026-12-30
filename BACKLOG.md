@@ -1,5 +1,5 @@
 # Economy Simulator #1 — backlog
-Stan: 30.12.2026 — etap **v0.36 PREVIEW** (uproszczenie UX przy zachowaniu pełnej głębi ekonomicznej pod maską) wdrożony lokalnie do odbioru L0. Pozostałe iteracje pozostają otwarte. Szczegóły kolejnych parametrów wymagają decyzji L0 przed wdrożeniem.
+Stan: 30.12.2026 — etap **v0.37 PREVIEW** (chillowa animacja 2D mapy w panelu Map) wdrożony lokalnie do odbioru L0 (poprzedni etap **v0.36 PREVIEW** zaakceptowany przez L0 po niezależnym odbiorze). Pozostałe iteracje pozostają otwarte. Szczegóły kolejnych parametrów wymagają decyzji L0 przed wdrożeniem.
 
 ## Zasada architektoniczna L0 (utrwalona od v0.34)
 - Poziom trudności (`Easy` / `Medium` / `Hard`) określa **wyłącznie start** (auto początkowe, formę finansowania początkowego oraz historyczną, niezmienną etykietę kategorii rankingu).
@@ -37,14 +37,19 @@ Stan: 30.12.2026 — etap **v0.36 PREVIEW** (uproszczenie UX przy zachowaniu pe�
 - [ ] Przyszłe etapy: inwestycje we flotę/udogodnienia odblokowujące zakres 4.8–5.0, ewentualny wpływ marki/taryfy oraz zdarzeń/opinii po odbiorze L0.
 - Otwarte: ewentualna korekta parametrów roboczych po odbiorze L0 na podstawie paired Monte Carlo.
 
-## v0.36 — uproszczenie UX (WDROŻONY w 0.36 PREVIEW do odbioru L0)
+## v0.36 — uproszczenie UX (ZAAKCEPTOWANY przez L0)
 - [x] Uproszczony, czytelny ekran główny z natychmiastową widocznością gotówki, energii, długoterminowego zmęczenia, reputacji, dnia/tygodnia, bieżącej pogody i popytu, kompaktowego Weekly Calendar oraz trzech ofert przejazdu (z czasem, dystansem, oczekiwaniem, przychodem, kosztem bezpośrednim i zużyciem energii) przy zachowaniu symetrii Player / Weekly Calendar, centralnych głównych akcji, mniej prominentnych skrótów Simulate day / Simulate week, dużej statycznej mapy bez animacji oraz dziennych agregatów bez listy pojedynczych kursów.
 - [x] Rozdzielenie czystej warstwy prezentacji (`Presentation.swift`) od silnika i sesji (`ActiveGameSession`): szczegóły finansów (przegląd okresu, podatki, koszty, raporty miesięczne/tygodniowe/dzienne, rejestry transakcji) oraz samochodu (model, taryfa, finansowanie, przebieg/zużycie, serwis, dług, wycena, historia, powody blokad i dostęp do rynku/nadpłat) przeniesione do czytelnych arkuszy na żądanie oraz zwijanej sekcji Living & Sleep w Player — bez usuwania danych/akcji, bez duplikatów i przy zerowej mutacji stanu, zerowym poborze RNG i zerowych zapisach przy zmianie widoku.
 - [x] Krytyczne ostrzeżenia, obowiązkowy Service Day, `servicePending`, wysokie zużycie oraz gotowość akcji na 1. dniu miesiąca (`Buy car · Ready`, `Change car · Ready`, `Repay loan · Ready`) zawsze widoczne na głównym ekranie nawet przy zwiniętych szczegółach.
 - [x] Pełny parytet ekonomiczny, walidacyjny, RNG i zapisu z 0.34–0.35 (bez zmian w `Weather.swift` i `Model.swift`, bez nowych parametrów ekonomicznych i bez animacji), bezstratny odczyt aktywnych zapisów `0.35` w `0.36` bez migracji schematu (`schemaVersion = 1`), wspólny ranking `0.34–0.36` przy zachowaniu archiwalnych tablic i wcześniejszych paczek oraz osobna podpisana paczka `Taxi 0.36 PREVIEW.app`.
 
+## v0.37 — chillowa animacja 2D mapy (WDROŻONY w 0.37 PREVIEW do odbioru L0)
+- [x] Zastąpienie pustego schematu w istniejącym dużym panelu **Map** własną, stylizowaną mapą miasta 2D w czystym SwiftUI (`Canvas` / `Path`, bez zewnętrznych API/map/GPS, sieci, dźwięku i zależności): czytelne ulice, małe bryły budynków, zieleń, spokojna paleta z cieplejszymi akcentami światła oraz subtelnie poruszający się samochodzik po fikcyjnej zamkniętej pętli podczas istniejącej 15-sekundowej prezentacji **Simulate week**, z atrakcyjnym statycznym tłem w stanie idle (zaparkowane auto) oraz czytelnym licznikiem 15 s i przyciskiem **Skip** bez zasłaniania Rides, kalendarza i ostrzeżeń.
+- [x] Czysta warstwa projekcji czasu prezentacji (`MapAnimationProjection`, `MapAnimationClock`, `MapCityLayout` w `Presentation.swift`, `StylizedCityMapCanvas` w `Taxi.swift`) sprzężona z monotonicznym tokenem `WeekSimulation` i ograniczoną częstotliwością `TimelineView` wyłącznie w aktywnym widocznym panelu; pełna obsługa Reduce Motion (statyczna scena i żywy licznik), resize, zamknięcia okna, Skip/cancel/restartu, cooldownu, końca roku i trybu testowego 0 s przy zerowej mutacji `Game`, zerowym poborze RNG i zerowych zapisach w trakcie ticków animacji.
+- [x] Zerowe zmiany w `Model.swift` i `Weather.swift`, minimalne zmiany wersji w `Results.swift`, zgodność aktywnych zapisów `0.35`/`0.36`/`0.37` bez migracji (`schemaVersion = 1`), wspólny ranking ekonomiczny `0.34–0.37` z nietkniętymi tablicami archiwalnymi oraz osobna podpisana paczka `Taxi 0.37 PREVIEW.app` (`local.tomasz.taxi.preview.v037`).
+
 ## Późniejsze kroki
-- [ ] Chillowa animacja 2D mapy i animacje interfejsu niezależne od silnika gospodarki; tryb testowy bez opóźnień.
+- [ ] Ewentualne kolejne animacje interfejsu (poza zakresem 0.37, do odrębnej decyzji L0).
 - [ ] Rozwój floty i korporacji (wynajem + prowizja docelowo ok. 110–120% raty kredytu przy reprezentatywnej liczbie dni pracy).
 - [ ] Wieloletnia kariera i inwestycje; wiele sensownych ścieżek rozwoju.
 

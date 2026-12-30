@@ -13,11 +13,16 @@ enum AppConfig {
         ProcessInfo.processInfo.arguments.contains("--test-mode") ||
         ProcessInfo.processInfo.environment["TAXI_TEST_MODE"] == "1"
     }
+
+    static var reduceMotionOverride: Bool {
+        ProcessInfo.processInfo.arguments.contains("--reduce-motion") ||
+        ProcessInfo.processInfo.environment["TAXI_REDUCE_MOTION"] == "1"
+    }
 }
 
 @main struct Taxi: App {
     var body: some Scene {
-        Window("Taxi Simulator • 0.36 PREVIEW", id: "taxi") {
+        Window("Taxi Simulator • 0.37 PREVIEW", id: "taxi") {
             Dashboard().preferredColorScheme(.dark)
         }
         .defaultSize(width: 1180, height: 780)
@@ -65,6 +70,8 @@ private struct SubtleShortcut: ButtonStyle {
 }
 
 struct Dashboard: View {
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+
     @State private var session = ActiveGameSession()
     @State private var ui = DashboardPresentation()
     @State private var notice = ""
@@ -73,6 +80,7 @@ struct Dashboard: View {
     @State private var rankingError = false
 
     @State private var weekSim = WeekSimulation(testMode: AppConfig.testMode)
+    @State private var mapClock = MapAnimationClock()
     @State private var simTask: Task<Void, Never>?
     @State private var cooldownActive = false
     @State private var cooldownTask: Task<Void, Never>?
@@ -82,13 +90,15 @@ struct Dashboard: View {
         ui: DashboardPresentation = DashboardPresentation(),
         notice: String = "",
         scores: [Score] = [],
-        weekSim: WeekSimulation = WeekSimulation(testMode: AppConfig.testMode)
+        weekSim: WeekSimulation = WeekSimulation(testMode: AppConfig.testMode),
+        mapClock: MapAnimationClock = MapAnimationClock()
     ) {
         _session = State(initialValue: session)
         _ui = State(initialValue: ui)
         _notice = State(initialValue: notice)
         _scores = State(initialValue: scores)
         _weekSim = State(initialValue: weekSim)
+        _mapClock = State(initialValue: mapClock)
     }
 
     var g: Game { session.game }
@@ -97,6 +107,7 @@ struct Dashboard: View {
     var saveError: String? { session.finalResultSaveError }
     var busy: Bool { weekSim.isSimulating || session.isBlockedByStartup }
     var simLocked: Bool { busy || cooldownActive }
+    var reduceMotion: Bool { systemReduceMotion || AppConfig.reduceMotionOverride }
     var now: Double { ProcessInfo.processInfo.systemUptime }
 
     // MARK: - Simulation & Session Lifecycle
@@ -120,6 +131,7 @@ struct Dashboard: View {
         cooldownTask?.cancel()
         cooldownTask = nil
         cooldownActive = false
+        mapClock.stop()
         weekSim.cancel()
     }
 
@@ -180,6 +192,7 @@ struct Dashboard: View {
         notice = exhausted.isEmpty ? "" : "Energy depleted. Shift ended: " +
             exhausted.map { Game.days[$0.day] + " after " + time($0.minutes) }.joined(separator: ", ")
         if g.done && !wasDone {
+            mapClock.stop()
             ui.syncForYearComplete(game: g)
             if session.finalResultSaved {
                 reloadScores()
@@ -189,12 +202,15 @@ struct Dashboard: View {
 
     func startWeekSimulation() {
         guard !session.isBlockedByStartup else { return }
-        switch weekSim.begin(canSimulate: !g.done, now: now) {
+        let startTime = now
+        switch weekSim.begin(canSimulate: !g.done, now: startTime) {
         case .ignored:
             return
         case .immediate:
+            mapClock.stop()
             run { $0.simulateWeek() }
         case .waiting(let token):
+            mapClock.start(token: token, now: startTime)
             simTask?.cancel()
             simTask = Task { @MainActor in
                 while !Task.isCancelled {
@@ -202,6 +218,7 @@ struct Dashboard: View {
                     guard !Task.isCancelled else { return }
                     if weekSim.tick(token: token, now: now) {
                         simTask = nil
+                        mapClock.stop()
                         armCooldown()
                         run { $0.simulateWeek() }
                         return
@@ -215,6 +232,7 @@ struct Dashboard: View {
         guard !session.isBlockedByStartup, weekSim.skip(now: now) else { return }
         simTask?.cancel()
         simTask = nil
+        mapClock.stop()
         armCooldown()
         run { $0.simulateWeek() }
     }
@@ -974,67 +992,85 @@ struct Dashboard: View {
         .background(panelBg, in: RoundedRectangle(cornerRadius: 12))
     }
 
-    // MARK: - Main Screen: Large Static Map (Bottom Left)
+    // MARK: - Main Screen: Stylized 2D City Map (Bottom Left)
+
+    var mapStatusLabel: String {
+        if g.done { return "City loop · Year complete" }
+        if weekSim.isSimulating {
+            return reduceMotion ? "Simulating · Static" : "City loop · Cruising"
+        }
+        return "City loop · Idle"
+    }
 
     var mapPanel: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let shouldAnimate = weekSim.isSimulating && !reduceMotion && !g.done
+        return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Label("Map", systemImage: "map").font(.headline)
                 Spacer()
-                Text("Static · Reserved").font(.caption).foregroundStyle(.secondary)
+                Text(mapStatusLabel)
+                    .font(.caption)
+                    .foregroundStyle(weekSim.isSimulating ? gold : .secondary)
             }
-            ZStack {
-                Canvas { context, size in
-                    let gridStep: CGFloat = 28
-                    var grid = Path()
-                    var x: CGFloat = gridStep
-                    while x < size.width {
-                        grid.move(to: CGPoint(x: x, y: 0))
-                        grid.addLine(to: CGPoint(x: x, y: size.height))
-                        x += gridStep
+            ZStack(alignment: .bottom) {
+                Group {
+                    if shouldAnimate {
+                        TimelineView(.animation(minimumInterval: MapAnimationProjection.frameIntervalSeconds, paused: false)) { _ in
+                            let elapsed = mapClock.elapsedSeconds(
+                                for: weekSim.activeToken,
+                                now: ProcessInfo.processInfo.systemUptime,
+                                durationSeconds: weekSim.durationSeconds,
+                                remainingSeconds: weekSim.remainingSeconds
+                            )
+                            StylizedCityMapCanvas(
+                                elapsedSeconds: elapsed,
+                                durationSeconds: Double(weekSim.durationSeconds),
+                                remainingSeconds: weekSim.remainingSeconds,
+                                isSimulating: true,
+                                reduceMotion: false
+                            )
+                        }
+                    } else {
+                        StylizedCityMapCanvas(
+                            elapsedSeconds: 0,
+                            durationSeconds: Double(weekSim.durationSeconds),
+                            remainingSeconds: weekSim.remainingSeconds,
+                            isSimulating: weekSim.isSimulating && !g.done,
+                            reduceMotion: reduceMotion
+                        )
                     }
-                    var y: CGFloat = gridStep
-                    while y < size.height {
-                        grid.move(to: CGPoint(x: 0, y: y))
-                        grid.addLine(to: CGPoint(x: size.width, y: y))
-                        y += gridStep
-                    }
-                    context.stroke(grid, with: .color(.white.opacity(0.05)), lineWidth: 1)
-
-                    var roads = Path()
-                    roads.move(to: CGPoint(x: 0, y: size.height * 0.30))
-                    roads.addLine(to: CGPoint(x: size.width, y: size.height * 0.44))
-                    roads.move(to: CGPoint(x: 0, y: size.height * 0.72))
-                    roads.addLine(to: CGPoint(x: size.width, y: size.height * 0.62))
-                    roads.move(to: CGPoint(x: size.width * 0.24, y: 0))
-                    roads.addLine(to: CGPoint(x: size.width * 0.36, y: size.height))
-                    roads.move(to: CGPoint(x: size.width * 0.68, y: 0))
-                    roads.addLine(to: CGPoint(x: size.width * 0.58, y: size.height))
-                    context.stroke(roads, with: .color(gold.opacity(0.14)), lineWidth: 1.5)
                 }
-                .background(Color.black.opacity(0.24), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(.white.opacity(0.08), lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(.white.opacity(0.10), lineWidth: 1))
 
-                VStack(spacing: 6) {
-                    if weekSim.isSimulating {
-                        Label("Simulating · \(weekSim.remainingSeconds) s", systemImage: "clock")
-                            .font(.callout.bold()).foregroundStyle(gold)
+                if weekSim.isSimulating {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Label("Simulating · \(weekSim.remainingSeconds) s", systemImage: "clock")
+                                .font(.callout.bold())
+                                .foregroundStyle(gold)
+                                .monospacedDigit()
+                            if reduceMotion {
+                                Text("Static view · Reduce Motion")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                         Button("Skip") { skipWeekSimulation() }
                             .buttonStyle(SkipAction())
                             .accessibilityLabel("Skip weekly simulation wait")
                             .help("Finish waiting and run the weekly simulation now")
-                    } else {
-                        Text("Map area reserved").font(.callout.bold())
-                        Text("Static placeholder · No live map in 0.36 PREVIEW")
-                            .font(.caption).foregroundStyle(.secondary)
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(windowBg.opacity(0.90), in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(gold.opacity(0.35), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
+                    .padding(.bottom, 8)
                 }
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 14).padding(.vertical, 9)
-                .background(windowBg.opacity(0.88), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(.white.opacity(0.10), lineWidth: 1))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
 
             HStack {
                 Text(g.done ? "Year complete" : "\(Game.days[g.day]) · \(g.today.weather.rawValue)")
@@ -1527,7 +1563,7 @@ struct Dashboard: View {
         ScrollViewReader { scrollProxy in
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Label("Finances & Reports · 0.36 PREVIEW", systemImage: "chart.bar.doc.horizontal").font(.headline)
+                    Label("Finances & Reports · 0.37 PREVIEW", systemImage: "chart.bar.doc.horizontal").font(.headline)
                     Spacer()
                     Text("\(g.vehicle.rawValue) (\(g.activeFinancing.rawValue)) · \(Season.monthName(g.monthIndex + 1)) W\(g.week)/52")
                         .font(.caption).foregroundStyle(.secondary)
@@ -1605,7 +1641,7 @@ struct Dashboard: View {
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("Vehicle & Service · 0.36 PREVIEW", systemImage: "car.side").font(.headline)
+                Label("Vehicle & Service · 0.37 PREVIEW", systemImage: "car.side").font(.headline)
                 Spacer()
                 Text("\(g.vehicle.rawValue) start · \(g.activeFinancing.rawValue) active")
                     .font(.caption).foregroundStyle(.secondary)
@@ -1846,7 +1882,7 @@ struct Dashboard: View {
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Label("Loan prepayment · 0.36 PREVIEW", systemImage: "banknote.fill").font(.headline)
+                Label("Loan prepayment · 0.37 PREVIEW", systemImage: "banknote.fill").font(.headline)
                 Spacer()
                 Text("\(g.vehicle.rawValue) (\(g.activeFinancing.rawValue)) · \(Season.monthName(g.monthIndex + 1)) W\(g.week) \(Game.days[g.day].prefix(3))")
                     .font(.caption).foregroundStyle(.secondary)
@@ -1985,7 +2021,7 @@ struct Dashboard: View {
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Label(isRental ? "Car market · End rental & buy (0.36 PREVIEW)" : "Car market · Upgrade (0.36 PREVIEW)", systemImage: "car.2.fill").font(.headline)
+                Label(isRental ? "Car market · End rental & buy (0.37 PREVIEW)" : "Car market · Upgrade (0.37 PREVIEW)", systemImage: "car.2.fill").font(.headline)
                 Spacer()
                 Text("\(g.vehicle.rawValue) (\(g.activeFinancing.rawValue)) · \(Season.monthName(g.monthIndex + 1)) W\(g.week) \(Game.days[g.day].prefix(3))")
                     .font(.caption).foregroundStyle(.secondary)
@@ -2142,7 +2178,7 @@ struct Dashboard: View {
                 Color.black.opacity(0.68).ignoresSafeArea()
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Label("Active game found · 0.36 PREVIEW", systemImage: "arrow.clockwise.circle.fill")
+                        Label("Active game found · 0.37 PREVIEW", systemImage: "arrow.clockwise.circle.fill")
                             .font(.headline).foregroundStyle(gold)
                         Spacer()
                         Text(save.appVersion == ActiveGameSave.currentAppVersion
@@ -2373,5 +2409,424 @@ struct Dashboard: View {
             }
         }
         .onDisappear { cancelSimulation() }
+    }
+}
+
+// MARK: - Stylized 2D City Map Canvas (v0.37 PREVIEW — Pure Presentation View)
+
+private struct StylizedCityMapCanvas: View {
+    let elapsedSeconds: Double
+    let durationSeconds: Double
+    let remainingSeconds: Int
+    let isSimulating: Bool
+    let reduceMotion: Bool
+
+    private func roofColor(for tone: MapBuildingBlock.RoofTone) -> Color {
+        switch tone {
+        case .terracotta: return Color(red: 0.56, green: 0.35, blue: 0.28)
+        case .sandstone:  return Color(red: 0.55, green: 0.49, blue: 0.39)
+        case .duskSlate:  return Color(red: 0.30, green: 0.38, blue: 0.44)
+        case .sageStone:  return Color(red: 0.34, green: 0.44, blue: 0.39)
+        case .warmOchre:  return Color(red: 0.59, green: 0.46, blue: 0.28)
+        }
+    }
+
+    private func toCGPoint(_ p: MapPoint) -> CGPoint {
+        CGPoint(x: p.x, y: p.y)
+    }
+
+    private func projectCG(_ norm: MapPoint, frame: MapSceneFrame) -> CGPoint {
+        toCGPoint(MapAnimationProjection.projectPoint(norm, into: frame.contentRect, bounds: frame.canvasSize))
+    }
+
+    var body: some View {
+        Canvas { context, size in
+            let frame = MapAnimationProjection.project(
+                elapsedSeconds: elapsedSeconds,
+                durationSeconds: durationSeconds,
+                remainingSeconds: remainingSeconds,
+                isSimulating: isSimulating,
+                reduceMotion: reduceMotion,
+                canvasSize: MapSize(width: Double(size.width), height: Double(size.height))
+            )
+            guard frame.isValidCanvas else { return }
+
+            let fullRect = CGRect(origin: .zero, size: size)
+            let minDim = min(size.width, size.height)
+            let scale = max(0.55, min(1.35, minDim / 230.0))
+
+            // 1. Calm twilight-meadow stylized terrain backdrop
+            context.fill(
+                Path(fullRect),
+                with: .linearGradient(
+                    Gradient(colors: [
+                        Color(red: 0.10, green: 0.155, blue: 0.175),
+                        Color(red: 0.125, green: 0.19, blue: 0.195),
+                        Color(red: 0.145, green: 0.20, blue: 0.185)
+                    ]),
+                    startPoint: CGPoint(x: 0, y: 0),
+                    endPoint: CGPoint(x: size.width, y: size.height)
+                )
+            )
+
+            // Soft warm golden-hour horizon bloom in upper-left sky corner
+            let sunOrigin = CGPoint(x: size.width * 0.18, y: size.height * 0.12)
+            context.fill(
+                Path(fullRect),
+                with: .radialGradient(
+                    Gradient(colors: [
+                        Color(red: 0.98, green: 0.78, blue: 0.42).opacity(0.09 * frame.ambientWarmth),
+                        Color(red: 0.95, green: 0.70, blue: 0.36).opacity(0.025),
+                        .clear
+                    ]),
+                    center: sunOrigin,
+                    startRadius: 4,
+                    endRadius: max(size.width, size.height) * 0.62
+                )
+            )
+
+            // Subtle topographic contour rings for hand-crafted cartographic calm
+            for idx in 1...3 {
+                let insetFrac = CGFloat(idx) * 0.11
+                let contourRect = CGRect(
+                    x: size.width * insetFrac * 0.6,
+                    y: size.height * insetFrac * 0.5,
+                    width: size.width * (1.0 - insetFrac * 1.15),
+                    height: size.height * (1.0 - insetFrac * 0.95)
+                )
+                context.stroke(
+                    Path(roundedRect: contourRect, cornerRadius: minDim * 0.22),
+                    with: .color(Color(red: 0.78, green: 0.85, blue: 0.76).opacity(0.035)),
+                    lineWidth: 1
+                )
+            }
+
+            // 2. Stylized coastal canal along east/southeast edge
+            if let firstShore = MapCityLayout.canalShoreline.first {
+                var canalPath = Path()
+                canalPath.move(to: CGPoint(x: firstShore.x * size.width, y: firstShore.y * size.height))
+                for pt in MapCityLayout.canalShoreline.dropFirst() {
+                    canalPath.addLine(to: CGPoint(x: pt.x * size.width, y: pt.y * size.height))
+                }
+                canalPath.closeSubpath()
+                context.fill(
+                    canalPath,
+                    with: .linearGradient(
+                        Gradient(colors: [
+                            Color(red: 0.11, green: 0.24, blue: 0.30),
+                            Color(red: 0.09, green: 0.20, blue: 0.27)
+                        ]),
+                        startPoint: CGPoint(x: size.width * 0.70, y: size.height * 0.30),
+                        endPoint: CGPoint(x: size.width, y: size.height)
+                    )
+                )
+                // Soft shoreline rim
+                var shoreEdge = Path()
+                let shorePoints = Array(MapCityLayout.canalShoreline.prefix(6))
+                if let p0 = shorePoints.first {
+                    shoreEdge.move(to: CGPoint(x: p0.x * size.width, y: p0.y * size.height))
+                    for pt in shorePoints.dropFirst() {
+                        shoreEdge.addLine(to: CGPoint(x: pt.x * size.width, y: pt.y * size.height))
+                    }
+                }
+                context.stroke(
+                    shoreEdge,
+                    with: .color(Color(red: 0.44, green: 0.65, blue: 0.68).opacity(0.32)),
+                    style: StrokeStyle(lineWidth: 2.0 * scale, lineCap: .round, lineJoin: .round)
+                )
+                // Gentle water shimmer lines
+                var ripples = Path()
+                ripples.move(to: CGPoint(x: size.width * 0.89, y: size.height * 0.64))
+                ripples.addLine(to: CGPoint(x: size.width * 0.94, y: size.height * 0.62))
+                ripples.move(to: CGPoint(x: size.width * 0.84, y: size.height * 0.83))
+                ripples.addLine(to: CGPoint(x: size.width * 0.92, y: size.height * 0.80))
+                context.stroke(
+                    ripples,
+                    with: .color(Color(red: 0.65, green: 0.86, blue: 0.88).opacity(0.18)),
+                    style: StrokeStyle(lineWidth: 1.2 * scale, lineCap: .round)
+                )
+            }
+
+            // 3. Calm meadow & park zones
+            for park in MapCityLayout.parks {
+                let center = projectCG(MapPoint(x: park.cx, y: park.cy), frame: frame)
+                let rx = park.rx * frame.contentRect.width
+                let ry = park.ry * frame.contentRect.height
+                let rect = CGRect(x: center.x - rx, y: center.y - ry, width: rx * 2, height: ry * 2)
+                let meadowColor = park.isLush
+                    ? Color(red: 0.17, green: 0.30, blue: 0.24)
+                    : Color(red: 0.16, green: 0.27, blue: 0.22)
+                context.fill(Path(ellipseIn: rect), with: .color(meadowColor.opacity(0.92)))
+                context.stroke(
+                    Path(ellipseIn: rect),
+                    with: .color(Color(red: 0.44, green: 0.62, blue: 0.47).opacity(0.24)),
+                    lineWidth: 1.0 * scale
+                )
+            }
+
+            // Subtle walking path loop inside central park
+            let parkCenter = projectCG(MapPoint(x: 0.48, y: 0.49), frame: frame)
+            let walkRx = 0.068 * frame.contentRect.width
+            let walkRy = 0.082 * frame.contentRect.height
+            let walkRect = CGRect(x: parkCenter.x - walkRx, y: parkCenter.y - walkRy, width: walkRx * 2, height: walkRy * 2)
+            context.stroke(
+                Path(ellipseIn: walkRect),
+                with: .color(Color(red: 0.82, green: 0.78, blue: 0.63).opacity(0.22)),
+                style: StrokeStyle(lineWidth: 1.4 * scale, dash: [3.5 * scale, 3.0 * scale])
+            )
+
+            // 4. Secondary neighborhood streets
+            var secondaryPath = Path()
+            for seg in MapCityLayout.secondaryStreets {
+                secondaryPath.move(to: projectCG(seg.from, frame: frame))
+                secondaryPath.addLine(to: projectCG(seg.to, frame: frame))
+            }
+            let secondaryWidth = max(3.5, 6.5 * scale)
+            context.stroke(
+                secondaryPath,
+                with: .color(Color(red: 0.30, green: 0.36, blue: 0.38).opacity(0.60)),
+                style: StrokeStyle(lineWidth: secondaryWidth + 1.6, lineCap: .round, lineJoin: .round)
+            )
+            context.stroke(
+                secondaryPath,
+                with: .color(Color(red: 0.17, green: 0.22, blue: 0.25)),
+                style: StrokeStyle(lineWidth: secondaryWidth, lineCap: .round, lineJoin: .round)
+            )
+
+            // 5. Main scenic closed city loop (same sampled geometry used by MapAnimationProjection)
+            let loopSamples = MapAnimationProjection.sampledLoop
+            var loopPath = Path()
+            if let first = loopSamples.first {
+                loopPath.move(to: projectCG(first, frame: frame))
+                for pt in loopSamples.dropFirst() {
+                    loopPath.addLine(to: projectCG(pt, frame: frame))
+                }
+                loopPath.closeSubpath()
+            }
+
+            let mainRoadWidth = max(7.0, 12.0 * scale)
+            // Soft warm kerb shoulder
+            context.stroke(
+                loopPath,
+                with: .color(Color(red: 0.44, green: 0.49, blue: 0.46).opacity(0.70)),
+                style: StrokeStyle(lineWidth: mainRoadWidth + 2.8 * scale, lineCap: .round, lineJoin: .round)
+            )
+            // Smooth asphalt avenue
+            context.stroke(
+                loopPath,
+                with: .color(Color(red: 0.165, green: 0.21, blue: 0.24)),
+                style: StrokeStyle(lineWidth: mainRoadWidth, lineCap: .round, lineJoin: .round)
+            )
+            // Warm parchment dashed center line
+            context.stroke(
+                loopPath,
+                with: .color(Color(red: 0.92, green: 0.84, blue: 0.62).opacity(0.28)),
+                style: StrokeStyle(lineWidth: max(0.8, 1.15 * scale), lineCap: .round, dash: [5.0 * scale, 5.5 * scale])
+            )
+
+            // Subtle parked bay accent at North Plaza Avenue (loop start)
+            let bayPt = projectCG(MapAnimationProjection.loopPoint(at: 0.0), frame: frame)
+            let bayRing = CGRect(x: bayPt.x - 9.0 * scale, y: bayPt.y - 9.0 * scale, width: 18.0 * scale, height: 18.0 * scale)
+            context.stroke(
+                Path(ellipseIn: bayRing),
+                with: .color(gold.opacity(frame.mode == .idle ? 0.28 : 0.12)),
+                lineWidth: 1.0 * scale
+            )
+
+            // Subtle warm glowing motion trail behind the car when actively simulating
+            if frame.car.isMoving, frame.trailPoints.count >= 2 {
+                for idx in 1..<frame.trailPoints.count {
+                    let frac = Double(idx) / Double(frame.trailPoints.count - 1)
+                    var seg = Path()
+                    seg.move(to: toCGPoint(frame.trailPoints[idx - 1]))
+                    seg.addLine(to: toCGPoint(frame.trailPoints[idx]))
+                    context.stroke(
+                        seg,
+                        with: .color(Color(red: 1.0, green: 0.80, blue: 0.34).opacity(0.05 + 0.26 * frac * frac)),
+                        style: StrokeStyle(lineWidth: max(1.8, (2.2 + 2.4 * frac) * scale), lineCap: .round)
+                    )
+                }
+            }
+
+            // 6. Small stylized architectural building blocks with cast shadows & warm windows
+            let shadowOffset = CGSize(width: 2.2 * scale, height: 2.6 * scale)
+            for block in MapCityLayout.buildings {
+                let topLeft = projectCG(MapPoint(x: block.x, y: block.y), frame: frame)
+                let bw = max(4.0, block.width * frame.contentRect.width)
+                let bh = max(4.0, block.height * frame.contentRect.height)
+                let rect = CGRect(x: topLeft.x, y: topLeft.y, width: bw, height: bh)
+                let corner = max(1.5, min(3.5, min(bw, bh) * 0.20))
+
+                // Soft ground shadow
+                let shadowRect = rect.offsetBy(dx: shadowOffset.width, dy: shadowOffset.height)
+                context.fill(
+                    Path(roundedRect: shadowRect, cornerRadius: corner),
+                    with: .color(.black.opacity(0.32))
+                )
+
+                // Stylized roof block
+                let baseTone = roofColor(for: block.tone)
+                context.fill(
+                    Path(roundedRect: rect, cornerRadius: corner),
+                    with: .color(baseTone)
+                )
+
+                // Subtle roof ridge highlight
+                let insetRect = rect.insetBy(dx: min(bw * 0.16, 2.2 * scale), dy: min(bh * 0.16, 2.2 * scale))
+                if insetRect.width > 2 && insetRect.height > 2 {
+                    context.stroke(
+                        Path(roundedRect: insetRect, cornerRadius: max(1, corner * 0.6)),
+                        with: .color(Color(red: 0.96, green: 0.90, blue: 0.76).opacity(0.20)),
+                        lineWidth: 0.85 * scale
+                    )
+                }
+
+                // Warm amber lit window accents
+                if block.litWindows > 0 && bw >= 8 && bh >= 8 {
+                    let winSize = max(1.6, min(2.8, min(bw, bh) * 0.18))
+                    let count = min(2, block.litWindows)
+                    for wIdx in 0..<count {
+                        let wx = rect.minX + rect.width * (count == 1 ? 0.50 : (wIdx == 0 ? 0.34 : 0.66)) - winSize * 0.5
+                        let wy = rect.minY + rect.height * 0.52 - winSize * 0.5
+                        context.fill(
+                            Path(roundedRect: CGRect(x: wx, y: wy, width: winSize, height: winSize), cornerRadius: 0.6),
+                            with: .color(Color(red: 1.0, green: 0.84, blue: 0.46).opacity(0.72 * frame.ambientWarmth))
+                        )
+                    }
+                }
+            }
+
+            // 7. Stylized layered trees (soft shadow + forest canopy + sunlit leaf highlight)
+            for tree in MapCityLayout.trees {
+                let pt = projectCG(MapPoint(x: tree.x, y: tree.y), frame: frame)
+                let r = max(2.8, 5.2 * scale * tree.radiusFactor)
+                let shadowRect = CGRect(x: pt.x - r + 1.4 * scale, y: pt.y - r + 1.8 * scale, width: r * 2, height: r * 2)
+                context.fill(Path(ellipseIn: shadowRect), with: .color(.black.opacity(0.26)))
+
+                let canopyRect = CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2)
+                let canopyColor = tree.isSunlit
+                    ? Color(red: 0.27, green: 0.47, blue: 0.33)
+                    : Color(red: 0.21, green: 0.39, blue: 0.29)
+                context.fill(Path(ellipseIn: canopyRect), with: .color(canopyColor))
+
+                let hiR = r * 0.52
+                let hiRect = CGRect(x: pt.x - r * 0.48, y: pt.y - r * 0.52, width: hiR * 2, height: hiR * 2)
+                context.fill(
+                    Path(ellipseIn: hiRect),
+                    with: .color(Color(red: 0.56, green: 0.74, blue: 0.47).opacity(tree.isSunlit ? 0.42 : 0.24))
+                )
+            }
+
+            // 8. Warm street lantern light accents along the avenues
+            for lamp in MapCityLayout.lamps {
+                let pt = projectCG(MapPoint(x: lamp.x, y: lamp.y), frame: frame)
+                let glowRadius = max(8.0, 17.0 * scale) * lamp.intensity
+                let glowRect = CGRect(x: pt.x - glowRadius, y: pt.y - glowRadius, width: glowRadius * 2, height: glowRadius * 2)
+                context.fill(
+                    Path(ellipseIn: glowRect),
+                    with: .radialGradient(
+                        Gradient(colors: [
+                            Color(red: 1.0, green: 0.82, blue: 0.40).opacity(0.22 * lamp.intensity * frame.ambientWarmth),
+                            Color(red: 1.0, green: 0.76, blue: 0.32).opacity(0.06 * lamp.intensity),
+                            .clear
+                        ]),
+                        center: pt,
+                        startRadius: 0.5,
+                        endRadius: glowRadius
+                    )
+                )
+                let dotR = max(1.0, 1.5 * scale)
+                context.fill(
+                    Path(ellipseIn: CGRect(x: pt.x - dotR, y: pt.y - dotR, width: dotR * 2, height: dotR * 2)),
+                    with: .color(Color(red: 1.0, green: 0.91, blue: 0.65).opacity(0.85 * frame.ambientWarmth))
+                )
+            }
+
+            // 9. Little stylized taxi car on the fictional closed loop
+            let carPt = toCGPoint(frame.car.position)
+            let carLen = max(11.5, min(20.0, 15.5 * scale))
+            let carWid = carLen * 0.56
+
+            context.drawLayer { carCtx in
+                carCtx.translateBy(x: carPt.x, y: carPt.y)
+                carCtx.rotate(by: Angle(radians: frame.car.headingRadians))
+
+                // Soft warm headlight cone when moving (or subtle glow in Reduced Motion)
+                if frame.car.headlightsOpacity > 0.01 {
+                    var beam = Path()
+                    beam.move(to: CGPoint(x: carLen * 0.42, y: -carWid * 0.28))
+                    beam.addLine(to: CGPoint(x: carLen * 2.15, y: -carWid * 0.95))
+                    beam.addLine(to: CGPoint(x: carLen * 2.15, y: carWid * 0.95))
+                    beam.addLine(to: CGPoint(x: carLen * 0.42, y: carWid * 0.28))
+                    beam.closeSubpath()
+                    carCtx.fill(
+                        beam,
+                        with: .linearGradient(
+                            Gradient(colors: [
+                                Color(red: 1.0, green: 0.90, blue: 0.58).opacity(0.38 * frame.car.headlightsOpacity),
+                                Color(red: 1.0, green: 0.84, blue: 0.42).opacity(0.0)
+                            ]),
+                            startPoint: CGPoint(x: carLen * 0.42, y: 0),
+                            endPoint: CGPoint(x: carLen * 2.15, y: 0)
+                        )
+                    )
+                }
+
+                // Soft ground shadow
+                let shadowRect = CGRect(
+                    x: -carLen * 0.50 + 1.2 * scale,
+                    y: -carWid * 0.50 + 1.6 * scale,
+                    width: carLen,
+                    height: carWid
+                )
+                carCtx.fill(
+                    Path(roundedRect: shadowRect, cornerRadius: carWid * 0.34),
+                    with: .color(.black.opacity(0.42))
+                )
+
+                // Taxi body chassis in signature warm gold
+                let bodyRect = CGRect(x: -carLen * 0.50, y: -carWid * 0.50, width: carLen, height: carWid)
+                carCtx.fill(
+                    Path(roundedRect: bodyRect, cornerRadius: carWid * 0.34),
+                    with: .color(gold)
+                )
+                carCtx.stroke(
+                    Path(roundedRect: bodyRect, cornerRadius: carWid * 0.34),
+                    with: .color(Color(red: 0.55, green: 0.38, blue: 0.06).opacity(0.75)),
+                    lineWidth: 0.9
+                )
+
+                // Front windshield & rear glass
+                let frontGlass = CGRect(x: carLen * 0.08, y: -carWid * 0.34, width: carLen * 0.22, height: carWid * 0.68)
+                carCtx.fill(
+                    Path(roundedRect: frontGlass, cornerRadius: 1.2),
+                    with: .color(Color(red: 0.14, green: 0.22, blue: 0.28))
+                )
+                let rearGlass = CGRect(x: -carLen * 0.34, y: -carWid * 0.32, width: carLen * 0.15, height: carWid * 0.64)
+                carCtx.fill(
+                    Path(roundedRect: rearGlass, cornerRadius: 1.0),
+                    with: .color(Color(red: 0.14, green: 0.22, blue: 0.28).opacity(0.88))
+                )
+
+                // Tiny roof taxi sign
+                let roofSign = CGRect(x: -carLen * 0.09, y: -carWid * 0.20, width: carLen * 0.11, height: carWid * 0.40)
+                carCtx.fill(
+                    Path(roundedRect: roofSign, cornerRadius: 0.8),
+                    with: .color(Color(red: 1.0, green: 0.96, blue: 0.82))
+                )
+
+                // Tiny warm taillights
+                let tailH = carWid * 0.22
+                let leftTail = CGRect(x: -carLen * 0.51, y: -carWid * 0.36, width: carLen * 0.07, height: tailH)
+                let rightTail = CGRect(x: -carLen * 0.51, y: carWid * 0.36 - tailH, width: carLen * 0.07, height: tailH)
+                let tailColor = Color(red: 0.98, green: 0.36, blue: 0.24).opacity(frame.car.isMoving ? 0.92 : 0.45)
+                carCtx.fill(Path(roundedRect: leftTail, cornerRadius: 0.6), with: .color(tailColor))
+                carCtx.fill(Path(roundedRect: rightTail, cornerRadius: 0.6), with: .color(tailColor))
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(isSimulating
+                            ? (reduceMotion ? "Stylized city map, static view for Reduce Motion" : "Stylized city map, taxi driving on loop")
+                            : "Stylized city map, taxi parked")
     }
 }
