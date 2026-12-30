@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.36 PREVIEW — UX simplification with full economic parity
+
+- Simplify the primary dashboard so cash, energy, long-term fatigue, driver rating, calendar day/week, live weather and demand, the compact Weekly Calendar, and the three ride offers (including duration, distance, wait time, fare, direct operating cost, and energy impact) are immediately legible at a glance, including when resized to compact macOS window sizes.
+- Preserve the symmetric Player and Weekly Calendar layout, prominent central shift/ride/rest/service actions, less prominent Simulate day and Simulate week shortcuts, the large static Map placeholder without animations, and compact daily ride aggregates instead of an individual ride log.
+- Move detailed financial breakdowns (operating totals, taxes, living costs, weekly/monthly/annual period tables, and car/loan transaction ledgers) and detailed vehicle state (financing terms, odometer, periodic wear, service schedule and history, loan balance, dynamic valuation, vehicle history, and active lock reasons) into clean on-demand sheets and a collapsible Living & Sleep section without removing any data, reports, or controls and without duplicating forms.
+- Keep a compact active car and tariff summary plus critical main-screen warnings, mandatory Service Day states, pending service notices, and unlocked month-start action readiness indicators visible even while detail panels remain collapsed, without changing any action validation rules.
+- Decouple pure presentation state and read-only projections from the economic engine and persistence layer so expanding sections, switching report tabs, or opening and closing sheets never mutates game state, never consumes RNG draws, and never triggers disk writes, while keeping all actual game mutations routed through the transactional active-game session.
+- Preserve full economic, balance, tax, recovery, difficulty, RNG, weekly simulation wait, Skip, cooldown, test mode, error-handling, recovery, and exactly-once finale parity with the previous release; load existing active saves from `0.35` seamlessly without resetting or losing mid-shift state, offers, or RNG, share the `0.34–0.36` current leaderboard alongside untouched historical boards and reports, and package in a separate signed `0.36 PREVIEW` app bundle.
+
 ## 0.35 PREVIEW — Durable atomic active-game autosave and resume
 
 - Deliver deferred save/resume support with durable, atomic autosave of one active game after every actual state mutation (starting a new game, selecting starting level/vehicle, monthly housing, weekly lifestyle, weekly work plan, starting a shift, choosing a ride and recording its outcome, ending a shift or day/week/month, day/week simulations, completing mandatory service, buying/upgrading a vehicle, and voluntary loan prepayment), while skipping redundant writes on blocked or no-op actions.

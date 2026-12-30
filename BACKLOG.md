@@ -1,5 +1,5 @@
 # Economy Simulator #1 — backlog
-Stan: 30.12.2026 — etap **v0.35 PREVIEW** (trwały, atomowy autozapis i wznawianie jednej aktywnej rozgrywki — realizacja odłożonego v0.27) wdrożony lokalnie do odbioru L0. Pozostałe iteracje pozostają otwarte. Szczegóły kolejnych parametrów wymagają decyzji L0 przed wdrożeniem.
+Stan: 30.12.2026 — etap **v0.36 PREVIEW** (uproszczenie UX przy zachowaniu pełnej głębi ekonomicznej pod maską) wdrożony lokalnie do odbioru L0. Pozostałe iteracje pozostają otwarte. Szczegóły kolejnych parametrów wymagają decyzji L0 przed wdrożeniem.
 
 ## Zasada architektoniczna L0 (utrwalona od v0.34)
 - Poziom trudności (`Easy` / `Medium` / `Hard`) określa **wyłącznie start** (auto początkowe, formę finansowania początkowego oraz historyczną, niezmienną etykietę kategorii rankingu).
@@ -36,6 +36,12 @@ Stan: 30.12.2026 — etap **v0.35 PREVIEW** (trwały, atomowy autozapis i wznawi
 - [x] Efektywne obłożenie od bazy `min(100, D)`: powyżej 4.2 odzyskuje 10% brakującego obłożenia na każde +0.1 oceny, poniżej 4.2 obniża obłożenie o 1 pp na każde −0.1 także w dniach wysokiego popytu (surowy popyt pozostaje jedynym źródłem surge); modyfikuje wyłącznie czas oczekiwania (`roundHalfUp(baseWait × 100 / O)`), bez zmian taryf, kosztów, energii, regeneracji, podatku i serwisu. Zapis JSON `0.30` ze śladem aktualizacji, rozdzielone rankingi `0.30` vs `0.29` vs `0.28` vs `0.25–0.26`, kontrola 28-dniowa `0.24` bez reputacji.
 - [ ] Przyszłe etapy: inwestycje we flotę/udogodnienia odblokowujące zakres 4.8–5.0, ewentualny wpływ marki/taryfy oraz zdarzeń/opinii po odbiorze L0.
 - Otwarte: ewentualna korekta parametrów roboczych po odbiorze L0 na podstawie paired Monte Carlo.
+
+## v0.36 — uproszczenie UX (WDROŻONY w 0.36 PREVIEW do odbioru L0)
+- [x] Uproszczony, czytelny ekran główny z natychmiastową widocznością gotówki, energii, długoterminowego zmęczenia, reputacji, dnia/tygodnia, bieżącej pogody i popytu, kompaktowego Weekly Calendar oraz trzech ofert przejazdu (z czasem, dystansem, oczekiwaniem, przychodem, kosztem bezpośrednim i zużyciem energii) przy zachowaniu symetrii Player / Weekly Calendar, centralnych głównych akcji, mniej prominentnych skrótów Simulate day / Simulate week, dużej statycznej mapy bez animacji oraz dziennych agregatów bez listy pojedynczych kursów.
+- [x] Rozdzielenie czystej warstwy prezentacji (`Presentation.swift`) od silnika i sesji (`ActiveGameSession`): szczegóły finansów (przegląd okresu, podatki, koszty, raporty miesięczne/tygodniowe/dzienne, rejestry transakcji) oraz samochodu (model, taryfa, finansowanie, przebieg/zużycie, serwis, dług, wycena, historia, powody blokad i dostęp do rynku/nadpłat) przeniesione do czytelnych arkuszy na żądanie oraz zwijanej sekcji Living & Sleep w Player — bez usuwania danych/akcji, bez duplikatów i przy zerowej mutacji stanu, zerowym poborze RNG i zerowych zapisach przy zmianie widoku.
+- [x] Krytyczne ostrzeżenia, obowiązkowy Service Day, `servicePending`, wysokie zużycie oraz gotowość akcji na 1. dniu miesiąca (`Buy car · Ready`, `Change car · Ready`, `Repay loan · Ready`) zawsze widoczne na głównym ekranie nawet przy zwiniętych szczegółach.
+- [x] Pełny parytet ekonomiczny, walidacyjny, RNG i zapisu z 0.34–0.35 (bez zmian w `Weather.swift` i `Model.swift`, bez nowych parametrów ekonomicznych i bez animacji), bezstratny odczyt aktywnych zapisów `0.35` w `0.36` bez migracji schematu (`schemaVersion = 1`), wspólny ranking `0.34–0.36` przy zachowaniu archiwalnych tablic i wcześniejszych paczek oraz osobna podpisana paczka `Taxi 0.36 PREVIEW.app`.
 
 ## Późniejsze kroki
 - [ ] Chillowa animacja 2D mapy i animacje interfejsu niezależne od silnika gospodarki; tryb testowy bez opóźnień.

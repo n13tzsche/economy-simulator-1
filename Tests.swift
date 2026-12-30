@@ -6,6 +6,7 @@ import Darwin
         try runV035Worker()
         return
     }
+    try v036Tests()
     try v035Tests()
     try v034Tests()
     try v033Tests()
@@ -1165,7 +1166,7 @@ extension Tests {
             g.simulateDay();g.simulateWeek();g.finish();g.startToday()
             precondition(g==closed)
             let result=Result(g,date:date)!
-            precondition(result.version=="0.35" && result.year==g.year && result.monthlyHousing==g.housingHistory && result.finalRating==g.rating && Score(result)?.date==date)
+            precondition(result.version=="0.36" && result.year==g.year && result.monthlyHousing==g.housingHistory && result.finalRating==g.rating && Score(result)?.date==date)
             try result.save(in:folder)
             try result.save(in:folder)
             g.reset()
@@ -1458,7 +1459,7 @@ extension Tests {
         precondition(sNormal.begin(canSimulate:!gNormal.done,now:tN+10) == .ignored)
         precondition(sSkip.begin(canSimulate:!gSkip.done,now:tS+10) == .ignored)
         precondition(sTest.begin(canSimulate:!gTest.done,now:0) == .ignored)
-        precondition(rNormal!.version=="0.35" && rSkip!.version=="0.35" && rTest!.version=="0.35")
+        precondition(rNormal!.version=="0.36" && rSkip!.version=="0.36" && rTest!.version=="0.36")
         precondition(rNormal!.year==rSkip!.year && rSkip!.year==rTest!.year)
         let savedFiles=try FileManager.default.contentsOfDirectory(atPath:folder.path)
         precondition(savedFiles.count==3)
@@ -1595,20 +1596,20 @@ extension Tests {
                 g.simulateWeek()
             }
             let r34 = Result(g, date:date)!
-            precondition(r34.version == "0.35" && r34.activeFinancing == option.startingFinancing && r34.serviceRecords!.isEmpty && r34.odometerTenthsKm! < Rules.serviceIntervalTenthsKm)
+            precondition(r34.version == "0.36" && r34.activeFinancing == option.startingFinancing && r34.serviceRecords!.isEmpty && r34.odometerTenthsKm! < Rules.serviceIntervalTenthsKm)
             try r34.save(in:folder)
             let s34 = Score(r34)!
             precondition(s34.board == .current && s34.balance == g.year.living!.disposableBalanceGrosz && s34.activeFinancing == option.startingFinancing)
-            // Also write a matching 0.34 report to verify 0.34 and 0.35 coexist on ScoreBoard.current ("0.34–0.35").
-            let id34Compat = UUID()
-            do {
-                var dict34 = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r34)) as! [String:Any]
-                dict34["version"] = "0.34"
-                dict34["id"] = id34Compat.uuidString
-                try JSONSerialization.data(withJSONObject:dict34).write(to:folder.appendingPathComponent(id34Compat.uuidString+".json"))
+            // Also write matching 0.35 and 0.34 reports to verify 0.34, 0.35 and 0.36 coexist on ScoreBoard.current ("0.34–0.36").
+            for compatVer in ["0.35", "0.34"] {
+                let idCompat = UUID()
+                var dictCompat = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r34)) as! [String:Any]
+                dictCompat["version"] = compatVer
+                dictCompat["id"] = idCompat.uuidString
+                try JSONSerialization.data(withJSONObject:dictCompat).write(to:folder.appendingPathComponent(idCompat.uuidString+".json"))
+                let decCompat = try JSONDecoder().decode(Result.self, from:Data(contentsOf:folder.appendingPathComponent(idCompat.uuidString+".json")))
+                precondition(decCompat.version == compatVer && Score(decCompat)?.board == .current && Score(decCompat)?.balance == s34.balance)
             }
-            let dec34Compat = try JSONDecoder().decode(Result.self, from:Data(contentsOf:folder.appendingPathComponent(id34Compat.uuidString+".json")))
-            precondition(dec34Compat.version == "0.34" && Score(dec34Compat)?.board == .current && Score(dec34Compat)?.balance == s34.balance)
             if option == .easy {
                 precondition(s34.ownedCarValueGrosz! < CarModel.yaris.resaleValueGrosz && s34.ownedCarValueGrosz == CarModel.yaris.resaleValueGrosz(atOdometerTenthsKm: g.activeCarOdometerTenthsKm))
                 precondition(s34.loanBalanceGrosz == 0 && s34.netCarValueGrosz == s34.ownedCarValueGrosz)
@@ -1862,7 +1863,7 @@ extension Tests {
         }
 
         let allScores = try Score.load(in:folder)
-        precondition(allScores.count == 30) // 3 levels × (0.35 + 0.34 + 0.33 + 0.32 + 0.31 + 0.30 + 0.29 + 0.28 + 0.25 + 0.26)
+        precondition(allScores.count == 33) // 3 levels × (0.36 + 0.35 + 0.34 + 0.33 + 0.32 + 0.31 + 0.30 + 0.29 + 0.28 + 0.25 + 0.26)
         for option in Vehicle.allCases {
             let cur = Score.top(allScores, for:option, board:.current)
             let b33 = Score.top(allScores, for:option, board:.v033)
@@ -1872,7 +1873,7 @@ extension Tests {
             let b29 = Score.top(allScores, for:option, board:.v029)
             let b28 = Score.top(allScores, for:option, board:.v028)
             let leg = Score.top(allScores, for:option, board:.legacy)
-            precondition(cur.count == 2 && cur.allSatisfy { $0.board == .current })
+            precondition(cur.count == 3 && cur.allSatisfy { $0.board == .current })
             precondition(b33.count == 1 && b33.allSatisfy { $0.board == .v033 })
             precondition(b32.count == 1 && b32.allSatisfy { $0.board == .v032 })
             precondition(b31.count == 1 && b31.allSatisfy { $0.board == .v031 })
@@ -2594,7 +2595,7 @@ extension Tests {
             precondition(manual == byDay && byDay == byWeek)
             precondition(manual.done && manual.year.endRating == manual.rating)
             let res = Result(manual)!
-            precondition(res.version == "0.35" && res.finalRating == manual.rating && Score(res)?.board == .current)
+            precondition(res.version == "0.36" && res.finalRating == manual.rating && Score(res)?.board == .current)
         }
 
         // 7. 28-day 0.24 control MUST NOT apply reputation mechanic.
@@ -2629,7 +2630,7 @@ extension Tests {
             precondition(g.traces.count == 1 && g.traces[0].rides == 0 && g.traces[0].shiftQuality == nil && g.rating == 4.2)
             while !g.done { g.simulateWeek() }
             let res = Result(g)!
-            precondition(res.version == "0.35" && res.finalRating == g.rating && Score(res)?.board == .current)
+            precondition(res.version == "0.36" && res.finalRating == g.rating && Score(res)?.board == .current)
             let baseData = try JSONEncoder().encode(res)
             func tampered(_ mutate: (inout [String:Any]) -> Void) throws -> Result {
                 var d = try JSONSerialization.jsonObject(with: baseData) as! [String:Any]
@@ -2749,7 +2750,7 @@ extension Tests {
                 precondition(h.done && h.carTransactions.isEmpty && h.carHistory.count == 1 && h.ownedCarValueGrosz == 0)
                 precondition(h.carMarketBlock == .gameDone)
                 let res = Result(h)!
-                precondition(res.version == "0.35" && res.activeFinancing == .loan && res.ownedCarValueGrosz == 0 && res.carTransactions!.isEmpty)
+                precondition(res.version == "0.36" && res.activeFinancing == .loan && res.ownedCarValueGrosz == 0 && res.carTransactions!.isEmpty)
                 let sc = Score(res)!
                 precondition(sc.board == .current && sc.level == .hard && sc.ownedCarValueGrosz == 0 && sc.activeFinancing == .loan)
             }
@@ -2771,7 +2772,7 @@ extension Tests {
                 precondition(m.done && m.activeFinancing == .rental && m.carTransactions.isEmpty && m.carHistory.count == 1 && m.ownedCarValueGrosz == 0)
                 precondition(m.carMarketBlock == .gameDone)
                 let res = Result(m)!
-                precondition(res.version == "0.35" && res.activeFinancing == .rental && res.ownedCarValueGrosz == 0 && res.carTransactions!.isEmpty)
+                precondition(res.version == "0.36" && res.activeFinancing == .rental && res.ownedCarValueGrosz == 0 && res.carTransactions!.isEmpty)
                 let sc = Score(res)!
                 precondition(sc.board == .current && sc.level == .medium && sc.ownedCarValueGrosz == 0 && sc.activeFinancing == .rental)
             }
@@ -2970,7 +2971,7 @@ extension Tests {
             // Verify Result JSON 0.33 save/load + Score validation + tamper rejections!
             let res = Result(g)!
             let expectedClosingOwnedVal = CarModel.corolla.resaleValueGrosz(atOdometerTenthsKm: g.activeCarOdometerTenthsKm)
-            precondition(res.version == "0.35" && res.vehicle == .easy && res.activeFinancing == .owned && res.startingVehicleModel == "Toyota Yaris" && res.startingTariff == "Basic")
+            precondition(res.version == "0.36" && res.vehicle == .easy && res.activeFinancing == .owned && res.startingVehicleModel == "Toyota Yaris" && res.startingTariff == "Basic")
             precondition(res.activeCarModel == .corolla && res.vehicleModel == "Toyota Corolla" && res.tariff == "Comfort")
             precondition(res.ownedCarValueGrosz == expectedClosingOwnedVal && expectedClosingOwnedVal < 5_200_000 && res.activeCarOdometerTenthsKm == g.activeCarOdometerTenthsKm && res.odometerTenthsKm == g.odometerTenthsKm)
             let sc = Score(res)!
@@ -3386,7 +3387,7 @@ extension Tests {
 
             // Validate full 0.33 Result JSON (live dynamic trade + dynamic closing valuation) + tamper rejections!
             let res32 = Result(g)!
-            precondition(res32.version == "0.35")
+            precondition(res32.version == "0.36")
             let sc32 = Score(res32)!
             precondition(sc32.board == .current && sc32.balance == g.disposableBalanceGrosz && sc32.ownedCarValueGrosz == g.ownedCarValueGrosz && sc32.activeCarModel == .corolla)
 
@@ -3597,8 +3598,8 @@ extension Tests {
             precondition(sc31.board == .v031 && sc31.level == .easy && sc31.ownedCarValueGrosz == 5_200_000 && sc31.activeCarModel == .corolla)
             precondition(sc31.balance == g.disposableBalanceGrosz + deltaSale)
 
-            // Relabeling that authentic 0.31 fixture to 0.32, 0.33, 0.34 or 0.35 MUST be rejected!
-            for ver in ["0.32", "0.33", "0.34", "0.35"] {
+            // Relabeling that authentic 0.31 fixture to 0.32, 0.33, 0.34, 0.35 or 0.36 MUST be rejected!
+            for ver in ["0.32", "0.33", "0.34", "0.35", "0.36"] {
                 var spoof = d31
                 spoof["version"] = ver
                 spoof["id"] = UUID().uuidString
@@ -3868,9 +3869,9 @@ extension Tests {
             let wrongCareerVal = CarModel.yaris.resaleValueGrosz(atOdometerTenthsKm: g.odometerTenthsKm)
             precondition(g.ownedCarValueGrosz == expectedVal && expectedVal > wrongCareerVal)
 
-            // Valid 0.35 JSON & Score under Medium!
+            // Valid 0.36 JSON & Score under Medium!
             let res = Result(g)!
-            precondition(res.version == "0.35" && res.vehicle == .medium && res.activeFinancing == .owned && res.activeCarModel == .yaris)
+            precondition(res.version == "0.36" && res.vehicle == .medium && res.activeFinancing == .owned && res.activeCarModel == .yaris)
             precondition(res.ownedCarValueGrosz == expectedVal)
             let sc = Score(res)!
             precondition(sc.board == .current && sc.level == .medium && sc.balance == g.disposableBalanceGrosz && sc.ownedCarValueGrosz == expectedVal && sc.activeCarModel == .yaris && sc.activeFinancing == .owned)
@@ -4467,7 +4468,7 @@ extension Tests {
             precondition(g.netCarValueGrosz == g.carMarketValueGrosz - g.loanBalanceGrosz)
             let res = Result(g)!
             let sc = Score(res)!
-            precondition(res.version == "0.35" && sc.board == .current && sc.level == .hard && sc.balance == g.disposableBalanceGrosz && sc.loanBalanceGrosz == g.loanBalanceGrosz && sc.netCarValueGrosz == g.netCarValueGrosz)
+            precondition(res.version == "0.36" && sc.board == .current && sc.level == .hard && sc.balance == g.disposableBalanceGrosz && sc.loanBalanceGrosz == g.loanBalanceGrosz && sc.netCarValueGrosz == g.netCarValueGrosz)
         }
 
         // 5. Synthetic FULL PAYOFF tests:
@@ -5527,7 +5528,7 @@ extension Tests {
             let dChild = try JSONSerialization.data(withJSONObject: childObj, options: [.sortedKeys])
             let dTwin = try JSONSerialization.data(withJSONObject: twinObj, options: [.sortedKeys])
             precondition(dChild == dTwin)
-            precondition(childRes.version == "0.35" && Score(childRes)?.board == .current)
+            precondition(childRes.version == "0.36" && Score(childRes)?.board == .current)
         }
 
         // 6. Edge cases across all 12 monthly settlements, all 3 modes & financings, Service Day mid-shift crossing,
@@ -5679,7 +5680,7 @@ extension Tests {
                 }
                 precondition(monthCheckpoints == 12 && didSpecial && g == twin)
                 let r = Result(g)!
-                precondition(r.version == "0.35" && Score(r)?.board == .current)
+                precondition(r.version == "0.36" && Score(r)?.board == .current)
             }
             _ = resultsDir
         }
@@ -5875,6 +5876,352 @@ extension Tests {
                          totalPairs, totalReloadCycles, totalUpgradesOrBuyouts, totalPrepayments, totalServices, eMean, mMean, hMean))
         }
 
-        print("OK: v0.35 active game autosave & resume (F1 missing-primary+backup, F2 transactional apply/New Game + I/O retry, multi-state, high-bit RNG 1:1, 8-process real restarts, atomic/corrupt/incomplete/version rejection, backup restore, explicit New Game confirm, 15s/Skip decoupling, exactly-once finale & crash-before-backup-delete, 12-month edge cases & 0.34-0.35 leaderboard parity)")
+        print("OK: v0.35 active game autosave & resume (F1 missing-primary+backup, F2 transactional apply/New Game + I/O retry, multi-state, high-bit RNG 1:1, 8-process real restarts, atomic/corrupt/incomplete/version rejection, backup restore, explicit New Game confirm, 15s/Skip decoupling, exactly-once finale & crash-before-backup-delete, 12-month edge cases & 0.34-0.36 leaderboard parity)")
+    }
+
+    static func v036Tests() throws {
+        let baseTmp = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent(".build/v036-tests-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: baseTmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: baseTmp) }
+
+        func makeIsolatedDirs(_ label: String) throws -> (store: ActiveGameStore, results: URL) {
+            let root = baseTmp.appendingPathComponent(label + "-" + UUID().uuidString)
+            let activeDir = root.appendingPathComponent("ActiveGame")
+            let resultsDir = root.appendingPathComponent("Results")
+            try FileManager.default.createDirectory(at: activeDir, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: resultsDir, withIntermediateDirectories: true)
+            return (ActiveGameStore(directory: activeDir), resultsDir)
+        }
+
+        // Helper: serialize an authentic v0.35 active save JSON (schemaVersion = 1, appVersion = "0.35").
+        func writeAuthenticV035Save(_ game: Game, to url: URL, savedAt: Date = Date(timeIntervalSinceReferenceDate: 826_000_000)) throws {
+            let save36 = ActiveGameSave(game: game, savedAt: savedAt)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let rawData = try encoder.encode(save36)
+            var dict = try JSONSerialization.jsonObject(with: rawData) as! [String: Any]
+            precondition((dict["schemaVersion"] as? Int) == 1)
+            precondition((dict["appVersion"] as? String) == "0.36")
+            dict["appVersion"] = "0.35"
+            let data35 = try JSONSerialization.data(withJSONObject: dict, options: [.prettyPrinted, .sortedKeys])
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data35.write(to: url, options: .atomic)
+        }
+
+        // 1. v0.35 active save compatibility across all critical gameplay phases (zero reset, zero RNG/offer loss, backup restore)!
+        do {
+            precondition(ActiveGameSave.currentSchemaVersion == 1)
+            precondition(ActiveGameSave.currentAppVersion == "0.36")
+            precondition(ActiveGameSave.supportedAppVersions == ["0.35", "0.36"])
+
+            // (1a) Mid-shift v0.35 save with high-bit 64-bit RNG seed & active offers -> resume 1:1 -> next 5 rides match twin -> next save writes "0.36" & promotes v0.35 backup!
+            let (store, resultsDir) = try makeIsolatedDirs("v035-midshift-compat")
+            var gMid = Game(yearSeed: 0xFFFF_FFFF_FFFF_F035, weatherSeed: 3601, forecastSeed: 3602, demandSeed: 3603)
+            gMid.setVehicle(.medium)
+            gMid.setHousing(.basic)
+            gMid.setLifestyle(Lifestyle(food: .basic, entertainment: .premium))
+            gMid.setPlan(.evening, on: 0)
+            gMid.startToday()
+            let firstIdx = gMid.firstAvailable!
+            gMid.drive(firstIdx, batch: gMid.seed)
+            precondition(gMid.shift == .evening && gMid.log.count == 1 && gMid.offers.count == 3 && gMid.elapsed > 0)
+
+            try writeAuthenticV035Save(gMid, to: store.fileURL)
+            var sess = ActiveGameSession(store: store, resultsFolder: resultsDir)
+            guard case .resumePrompt(let loadedSave) = sess.startupState else {
+                preconditionFailure("Expected resumePrompt for v0.35 mid-shift save, got \(sess.startupState)")
+            }
+            precondition(loadedSave.schemaVersion == 1 && loadedSave.appVersion == "0.35")
+            precondition(sess.game == gMid && sess.game.seed == gMid.seed && sess.game.offers == gMid.offers && sess.game.shiftStartEnergy == gMid.shiftStartEnergy)
+            precondition(sess.resume() && sess.startupState == .ready && sess.saveCount == 0)
+
+            // Drive next ride via ActiveGameSession and compare 1:1 against uninterrupted twin!
+            var twin = gMid
+            let nextIdx = twin.firstAvailable!
+            let batch = twin.seed
+            twin.drive(nextIdx, batch: batch)
+            precondition(sess.apply { $0.drive(nextIdx, batch: batch) })
+            precondition(sess.game == twin && sess.game.seed == twin.seed && sess.game.offers == twin.offers && sess.saveCount == 1)
+
+            // Primary is now "0.36", backup is authentic "0.35" (and both validate cleanly)!
+            let (primSave, primGame) = try store.load()
+            let (bakSave, bakGame) = try ActiveGameSave.decodeAndValidate(from: Data(contentsOf: store.backupURL))
+            precondition(primSave.appVersion == "0.36" && primGame == twin)
+            precondition(bakSave.appVersion == "0.35" && bakGame == gMid)
+
+            // Corrupt primary -> v0.36 MUST cleanly offer & restore the v0.35 backup!
+            try Data("{broken".utf8).write(to: store.fileURL)
+            var recoverySess = ActiveGameSession(store: store, resultsFolder: resultsDir)
+            guard case .corruptSave(_, true) = recoverySess.startupState else {
+                preconditionFailure("Expected corruptSave with valid v0.35 backup")
+            }
+            precondition(recoverySess.restoreBackup() && recoverySess.startupState == .ready)
+            precondition(recoverySess.game == gMid && recoverySess.game.seed == gMid.seed && recoverySess.game.offers == gMid.offers)
+
+            // Finish remaining 4 rides on restored v0.35 game vs original twin!
+            var rTwin = gMid
+            for _ in 0..<4 {
+                if let idx = rTwin.firstAvailable {
+                    let b = rTwin.seed
+                    rTwin.drive(idx, batch: b)
+                    precondition(recoverySess.apply { $0.drive(idx, batch: b) })
+                    precondition(recoverySess.game == rTwin && recoverySess.game.seed == rTwin.seed && recoverySess.game.offers == rTwin.offers)
+                }
+            }
+
+            // (1b) v0.35 active saves at Service Day, after car upgrade/buyout, after loan prepayment, and Week 52 Sunday!
+            for phase in ["service-day", "post-buyout", "loan-prepay", "w52-sunday"] {
+                let (pStore, pRes) = try makeIsolatedDirs("v035-phase-" + phase)
+                var g = Game(yearSeed: 3610, weatherSeed: 3611, forecastSeed: 3612, demandSeed: 3613)
+                if phase == "service-day" {
+                    g.setVehicle(.easy)
+                    while !g.done && !g.isServiceToday { g.simulateDay() }
+                    precondition(g.isServiceToday && g.servicePending)
+                } else if phase == "post-buyout" {
+                    g.setVehicle(.medium); g.setHousing(.basic); g.setLifestyle(Lifestyle(food: .basic, entertainment: .basic))
+                    let plan: [Choice] = [.off, .morning, .morning, .morning, .morning, .morning, .off]
+                    while !g.done && g.activeFinancing == .rental {
+                        if g.canUpgradeCar(to: .yaris) { precondition(g.upgradeCar(to: .yaris)); break }
+                        for d in 0..<7 where g.canPlan(plan[d], on: d) { g.setPlan(plan[d], on: d) }
+                        g.simulateWeek()
+                    }
+                    precondition(g.activeFinancing == .owned && g.activeCar == .yaris && !g.carTransactions.isEmpty)
+                } else if phase == "loan-prepay" {
+                    g.setVehicle(.hard); g.setHousing(.basic); g.setLifestyle(Lifestyle(food: .basic, entertainment: .basic))
+                    let plan: [Choice] = [.off, .morning, .morning, .morning, .morning, .morning, .off]
+                    while !g.done && g.loanTransactions.isEmpty {
+                        if g.maxLoanPrepaymentGrosz >= 100_000 {
+                            precondition(g.prepayLoan(amountGrosz: 100_000)); break
+                        }
+                        for d in 0..<7 where g.canPlan(plan[d], on: d) { g.setPlan(plan[d], on: d) }
+                        g.simulateWeek()
+                    }
+                    precondition(!g.loanTransactions.isEmpty && g.loanBalanceGrosz < g.startingLoanPrincipalGrosz)
+                } else {
+                    g.setVehicle(.easy)
+                    while g.week < 52 { g.simulateWeek() }
+                    while g.day < 6 { g.simulateDay() }
+                    precondition(g.week == 52 && g.day == 6 && !g.done)
+                }
+                try writeAuthenticV035Save(g, to: pStore.fileURL)
+                var pSess = ActiveGameSession(store: pStore, resultsFolder: pRes)
+                guard case .resumePrompt(let s35) = pSess.startupState else {
+                    preconditionFailure("Expected resumePrompt for v0.35 phase '\(phase)'")
+                }
+                precondition(s35.appVersion == "0.35" && pSess.game == g)
+                precondition(pSess.resume())
+            }
+
+            // (1c) Incompatible appVersion ("0.34", "0.33", "0.37") & schemaVersion (2) MUST be rejected without silent reset!
+            let (badStore, badRes) = try makeIsolatedDirs("v036-version-reject")
+            let baseG = Game(yearSeed: 3620, weatherSeed: 3621, forecastSeed: 3622, demandSeed: 3623)
+            let baseData = try JSONEncoder().encode(ActiveGameSave(game: baseG))
+            for badApp in ["0.34", "0.33", "0.37"] {
+                var d = try JSONSerialization.jsonObject(with: baseData) as! [String: Any]
+                d["appVersion"] = badApp
+                try JSONSerialization.data(withJSONObject: d).write(to: badStore.fileURL)
+                let s = ActiveGameSession(store: badStore, resultsFolder: badRes)
+                guard case .corruptSave(.incompatibleAppVersion(let found, let supported), false) = s.startupState else {
+                    preconditionFailure("Expected incompatibleAppVersion for '\(badApp)', got \(s.startupState)")
+                }
+                precondition(found == badApp && supported == ["0.35", "0.36"])
+            }
+            var badSchema = try JSONSerialization.jsonObject(with: baseData) as! [String: Any]
+            badSchema["schemaVersion"] = 2
+            try JSONSerialization.data(withJSONObject: badSchema).write(to: badStore.fileURL)
+            let sSchema = ActiveGameSession(store: badStore, resultsFolder: badRes)
+            guard case .corruptSave(.incompatibleSchemaVersion(2, 1), false) = sSchema.startupState else {
+                preconditionFailure("Expected incompatibleSchemaVersion(2, 1), got \(sSchema.startupState)")
+            }
+        }
+
+        // 2. Shared 0.34–0.36 leaderboard & report compatibility (all 3 versions rank together, historical boards untouched)!
+        do {
+            precondition(ScoreBoard.current.rawValue == "0.34–0.36")
+            precondition(ScoreBoard.current.versions == ["0.34", "0.35", "0.36"])
+            let (_, resDir) = try makeIsolatedDirs("v036-leaderboard-034-036")
+            let fixedDate = Date(timeIntervalSinceReferenceDate: 827_000_000)
+
+            for level in Vehicle.allCases {
+                var g = Game(yearSeed: 3630, weatherSeed: 3631, forecastSeed: 3632, demandSeed: 3633)
+                g.setVehicle(level)
+                while !g.done { g.simulateWeek() }
+                let r36 = Result(g, date: fixedDate)!
+                precondition(r36.version == "0.36" && Score(r36)?.board == .current)
+                try r36.save(in: resDir)
+
+                // Write matching 0.35 and 0.34 reports with distinct UUIDs
+                for v in ["0.35", "0.34"] {
+                    let uid = UUID()
+                    var d = try JSONSerialization.jsonObject(with: JSONEncoder().encode(r36)) as! [String: Any]
+                    d["version"] = v
+                    d["id"] = uid.uuidString
+                    try JSONSerialization.data(withJSONObject: d).write(to: resDir.appendingPathComponent(uid.uuidString + ".json"))
+                }
+            }
+
+            let loadedCurrent = try Score.load(in: resDir, board: .current)
+            precondition(loadedCurrent.count == 9) // 3 levels × (0.34, 0.35, 0.36)
+            for level in Vehicle.allCases {
+                let top = Score.top(loadedCurrent, for: level, board: .current)
+                precondition(top.count == 3 && top[0].balance == top[1].balance && top[1].balance == top[2].balance)
+                precondition(Score.top(loadedCurrent, for: level, board: .v033).isEmpty)
+            }
+        }
+
+        // 3. Presentation-layer isolation: expanding/collapsing UI panels, switching tabs, opening/closing sheets,
+        //    and computing main-screen alerts MUST NEVER mutate Game, NEVER draw RNG, and NEVER trigger disk saves!
+        do {
+            let (store, resultsDir) = try makeIsolatedDirs("v036-ui-isolation")
+            let seedG = Game(yearSeed: 3640, weatherSeed: 3641, forecastSeed: 3642, demandSeed: 3643)
+            var sess = ActiveGameSession(store: store, resultsFolder: resultsDir, newGame: seedG)
+            precondition(sess.apply { $0.setVehicle(.hard) })
+            precondition(sess.apply { $0.startToday() })
+            let idx0 = sess.game.firstAvailable!
+            let b0 = sess.game.seed
+            precondition(sess.apply { $0.drive(idx0, batch: b0) })
+
+            func assertUIInteractionPure(_ sess: ActiveGameSession, label: String) throws {
+                let beforeGame = sess.game
+                let beforeSeed = sess.game.seed
+                let beforeOffers = sess.game.offers
+                let beforeSaveCount = sess.saveCount
+                let beforeBytes = store.exists ? try Data(contentsOf: store.fileURL) : nil
+
+                var ui = DashboardPresentation()
+                // Toggle living controls repeatedly
+                precondition(!ui.showLivingControls)
+                ui.toggleLivingControls(); precondition(ui.showLivingControls)
+                ui.toggleLivingControls(); precondition(!ui.showLivingControls)
+
+                // Open Finances and visit every tab
+                for tab in FinanceTab.allCases {
+                    ui.openFinances(tab: tab)
+                    precondition(ui.isShowingFinances && ui.financeTab == tab)
+                }
+                ui.closeSheet(); precondition(ui.activeSheet == nil)
+
+                // Open Vehicle, then jump to Car Market and Loan Repayment sheets and cancel out
+                ui.openVehicle(); precondition(ui.isShowingVehicle)
+                ui.openCarMarket(for: sess.game)
+                if !sess.game.done {
+                    precondition(ui.isShowingCarMarket)
+                    for opt in sess.game.carMarketOptions { ui.selectedUpgradeCar = opt }
+                    ui.closeSheet(); precondition(ui.activeSheet == nil && ui.selectedUpgradeCar == nil)
+                }
+                ui.openLoanRepayment(for: sess.game)
+                if !sess.game.done {
+                    precondition(ui.isShowingLoanRepayment)
+                    ui.loanPrepayInput = "500.00"
+                    ui.closeSheet(); precondition(ui.activeSheet == nil && ui.loanPrepayInput.isEmpty)
+                }
+
+                // Toggle popovers & confirm flag
+                ui.showRulesPopover.toggle(); ui.showRulesPopover.toggle()
+                ui.showNewGameConfirm.toggle(); ui.showNewGameConfirm.toggle()
+
+                // Exercise every read-only projection
+                _ = DashboardProjection.mainAlerts(for: sess.game)
+                _ = DashboardProjection.nextServiceDayText(for: sess.game)
+                _ = DashboardProjection.activePhaseLabel(for: sess.game)
+                if let b = sess.game.carMarketBlock { _ = DashboardProjection.carBlockMessage(b) }
+                if let b = sess.game.loanPrepaymentBlock { _ = DashboardProjection.loanBlockMessage(b) }
+                if let sh = sess.game.shift {
+                    for r in sess.game.offers {
+                        let eCost = DashboardProjection.rideEnergyCost(ride: r, shift: sh)
+                        let dCost = DashboardProjection.rideDirectCostGrosz(ride: r)
+                        let net = DashboardProjection.rideNetGrosz(ride: r)
+                        precondition(eCost > 0 && dCost == r.fuel + r.fee && net == r.fare - r.fuel - r.fee)
+                    }
+                }
+
+                precondition(sess.game == beforeGame, "Game mutated during pure UI interaction (\(label))")
+                precondition(sess.game.seed == beforeSeed, "RNG seed changed during pure UI interaction (\(label))")
+                precondition(sess.game.offers == beforeOffers, "Ride offers changed during pure UI interaction (\(label))")
+                precondition(sess.saveCount == beforeSaveCount, "Save triggered during pure UI interaction (\(label))")
+                let afterBytes = store.exists ? try Data(contentsOf: store.fileURL) : nil
+                precondition(afterBytes == beforeBytes, "Active save bytes changed during pure UI interaction (\(label))")
+            }
+
+            // Mid-shift UI purity
+            try assertUIInteractionPure(sess, label: "mid-shift")
+
+            // Advance until Service Day and check main-screen alert visibility even when all details are collapsed!
+            var svcAlertSeen = false
+            var pendingAlertSeen = false
+            var loanReadyAlertSeen = false
+            let plan: [Choice] = [.off, .morning, .morning, .morning, .morning, .morning, .off]
+            precondition(sess.apply { $0.finish() })
+            while !sess.game.done {
+                let uiCollapsed = DashboardPresentation()
+                precondition(uiCollapsed.activeSheet == nil && !uiCollapsed.showLivingControls)
+                let alerts = DashboardProjection.mainAlerts(for: sess.game)
+                if sess.game.isServiceToday {
+                    precondition(alerts.contains { $0.kind == .serviceToday })
+                    svcAlertSeen = true
+                    try assertUIInteractionPure(sess, label: "service-day")
+                    precondition(sess.apply { $0.completeServiceDay() })
+                    continue
+                }
+                if sess.game.hasLoanPrepaymentAvailableNow {
+                    precondition(alerts.contains { $0.kind == .loanPrepayReady })
+                    loanReadyAlertSeen = true
+                    try assertUIInteractionPure(sess, label: "loan-prepay-ready")
+                }
+                if sess.game.day == 0 {
+                    _ = sess.apply { g in
+                        for d in 0..<7 where g.canPlan(plan[d], on: d) { g.setPlan(plan[d], on: d) }
+                    }
+                }
+                if sess.game.plan[sess.game.day].shift != nil && !pendingAlertSeen {
+                    precondition(sess.apply { $0.startToday() })
+                    while sess.game.shift != nil {
+                        if sess.game.servicePending {
+                            let midAlerts = DashboardProjection.mainAlerts(for: sess.game)
+                            precondition(midAlerts.contains { $0.kind == .servicePending })
+                            pendingAlertSeen = true
+                            try assertUIInteractionPure(sess, label: "service-pending-mid-shift")
+                        }
+                        if let idx = sess.game.firstAvailable {
+                            let b = sess.game.seed
+                            precondition(sess.apply { $0.drive(idx, batch: b) })
+                        } else {
+                            break
+                        }
+                    }
+                } else {
+                    precondition(sess.apply { $0.simulateDay() })
+                }
+            }
+            precondition(svcAlertSeen && pendingAlertSeen && loanReadyAlertSeen)
+            try assertUIInteractionPure(sess, label: "year-complete")
+
+            // Also verify Medium carMarketReady alert visibility when collapsed!
+            var gMed = Game(yearSeed: 3650, weatherSeed: 3651, forecastSeed: 3652, demandSeed: 3653)
+            gMed.setVehicle(.medium); gMed.setHousing(.basic); gMed.setLifestyle(Lifestyle(food: .basic, entertainment: .basic))
+            var buyReadySeen = false
+            while !gMed.done && !buyReadySeen {
+                if gMed.hasAffordableUpgradeNow {
+                    let alerts = DashboardProjection.mainAlerts(for: gMed)
+                    precondition(alerts.contains { $0.kind == .carMarketReady && $0.title == "Buy car · Ready" })
+                    buyReadySeen = true
+                    break
+                }
+                for d in 0..<7 where gMed.canPlan(plan[d], on: d) { gMed.setPlan(plan[d], on: d) }
+                gMed.simulateWeek()
+            }
+            precondition(buyReadySeen)
+        }
+
+        // 4. WeekSimulation timing invariants preserved (15s normal, 0.6s cooldown, 0s test mode)
+        do {
+            let normal = WeekSimulation(testMode: false)
+            let test = WeekSimulation(testMode: true)
+            precondition(normal.durationSeconds == 15 && abs(normal.cooldownSeconds - 0.6) < 1e-9)
+            precondition(test.durationSeconds == 0 && test.cooldownSeconds == 0)
+        }
+
+        print("OK: v0.36 UX simplification, v0.35->0.36 active save compat, 0.34-0.36 shared leaderboard, zero-mutation/zero-RNG/zero-save presentation isolation & main-screen alert visibility")
     }
 }
