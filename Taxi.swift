@@ -13,7 +13,7 @@ enum AppConfig {
 
 @main struct Taxi:App {
     var body: some Scene {
-        Window("Taxi Simulator • 0.31 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }
+        Window("Taxi Simulator • 0.32 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }
             .defaultSize(width:1180,height:780)
     }
 }
@@ -245,7 +245,7 @@ struct Dashboard:View {
                 Text("Food")
                 Text("Leisure")
                 Text("Living")
-                Text("Car sale").help("Proceeds from sold car (80% catalog, outside 12% income tax base)")
+                Text("Car sale").help("Proceeds from sold car (dynamic mileage valuation, outside 12% income tax base)")
                 Text("Car buy").help("Cash outlay for purchased car (outside 12% income tax base)")
                 Text("Disposable")
                 Text("Energy")
@@ -509,14 +509,15 @@ struct Dashboard:View {
                     }
                 }
                 HStack(spacing:4) {
-                    Text(compact ? "Car value (80%)" : "Owned car value (80%)")
+                    Text(compact ? "Car value" : "Owned car value")
                         .font(.caption2).foregroundStyle(.secondary)
                     Spacer(minLength:2)
                     Text(carAssetSummaryText)
                         .font(.caption2.bold())
                         .foregroundStyle(g.vehicle == .easy ? Color.mint : Color.secondary)
+                        .minimumScaleFactor(0.82)
                 }.lineLimit(1)
-                 .help("Simple 80% catalog valuation of an owned debt-free car, shown separately and never added to disposable cash. Rental cars are not player assets; simplified loans are not settled equity.")
+                 .help("Dynamic mileage-based resale valuation of an owned debt-free car (80% at 0 km, −2 pp per 10,000 km, 40% floor at 200,000+ km; exact integer grosz). Shown separately and never added to disposable cash. Service does not reset car odometer or value. Rental cars are not player assets; simplified loans are not settled equity.")
             }
         }
         .padding(.horizontal,compact ? 8 : 10).padding(.vertical,10)
@@ -634,7 +635,7 @@ struct Dashboard:View {
 
     var carAssetSummaryText:String {
         switch g.vehicle {
-        case .easy: return money(g.ownedCarValueGrosz)
+        case .easy: return "\(money(g.ownedCarValueGrosz)) (\(number(g.activeCarResaleRatePercent,1))% · \(number(g.activeCarOdometerKm,1)) km)"
         case .medium: return "0.00 PLN (rental)"
         case .hard: return "0.00 PLN (loan)"
         }
@@ -651,13 +652,13 @@ struct Dashboard:View {
         case .loanLocked:
             return "Hard uses a financed Camry Premium (2,000 PLN/mo loan). Car market is locked until loan payoff is added."
         case .alreadyTopClass:
-            return "You already own the top class (Toyota Camry · Premium 110%). Downgrades and re-buying are disabled in 0.31."
+            return "You already own the top class (Toyota Camry · Premium 110%). Downgrades and re-buying are disabled in 0.32."
         case .servicePending:
             return "Mandatory Service Day is pending. Complete the service first — selling a car cannot skip a pending service."
         case .notMonthStart:
             return "Car upgrades are only available on the first day of a game month before starting a shift or closing the day."
         case .invalidTarget:
-            return "Only upgrades to a strictly higher car class are allowed in 0.31."
+            return "Only upgrades to a strictly higher car class are allowed in 0.32."
         case .insufficientFunds(let shortfall):
             return "Insufficient cash — need \(money(shortfall)) more (no debt allowed)."
         }
@@ -682,7 +683,9 @@ struct Dashboard:View {
     var carMarketSheet:some View {
         let cash = g.disposableBalanceGrosz
         let current = g.activeCar
-        let saleProceeds = g.vehicle == .easy ? current.resaleValueGrosz : 0
+        let activeOdo = g.activeCarOdometerTenthsKm
+        let saleProceeds = g.vehicle == .easy ? current.resaleValueGrosz(atOdometerTenthsKm: activeOdo) : 0
+        let saleRateText = number(g.activeCarResaleRatePercent, 1)
         let globalBlock = g.carMarketBlock
         let upgrades = current.upgradeOptions
         let selected = selectedUpgradeCar.flatMap { upgrades.contains($0) ? $0 : nil }
@@ -691,7 +694,7 @@ struct Dashboard:View {
 
         return VStack(alignment:.leading,spacing:10) {
             HStack {
-                Label("Car market · Upgrade (0.31 PREVIEW)",systemImage:"car.2.fill").font(.headline)
+                Label("Car market · Upgrade (0.32 PREVIEW)",systemImage:"car.2.fill").font(.headline)
                 Spacer()
                 Text("\(g.vehicle.rawValue) · \(Season.monthName(g.monthIndex+1)) W\(g.week) \(Game.days[g.day].prefix(3))")
                     .font(.caption).foregroundStyle(.secondary)
@@ -709,8 +712,8 @@ struct Dashboard:View {
                     Text("Available cash").font(.caption2).foregroundStyle(.secondary)
                     Text(money(cash)).font(.callout.bold()).foregroundStyle(gold)
                     Text(g.vehicle == .easy
-                         ? "Trade-in sale (80%): \(money(saleProceeds))"
-                         : (g.vehicle == .medium ? "Rental · Not owned" : "Loan active · Locked"))
+                         ? "Trade-in (\(saleRateText)% · \(number(g.activeCarOdometerKm,1)) km): \(money(saleProceeds))"
+                         : (g.vehicle == .medium ? "Rental · Not owned (0.00 PLN)" : "Loan active · Locked (0.00 PLN)"))
                         .font(.caption2).foregroundStyle(g.vehicle == .easy ? Color.mint : Color.orange)
                 }
             }
@@ -735,11 +738,11 @@ struct Dashboard:View {
                 } else {
                     ForEach(upgrades, id:\.self) { option in
                         let catalog = option.catalogPriceGrosz
-                        let netRequired = option.netUpgradeCostGrosz(from: current)
-                        let cashAfter = cash + current.resaleValueGrosz - catalog
+                        let netRequired = option.netUpgradeCostGrosz(from: current, atOdometerTenthsKm: activeOdo)
+                        let cashAfter = cash + saleProceeds - catalog
                         let block = g.carUpgradeBlock(to: option)
                         let isSelected = selected == option
-                        let affordable = g.vehicle == .easy && cash + current.resaleValueGrosz >= catalog
+                        let affordable = g.vehicle == .easy && cash + saleProceeds >= catalog
 
                         Button {
                             selectedUpgradeCar = option
@@ -753,13 +756,13 @@ struct Dashboard:View {
                                     Spacer()
                                     Text("Price \(money(catalog))").font(.callout.bold())
                                 }
-                                HStack(spacing:10) {
+                                HStack(spacing:8) {
                                     if g.vehicle == .easy {
-                                        Text("Sale \(current.rawValue): +\(money(current.resaleValueGrosz))")
+                                        Text("Trade-in (\(saleRateText)%): +\(money(saleProceeds))")
                                             .foregroundStyle(.mint)
-                                        Text("Net cash needed: \(money(netRequired))")
+                                        Text("Net cash: \(money(netRequired))")
                                             .bold().foregroundStyle(affordable ? gold : .orange)
-                                        Spacer()
+                                        Spacer(minLength:4)
                                         Text(cashAfter >= 0
                                              ? "Cash after: \(money(cashAfter))"
                                              : "Short by \(money(-cashAfter))")
@@ -771,7 +774,7 @@ struct Dashboard:View {
                                             .foregroundStyle(.orange)
                                         Spacer()
                                     }
-                                }.font(.caption)
+                                }.font(.caption).lineLimit(1)
                                 HStack(spacing:10) {
                                     Text("Financing: 0 PLN (cash owned)")
                                     Text("Ins: \(option.ownedMonthlyInsuranceGrosz/100) PLN/mo")
@@ -793,13 +796,14 @@ struct Dashboard:View {
             }
 
             VStack(alignment:.leading,spacing:2) {
-                Text("Rules: Sell and buy are booked atomically (no standalone sale, no downgrade, no re-buy, no debt). Capital flows stay outside the 12% monthly income tax base. Previous car history, career odometer, rating, energy, fatigue and RNG remain unchanged.")
+                Text("Rules: Resale value depends continuously on active car odometer (80% at 0 km, −2 pp per 10,000 km, 40% floor; service does not restore value). Sell and buy are booked atomically (no standalone sale, no downgrade, no re-buy, no debt). Capital flows stay outside the 12% monthly income tax base. Previous car history, career odometer, rating, energy, fatigue and RNG remain unchanged.")
                     .font(.caption2).foregroundStyle(.secondary)
             }
 
             if let target = selected, globalBlock == nil, selectedBlock == nil {
-                let cashAfter = cash + current.resaleValueGrosz - target.catalogPriceGrosz
-                Text("Confirm atomic trade: sell \(current.rawValue) (+\(money(current.resaleValueGrosz))) and buy \(target.rawValue) (−\(money(target.catalogPriceGrosz))) · Net −\(money(target.netUpgradeCostGrosz(from: current))) · Cash after: \(money(cashAfter))")
+                let cashAfter = cash + saleProceeds - target.catalogPriceGrosz
+                let netRequired = target.netUpgradeCostGrosz(from: current, atOdometerTenthsKm: activeOdo)
+                Text("Confirm atomic trade: sell \(current.rawValue) (\(saleRateText)% at \(number(g.activeCarOdometerKm,1)) km, +\(money(saleProceeds))) and buy \(target.rawValue) (−\(money(target.catalogPriceGrosz))) · Net −\(money(netRequired)) · Cash after: \(money(cashAfter))")
                     .font(.caption.bold()).foregroundStyle(gold)
             }
 
@@ -818,7 +822,7 @@ struct Dashboard:View {
             }
         }
         .padding(16)
-        .frame(width:560)
+        .frame(width:590)
         .background(Color(red:0.09,green:0.11,blue:0.15))
         .preferredColorScheme(.dark)
         .monospacedDigit()
@@ -1097,7 +1101,7 @@ struct Dashboard:View {
                             .help("Finish waiting and run the weekly simulation now")
                     } else {
                         Text("Map area reserved").font(.callout.bold())
-                        Text("Static placeholder · No live map in 0.31 PREVIEW")
+                        Text("Static placeholder · No live map in 0.32 PREVIEW")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -1195,7 +1199,7 @@ struct Dashboard:View {
             if let result=finalResult {
                 let saleTotal = g.year.carSaleRevenueGrosz ?? 0
                 let buyTotal = g.year.carPurchaseExpenseGrosz ?? 0
-                Text("Cash \(money(g.disposableBalanceGrosz)) · Owned car value (80%): \(carAssetSummaryText) · Active car: \(g.activeCar.rawValue) (\(g.activeCar.tariff))")
+                Text("Cash \(money(g.disposableBalanceGrosz)) · Owned car value: \(carAssetSummaryText) · Active car: \(g.activeCar.rawValue) (\(g.activeCar.tariff))")
                     .font(.caption.bold()).foregroundStyle(gold)
                 if saleTotal > 0 || buyTotal > 0 {
                     Text("Car trades (\(g.carTransactions.count/2)): Sale +\(money(saleTotal)) · Buy −\(money(buyTotal)) · Car odo \(number(g.activeCarOdometerKm,1)) km · Career odo \(number(g.odometerKm,1)) km")
@@ -1208,14 +1212,17 @@ struct Dashboard:View {
                 Text(result.file(in:Result.folder).path).font(.caption).textSelection(.enabled)
             }
             if saved {
-                HStack(spacing:6) {
-                    Text("Local top 10").bold()
+                VStack(alignment:.leading,spacing:4) {
+                    HStack(spacing:6) {
+                        Text("Local top 10").bold()
+                        Spacer()
+                        Picker("Level",selection:$rankingLevel) {
+                            ForEach(Vehicle.allCases,id:\.self) { level in Text(level.rawValue).tag(level) }
+                        }.labelsHidden().pickerStyle(.segmented).controlSize(.small).frame(width:165)
+                    }
                     Picker("Rules",selection:$rankingBoard) {
                         ForEach(ScoreBoard.allCases,id:\.self) { board in Text(board.rawValue).tag(board) }
-                    }.labelsHidden().pickerStyle(.segmented).controlSize(.small).frame(width:275)
-                    Picker("Level",selection:$rankingLevel) {
-                        ForEach(Vehicle.allCases,id:\.self) { level in Text(level.rawValue).tag(level) }
-                    }.labelsHidden().pickerStyle(.segmented).controlSize(.small).frame(width:165)
+                    }.labelsHidden().pickerStyle(.segmented).controlSize(.small).frame(maxWidth:.infinity)
                 }
                 let leaders=Score.top(scores,for:rankingLevel,board:rankingBoard)
                 if rankingError { Text("Could not read local results.") }
@@ -1275,7 +1282,7 @@ struct Dashboard:View {
                 }
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
                 HStack {
-                    Text("8 L/100 km · 6.50 PLN/L · Fee 10% · Tax 12%/mo (ex. car trade) · Ins 200/250/300 · Svc 15k · Market Easy 80% · Fictional")
+                    Text("8 L/100 km · 6.50 PLN/L · Fee 10% · Tax 12%/mo (ex. car trade) · Ins 200/250/300 · Svc 15k · Market Easy 80→40% · Fictional")
                         .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.82)
                     Spacer()
                     Button("Weather info"){showSource.toggle()}

@@ -162,6 +162,10 @@ enum CarModel: String, Codable, CaseIterable {
     case camry = "Toyota Camry"
 
     static let resaleRatePercent = 80
+    static let resaleFloorRatePercent = 40
+    static let resaleDepreciationPercentPointsPerStep = 2
+    static let resaleDepreciationStepTenthsKm = 100_000
+    static let resaleFloorOdometerTenthsKm = (resaleRatePercent - resaleFloorRatePercent) * resaleDepreciationStepTenthsKm / resaleDepreciationPercentPointsPerStep
     static let yarisCatalogGrosz = 4_000_000
     static let corollaCatalogGrosz = 6_500_000
     static let camryCatalogGrosz = 9_500_000
@@ -204,8 +208,30 @@ enum CarModel: String, Codable, CaseIterable {
         }
     }
 
+    static func resaleRatePercent(atOdometerTenthsKm odometerTenthsKm: Int) -> Double {
+        let clampedOdo = min(max(0, odometerTenthsKm), resaleFloorOdometerTenthsKm)
+        let floorNum = resaleFloorRatePercent * resaleDepreciationStepTenthsKm
+        let baseNum = resaleRatePercent * resaleDepreciationStepTenthsKm
+        let num = max(floorNum, baseNum - resaleDepreciationPercentPointsPerStep * clampedOdo)
+        return Double(num) / Double(resaleDepreciationStepTenthsKm)
+    }
+
+    func resaleValueGrosz(atOdometerTenthsKm odometerTenthsKm: Int) -> Int {
+        let clampedOdo = min(max(0, odometerTenthsKm), Self.resaleFloorOdometerTenthsKm)
+        let denom = 100 * Self.resaleDepreciationStepTenthsKm
+        let floorNum = Self.resaleFloorRatePercent * Self.resaleDepreciationStepTenthsKm
+        let baseNum = Self.resaleRatePercent * Self.resaleDepreciationStepTenthsKm
+        let num = max(floorNum, baseNum - Self.resaleDepreciationPercentPointsPerStep * clampedOdo)
+        let product = UInt64(catalogPriceGrosz).multipliedFullWidth(by: UInt64(num))
+        let half = UInt64(denom / 2)
+        let (lowWithHalf, carry) = product.low.addingReportingOverflow(half)
+        let highWithHalf = product.high &+ (carry ? 1 : 0)
+        let (quotient, _) = UInt64(denom).dividingFullWidth((high: highWithHalf, low: lowWithHalf))
+        return Int(quotient)
+    }
+
     var resaleValueGrosz: Int {
-        (catalogPriceGrosz * Self.resaleRatePercent + 50) / 100
+        resaleValueGrosz(atOdometerTenthsKm: 0)
     }
 
     var ownedMonthlyInsuranceGrosz: Int {
@@ -228,8 +254,8 @@ enum CarModel: String, Codable, CaseIterable {
         Self.allCases.filter { $0.tierRank > self.tierRank }
     }
 
-    func netUpgradeCostGrosz(from current: CarModel) -> Int {
-        catalogPriceGrosz - current.resaleValueGrosz
+    func netUpgradeCostGrosz(from current: CarModel, atOdometerTenthsKm odometerTenthsKm: Int = 0) -> Int {
+        catalogPriceGrosz - current.resaleValueGrosz(atOdometerTenthsKm: odometerTenthsKm)
     }
 }
 
@@ -331,7 +357,8 @@ struct Game:Equatable {
     var activeMonthlyInsuranceGrosz: Int { vehicle.monthlyInsuranceGrosz(for: activeCar) }
     var activeServiceCostGrosz: Int { vehicle.serviceCostGrosz(for: activeCar) }
     var disposableBalanceGrosz: Int { year.living?.disposableBalanceGrosz ?? 0 }
-    var ownedCarValueGrosz: Int { annual && vehicle == .easy ? activeCar.resaleValueGrosz : 0 }
+    var activeCarResaleRatePercent: Double { CarModel.resaleRatePercent(atOdometerTenthsKm: activeCarOdometerTenthsKm) }
+    var ownedCarValueGrosz: Int { annual && vehicle == .easy ? activeCar.resaleValueGrosz(atOdometerTenthsKm: activeCarOdometerTenthsKm) : 0 }
     var carMarketBlock: CarUpgradeBlock? {
         guard annual else { return .notAnnual }
         guard !done else { return .gameDone }
@@ -346,7 +373,7 @@ struct Game:Equatable {
         if let block = carMarketBlock { return block }
         guard target.tierRank > activeCar.tierRank else { return .invalidTarget }
         let available = disposableBalanceGrosz
-        let sale = activeCar.resaleValueGrosz
+        let sale = activeCar.resaleValueGrosz(atOdometerTenthsKm: activeCarOdometerTenthsKm)
         let purchase = target.catalogPriceGrosz
         if available + sale < purchase {
             return .insufficientFunds(shortfallGrosz: purchase - (available + sale))
@@ -364,7 +391,7 @@ struct Game:Equatable {
         guard carUpgradeBlock(to: target) == nil else { return false }
         let txId = carTransactions.count / 2 + 1
         let soldCar = activeCar
-        let salePrice = soldCar.resaleValueGrosz
+        let salePrice = soldCar.resaleValueGrosz(atOdometerTenthsKm: activeCarOdometerTenthsKm)
         let purchasePrice = target.catalogPriceGrosz
         let cashBefore = disposableBalanceGrosz
         let cashAfterSale = cashBefore + salePrice

@@ -253,7 +253,7 @@ struct Result: Codable, Equatable {
 
     init?(_ game: Game, date:Date = Date()) {
         guard game.done else { return nil }
-        version = game.annual ? "0.31" : "0.24"
+        version = game.annual ? "0.32" : "0.24"
         completedAt = game.annual ? date : nil
         monthlyHousing = game.annual ? game.housingHistory : nil
         months = game.annual ? game.months : nil
@@ -312,7 +312,8 @@ struct Result: Codable, Equatable {
 }
 
 enum ScoreBoard: String, CaseIterable, Equatable {
-    case current = "0.31"
+    case current = "0.32"
+    case v031 = "0.31"
     case v030 = "0.30"
     case v029 = "0.29"
     case v028 = "0.28"
@@ -320,7 +321,8 @@ enum ScoreBoard: String, CaseIterable, Equatable {
 
     var versions: Set<String> {
         switch self {
-        case .current: return ["0.31"]
+        case .current: return ["0.32"]
+        case .v031: return ["0.31"]
         case .v030: return ["0.30"]
         case .v029: return ["0.29"]
         case .v028: return ["0.28"]
@@ -331,6 +333,7 @@ enum ScoreBoard: String, CaseIterable, Equatable {
 
 struct Score: Identifiable, Equatable {
     static let currentVersions: Set<String> = ScoreBoard.current.versions
+    static let v031Versions: Set<String> = ScoreBoard.v031.versions
     static let v030Versions: Set<String> = ScoreBoard.v030.versions
     static let v029Versions: Set<String> = ScoreBoard.v029.versions
     static let v028Versions: Set<String> = ScoreBoard.v028.versions
@@ -347,6 +350,8 @@ struct Score: Identifiable, Equatable {
         let resolvedBoard: ScoreBoard
         if Self.currentVersions.contains(result.version) {
             resolvedBoard = .current
+        } else if Self.v031Versions.contains(result.version) {
+            resolvedBoard = .v031
         } else if Self.v030Versions.contains(result.version) {
             resolvedBoard = .v030
         } else if Self.v029Versions.contains(result.version) {
@@ -584,7 +589,8 @@ struct Score: Identifiable, Equatable {
             }
             guard costs.disposableBalanceGrosz == year.netGrosz - (year.vehicleCostGrosz ?? 0) - yearIns - yearSvc - yearTax - costs.totalLivingCostsGrosz
             else { return nil }
-        case .current:
+        case .current, .v031:
+            let useDynamicValuation = (resolvedBoard == .current)
             guard let odometer=result.odometerTenthsKm,
                   let activeOdo=result.activeCarOdometerTenthsKm,
                   let sinceService=result.distanceSinceServiceTenthsKm,
@@ -611,7 +617,6 @@ struct Score: Identifiable, Equatable {
                   year.carModel == activeCar,
                   year.financing == level,
                   mFin.allSatisfy({ $0 == level }),
-                  ownedVal == (level == .easy ? activeCar.resaleValueGrosz : 0),
                   odometer >= 0, activeOdo >= 0, sinceService >= 0,
                   activeOdo <= odometer,
                   odometer == year.distanceTenthsKm,
@@ -623,7 +628,17 @@ struct Score: Identifiable, Equatable {
                   validateRatingReplay()
             else { return nil }
 
-            // Medium and Hard cannot execute car market transactions in 0.31.
+            let expectedOwnedVal: Int
+            if level == .easy {
+                expectedOwnedVal = useDynamicValuation
+                    ? activeCar.resaleValueGrosz(atOdometerTenthsKm: activeOdo)
+                    : activeCar.resaleValueGrosz
+            } else {
+                expectedOwnedVal = 0
+            }
+            guard ownedVal == expectedOwnedVal else { return nil }
+
+            // Medium and Hard cannot execute car market transactions in 0.31–0.32.
             if level != .easy {
                 guard cTx.isEmpty else { return nil }
             }
@@ -670,19 +685,22 @@ struct Score: Identifiable, Equatable {
                       result.completedSchedule[(sale.week - 1) * 7] != .service,
                       sale.carModel == runningCar,
                       buy.carModel.tierRank > sale.carModel.tierRank,
-                      sale.amountGrosz == sale.carModel.resaleValueGrosz,
-                      sale.signedCashFlowGrosz == sale.amountGrosz,
-                      buy.amountGrosz == buy.carModel.catalogPriceGrosz,
-                      buy.signedCashFlowGrosz == -buy.amountGrosz,
                       buy.carOdometerTenthsKm == 0
                 else { return nil }
 
                 let expectedTotalOdo = cumDistBeforeWeek[sale.week - 1]
                 let expectedCarOdo = expectedTotalOdo - prevCarStartTotalOdo
+                let expectedSaleAmount = useDynamicValuation
+                    ? sale.carModel.resaleValueGrosz(atOdometerTenthsKm: expectedCarOdo)
+                    : sale.carModel.resaleValueGrosz
                 guard sale.totalOdometerTenthsKm == expectedTotalOdo,
                       buy.totalOdometerTenthsKm == expectedTotalOdo,
                       sale.carOdometerTenthsKm == expectedCarOdo,
-                      expectedCarOdo >= 0
+                      expectedCarOdo >= 0,
+                      sale.amountGrosz == expectedSaleAmount,
+                      sale.signedCashFlowGrosz == sale.amountGrosz,
+                      buy.amountGrosz == buy.carModel.catalogPriceGrosz,
+                      buy.signedCashFlowGrosz == -buy.amountGrosz
                 else { return nil }
 
                 let expectedCashBefore = cumCashBeforeWeek[sale.week - 1] + (intraWeekCashDelta[sale.week] ?? 0)
@@ -861,8 +879,8 @@ struct Score: Identifiable, Equatable {
         board=resolvedBoard
         self.date=date
         balance=costs.disposableBalanceGrosz
-        ownedCarValueGrosz = resolvedBoard == .current ? result.ownedCarValueGrosz : nil
-        activeCarModel = resolvedBoard == .current ? result.activeCarModel : nil
+        ownedCarValueGrosz = (resolvedBoard == .current || resolvedBoard == .v031) ? result.ownedCarValueGrosz : nil
+        activeCarModel = (resolvedBoard == .current || resolvedBoard == .v031) ? result.activeCarModel : nil
     }
 
     static func load(in folder:URL, board:ScoreBoard? = nil) throws -> [Score] {

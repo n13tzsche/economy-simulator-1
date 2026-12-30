@@ -1,6 +1,6 @@
-# Economy Simulator #1 — Taxi 0.31 PREVIEW
+# Economy Simulator #1 — Taxi 0.32 PREVIEW
 
-Open **Taxi 0.31 PREVIEW.app** on macOS. Play one January–December game year of 52 Monday-to-Sunday weeks (364 days). Each quarter follows a 4/4/5-week calendar. March, June, September and December have 35 days. The other eight months have 28. Energy, fatigue, driver rating, finances, active and career odometers, wear, car ownership history and ride history carry across boundaries. Each week starts with morning shifts on weekdays and a free weekend.
+Open **Taxi 0.32 PREVIEW.app** on macOS. Play one January–December game year of 52 Monday-to-Sunday weeks (364 days). Each quarter follows a 4/4/5-week calendar. March, June, September and December have 35 days. The other eight months have 28. Energy, fatigue, driver rating, finances, active and career odometers, wear, car ownership history and ride history carry across boundaries. Each week starts with morning shifts on weekdays and a free weekend.
 
 ## Plan your week
 
@@ -47,19 +47,20 @@ Choose your starting difficulty and financing mode in the header before starting
 
 Fuel consumption and the 10% corporation fee rate are shared. The center **Rides** panel shows the active car model and fare class, active car odometer (plus career total after an upgrade), periodic wear, remaining distance and cost to the next mandatory service, next **Service Day** status, and a compact **Change car** button opening the upgrade dialog.
 
-| Car model | Fare class | Multiplier | Catalog price | Resale (80%) | Owned insurance | Owned service (every 15,000 km) |
+| Car model | Fare class | Multiplier | Catalog price | Resale (0 km / 30k km / 100k km / 200k+ km) | Owned insurance | Owned service (every 15,000 km) |
 |---|---|---:|---:|---:|---:|---:|
-| Toyota Yaris | Basic | 100% | PLN 40,000 | PLN 32,000 | PLN 200 / month | PLN 600 / service |
-| Toyota Corolla | Comfort | 105% | PLN 65,000 | PLN 52,000 | PLN 250 / month (cash-owned) / PLN 0 (Medium rental) | PLN 900 / service (cash-owned) / PLN 0 (Medium rental) |
-| Toyota Camry | Premium | 110% | PLN 95,000 | PLN 76,000 | PLN 300 / month | PLN 1,200 / service |
+| Toyota Yaris | Basic | 100% | PLN 40,000 | PLN 32,000 / 29,600 / 24,000 / 16,000 | PLN 200 / month | PLN 600 / service |
+| Toyota Corolla | Comfort | 105% | PLN 65,000 | PLN 52,000 / 48,100 / 39,000 / 26,000 | PLN 250 / month (cash-owned) / PLN 0 (Medium rental) | PLN 900 / service (cash-owned) / PLN 0 (Medium rental) |
+| Toyota Camry | Premium | 110% | PLN 95,000 | PLN 76,000 / 70,300 / 57,000 / 38,000 | PLN 300 / month | PLN 1,200 / service |
 
-**Car market rules (0.31 PREVIEW):**
-- Upgrades are strictly upward (`Yaris → Corolla` net cash PLN 33,000; `Yaris → Camry` net cash PLN 63,000; `Corolla → Camry` net cash PLN 43,000). No downgrades, no re-buying the same class, no standalone sale, no debt, and no automatic purchases during simulation.
+**Car market and dynamic vehicle valuation rules (0.31–0.32 PREVIEW):**
+- **Dynamic resale valuation (0.32 PREVIEW, fictional simulator parameters):** An owned Easy car's resale value depends continuously on the active car's odometer with no RNG: `catalogPrice × max(40%, 80% − 2 pp × activeCarKm / 10,000 km)`, computed in exact integer arithmetic (odometer in 0.1 km, money in grosz, final half-up rounding to whole grosz without rounding the intermediate percentage). Key checkpoints: `0 km → 80%`, `10,000 km → 78%`, `30,000 km → 74%`, `100,000 km → 60%`, `200,000+ km → 40%` floor (e.g., Yaris: `32,000 / 29,600 / 24,000 / 16,000 PLN`). Purchase prices remain catalog prices. Mandatory Service Days do **not** restore vehicle value because service does not reset `activeCarOdometerTenthsKm`. Depreciation is never booked as a cash outflow or tax-deductible expense.
+- Upgrades are strictly upward (`Yaris → Corolla`, `Yaris → Camry`, `Corolla → Camry`), with required net cash `target catalog price − current car dynamic resale value` (at 0 km: PLN 33,000 / 63,000 / 43,000; higher as active car mileage grows). No downgrades, no re-buying the same class, no standalone sale, no debt, and no automatic purchases during simulation.
 - Allowed only for **Easy** on the **first day of a game month** before starting a shift or closing the day (never mid-month, never mid-shift, never after year end, and never while a mandatory Service Day is pending — selling cannot bypass pending service).
-- Affordability is checked in exact integer grosz: if `disposable cash before trade + resale proceeds < catalog purchase price`, the trade is rejected with zero mutation.
+- Affordability is checked in exact integer grosz using the same valuation function: if `disposable cash before trade + dynamic resale proceeds < catalog purchase price`, the trade is rejected with zero mutation.
 - Every confirmed trade books two consecutive atomic ledger entries (`sale`, then `purchase`) in one transaction. Capital cash flows stay **outside** the 12% monthly income tax base.
-- The newly purchased car starts at `0.0 km` active odometer and `0.0 km` distance since service, while total career odometer across all completed rides never resets, and previous car history (odometer, services, tariff, transactions) and closed weekly/monthly tariffs, insurance and service charges remain intact. Rating, energy, fatigue, weather/demand and RNG are untouched with zero new random draws.
-- Owned car valuation (`80%` of catalog price — dynamic mileage depreciation is planned for 0.32) is displayed separately and never added to disposable cash. Medium rental cars are not player assets (`0.00 PLN`), and Hard simplified loan cars are not treated as settled equity (`0.00 PLN`).
+- The newly purchased car starts at `0.0 km` active odometer (80% base valuation) and `0.0 km` distance since service, while total career odometer across all completed rides never resets, and previous car history (odometer, services, tariff, historical sale price and transactions) and closed weekly/monthly tariffs, insurance and service charges remain intact. Rating, energy, fatigue, weather/demand and RNG are untouched with zero new random draws.
+- Owned car valuation (showing current PLN value, % of catalog and active odometer) is displayed separately in Player, the upgrade dialog and the year summary, and never added to disposable cash. Medium rental cars are not player assets (`0.00 PLN`), and Hard simplified loan cars are not treated as settled equity (`0.00 PLN`).
 
 Apply the active car's class multiplier to the fare after weekday and weather adjustments. Apply any surge last. Round each step half up to whole grosz, then calculate and round the commission from the final price. Class affects all three offers equally in percentage terms. It leaves their order, availability and the automatic choice unchanged. Reports from 0.23 record `vehicleModel` and `tariff` (the final active car in 0.31, alongside `startingVehicleModel` and `startingTariff`). Earlier files retain their original amounts and omit newer fields.
 
@@ -123,7 +124,7 @@ Dane Instytutu Meteorologii i Gospodarki Wodnej – Państwowego Instytutu Badaw
 
 ## Reports and local files
 
-The live table shows the current week, month and year to date, separating **Ins.**, **Svc** (service cost), **Svc d** (service days), settled **Tax**, the open-month **Est. tax** preview, **Car sale** proceeds, **Car buy** outlays, **Disposable** cash balance, and closing **Rating**, while **Player** and the year summary display separate **Owned car value (80%)** without adding it to cash. Switch between **Daily**, **Months** and **Weeks** in the lower right panel for aggregated daily rides and completed periods. Scroll vertically or horizontally (or use the quick-scroll buttons) for additional rows or columns. Hours in period summaries include waiting; daily ride time sums completed rides' wait and drive minutes. Money and activity accumulate. Energy, fatigue and rating show closing values. Minimum energy uses the lowest reading across the period.
+The live table shows the current week, month and year to date, separating **Ins.**, **Svc** (service cost), **Svc d** (service days), settled **Tax**, the open-month **Est. tax** preview, **Car sale** proceeds, **Car buy** outlays, **Disposable** cash balance, and closing **Rating**, while **Player** and the year summary display separate **Owned car value** (dynamic mileage valuation with percentage of catalog and active odometer for Easy, `0.00 PLN` for Medium rental / Hard loan) without adding it to cash. Switch between **Daily**, **Months** and **Weeks** in the lower right panel for aggregated daily rides and completed periods. Scroll vertically or horizontally (or use the quick-scroll buttons) for additional rows or columns. Hours in period summaries include waiting; daily ride time sums completed rides' wait and drive minutes. Money and activity accumulate. Energy, fatigue and rating show closing values. Minimum energy uses the lowest reading across the period.
 
 The shifts array records each worked shift in order. Weeks start at 1 and weekdays at 0 (Monday). Each record includes shift type, elapsed minutes, completed rides, energy and fatigue at the start, before sleep and after sleep, the closing reason (limit or exhausted), and from 0.30 the rating before the shift, shift quality (omitted on zero-ride shifts) and rating after the shift. Weekly and monthly summaries include minimum energy, closing fatigue, closing rating, active car model and financing, car sale proceeds, car purchase outlays, service costs, service day counts and service records.
 
@@ -135,7 +136,7 @@ The annual JSON includes 364 days of actual weather, forecasts, demand and sched
 
 ## Local top 10
 
-Finish the last Sunday to save and verify your result as version **0.31**. Because 0.31 introduces the car market, the local leaderboard keeps **0.31**, **0.30**, **0.29**, **0.28** and **0.25–0.26** years on separate boards without mixing them, while preserving and reading all historical files cleanly. Choose the rules board (`0.31`, `0.30`, `0.29`, `0.28` or `0.25–0.26`) and starting level (`Easy`, `Medium`, or `Hard`) to view the ten highest annual disposable cash balances after all flows in that class, including negative scores (owned car valuation is shown separately in the summary and does not alter cash rankings). Entries show the local completion date. A UUID counts once and breaks ties in ascending order. Older 28-day reports remain readable and are excluded. New game starts a fresh January.
+Finish the last Sunday to save and verify your result as version **0.32**. Because 0.32 introduces dynamic mileage-based vehicle valuation, the local leaderboard keeps **0.32**, **0.31**, **0.30**, **0.29**, **0.28** and **0.25–0.26** years on separate boards without mixing them, while preserving and reading all historical files cleanly (including validating historical **0.31** files under their original fixed 80% resale rule). Choose the rules board (`0.32`, `0.31`, `0.30`, `0.29`, `0.28` or `0.25–0.26`) and starting level (`Easy`, `Medium`, or `Hard`) to view the ten highest annual disposable cash balances after all flows in that class, including negative scores (owned car valuation is shown separately in the summary and does not alter cash rankings). Entries show the local completion date. A UUID counts once and breaks ties in ascending order. Older 28-day reports remain readable and are excluded. New game starts a fresh January.
 
 ## Build and test
 
@@ -143,7 +144,7 @@ Use the macOS Command Line Tools from the project directory.
 
 ~~~sh
 sh build.sh
-open "Taxi 0.31 PREVIEW.app"
+open "Taxi 0.32 PREVIEW.app"
 swiftc -O -module-cache-path .cache Weather.swift Model.swift Results.swift Tests.swift -o .tests && ./.tests
 ~~~
 

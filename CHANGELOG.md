@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.32 PREVIEW — Dynamic vehicle valuation
+
+- Replace the fixed resale percentage for owned debt-free vehicles with continuous mileage-based valuation tied to the active car's odometer down to a residual floor, computed deterministically with exact integer arithmetic and final half-up rounding to whole grosz without rounding intermediate percentages and without adding RNG.
+- Use the single dynamic valuation rule consistently across live asset display (Player, upgrade dialog, and year-end summary), trade-in proceeds, required net cash, upgrade eligibility checks, atomic transaction ledgers, vehicle history, and report validation, while keeping purchase prices at catalog levels and rejecting underfunded upgrades with zero state mutation.
+- Keep mandatory service from restoring vehicle value because service does not reset the active car odometer; upgrading still resets the new vehicle's active odometer while preserving career odometer and historical sale prices, keeps depreciation out of cash expenses and income tax bases, leaves rented and financed vehicles at zero separate asset valuation, and preserves all other gameplay, timing, lock, tariff, recurring cost, rating, energy, weather/demand, and RNG rules unchanged.
+- Remove misleading fixed-percentage labels from the UI and display the active vehicle's live valuation alongside its current odometer and share of catalog price across all difficulty levels and supported window sizes, packaged in a separate `0.32 PREVIEW` app bundle without modifying earlier bundles.
+- Save annual reports as version `0.32` with strict validation of mileage-based resale proceeds and closing asset values on a dedicated leaderboard separated from `0.31` (still validated under its original fixed-percentage rule), `0.30`, `0.29`, `0.28`, and legacy boards, while keeping historical reports readable and the short `0.24` control mode unchanged.
+
 ## 0.31 PREVIEW — Car market and cash trade-in upgrades
 
 - Separate starting difficulty and financing mode (immutable for leaderboard classification) from the active car model and fare class: Easy starts debt-free with an owned entry car and can upgrade in cash after selling the current car; Medium remains a rental-only path with no ownership and no trading; Hard remains on the existing loan path with the market locked until future loan-payoff support.
