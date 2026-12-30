@@ -60,6 +60,7 @@ enum Rules {
     static let billingPeriodDays=28
     static let limit=480
     static let taxRatePercent=12
+    static let loanInterestRatePercent=0
     static let serviceIntervalTenthsKm=150_000
     static let minRating=1.0
     static let maxRating=5.0
@@ -91,6 +92,35 @@ enum Rules {
     }
     static func incomeTax(base:Int) -> Int {
         base > 0 ? (base * taxRatePercent + 50) / 100 : 0
+    }
+    static func parsePLNToGrosz(_ raw: String) -> Int? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: "\u{00A0}", with: "")
+            .replacingOccurrences(of: ",", with: ".")
+        guard !trimmed.isEmpty, !trimmed.hasPrefix("-"), !trimmed.hasPrefix("+") else { return nil }
+        let parts = trimmed.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count <= 2 else { return nil }
+        let wholeStr = String(parts[0])
+        let fracStr = parts.count == 2 ? String(parts[1]) : ""
+        guard !wholeStr.isEmpty || !fracStr.isEmpty else { return nil }
+        guard wholeStr.allSatisfy({ $0.isASCII && $0.isNumber }),
+              fracStr.allSatisfy({ $0.isASCII && $0.isNumber }),
+              fracStr.count <= 2 else { return nil }
+        let whole = wholeStr.isEmpty ? 0 : Int(wholeStr)
+        guard let w = whole else { return nil }
+        let frac: Int
+        switch fracStr.count {
+        case 0: frac = 0
+        case 1: guard let d = Int(fracStr) else { return nil }; frac = d * 10
+        case 2: guard let d = Int(fracStr) else { return nil }; frac = d
+        default: return nil
+        }
+        let (mul, overflow1) = w.multipliedReportingOverflow(by: 100)
+        guard !overflow1 else { return nil }
+        let (sum, overflow2) = mul.addingReportingOverflow(frac)
+        guard !overflow2 else { return nil }
+        return sum
     }
     static func isServiceDue(distanceTenthsKm:Int) -> Bool {
         distanceTenthsKm >= serviceIntervalTenthsKm
@@ -270,6 +300,18 @@ enum CarUpgradeBlock: Equatable {
     case insufficientFunds(shortfallGrosz: Int)
 }
 
+enum LoanPrepaymentBlock: Equatable {
+    case notAnnual
+    case gameDone
+    case noActiveLoan
+    case servicePending
+    case notMonthStart
+    case noAvailableCash
+    case nonPositiveAmount
+    case exceedsAvailableCash(availableGrosz: Int)
+    case exceedsLoanBalance(balanceGrosz: Int)
+}
+
 enum VehicleFinancing: String, Codable, CaseIterable {
     case owned = "Owned"
     case rental = "Rental"
@@ -315,12 +357,13 @@ enum VehicleFinancing: String, Codable, CaseIterable {
         return GameCalendar.accrual(monthly, offset: offset, days: days, period: period)
     }
 
-    func cost(days: Int, shifts: Int, period: Int = Rules.billingPeriodDays, offset: Int = 0) -> Int {
+    func cost(days: Int, shifts: Int, period: Int = Rules.billingPeriodDays, offset: Int = 0, monthlyInstallmentGrosz: Int = Vehicle.installmentGrosz) -> Int {
         switch self {
         case .owned: return 0
         case .rental: return shifts * Vehicle.rentalGrosz
         case .loan:
-            return GameCalendar.accrual(Vehicle.installmentGrosz, offset: offset, days: days, period: period)
+            guard monthlyInstallmentGrosz > 0 else { return 0 }
+            return GameCalendar.accrual(monthlyInstallmentGrosz, offset: offset, days: days, period: period)
         }
     }
 }
@@ -342,6 +385,10 @@ enum Vehicle: String, Codable, CaseIterable {
         case .medium: return .rental
         case .hard: return .loan
         }
+    }
+
+    var startingLoanPrincipalGrosz: Int {
+        startingFinancing == .loan ? startingCar.catalogPriceGrosz : 0
     }
 
     var profile: (model: String, tariff: String, percent: Int) {
@@ -390,26 +437,126 @@ struct Game:Equatable {
     private(set) var vehicle: Vehicle = .easy
     private(set) var activeFinancing: VehicleFinancing = .owned
     private(set) var activeCar: CarModel = .yaris
+    private(set) var startingLoanPrincipalGrosz: Int = 0
     private(set) var monthlyCars: [CarModel]
     private(set) var monthlyFinancing: [VehicleFinancing]
+    private(set) var monthlyLoanInstallmentCapGrosz: [Int]
     private(set) var carTransactions = [CarTransaction]()
+    private(set) var loanTransactions = [LoanTransaction]()
     private(set) var carHistory: [CarHistoryEntry]
-    var canSetVehicle: Bool { completed.isEmpty && carTransactions.isEmpty && canSetLifestyle }
+    var canSetVehicle: Bool { completed.isEmpty && carTransactions.isEmpty && loanTransactions.isEmpty && canSetLifestyle }
     mutating func setVehicle(_ choice: Vehicle) {
         if canSetVehicle {
             vehicle = choice
             activeFinancing = choice.startingFinancing
             activeCar = choice.startingCar
+            startingLoanPrincipalGrosz = annual ? choice.startingLoanPrincipalGrosz : 0
+            let initialCap = (annual && activeFinancing == .loan) ? min(startingLoanPrincipalGrosz, Vehicle.installmentGrosz) : 0
             for i in 0..<monthlyCars.count { monthlyCars[i] = activeCar }
             for i in 0..<monthlyFinancing.count { monthlyFinancing[i] = activeFinancing }
+            for i in 0..<monthlyLoanInstallmentCapGrosz.count { monthlyLoanInstallmentCapGrosz[i] = initialCap }
             carHistory = [CarHistoryEntry.starting(vehicle: choice)]
         }
     }
     var activeMonthlyInsuranceGrosz: Int { activeFinancing.monthlyInsuranceGrosz(for: activeCar) }
     var activeServiceCostGrosz: Int { activeFinancing.serviceCostGrosz(for: activeCar) }
     var disposableBalanceGrosz: Int { year.living?.disposableBalanceGrosz ?? 0 }
+    var currentMonthLoanInstallmentCapGrosz: Int {
+        annual && activeFinancing == .loan ? monthlyLoanInstallmentCapGrosz[monthIndex] : 0
+    }
+    var loanPrepaymentPaidGrosz: Int {
+        annual ? loanTransactions.reduce(0) { $0 + $1.amountGrosz } : 0
+    }
+    var loanInstallmentPaidGrosz: Int {
+        guard annual else { return 0 }
+        let closedInstallments = weeks.reduce(0) { $0 + ($1.financing == .loan ? ($1.vehicleCostGrosz ?? 0) : 0) }
+        if done || activeFinancing != .loan { return closedInstallments }
+        let currentInstallment = activeFinancing.cost(
+            days: day,
+            shifts: 0,
+            period: monthDays,
+            offset: (week - 1 - monthStart) * 7,
+            monthlyInstallmentGrosz: currentMonthLoanInstallmentCapGrosz
+        )
+        return closedInstallments + currentInstallment
+    }
+    var loanPrincipalPaidGrosz: Int { loanInstallmentPaidGrosz + loanPrepaymentPaidGrosz }
+    var loanBalanceGrosz: Int {
+        annual ? max(0, startingLoanPrincipalGrosz - loanPrincipalPaidGrosz) : 0
+    }
     var activeCarResaleRatePercent: Double { CarModel.resaleRatePercent(atOdometerTenthsKm: activeCarOdometerTenthsKm) }
+    var carMarketValueGrosz: Int {
+        annual && activeFinancing != .rental ? activeCar.resaleValueGrosz(atOdometerTenthsKm: activeCarOdometerTenthsKm) : 0
+    }
     var ownedCarValueGrosz: Int { annual && activeFinancing == .owned ? activeCar.resaleValueGrosz(atOdometerTenthsKm: activeCarOdometerTenthsKm) : 0 }
+    var netCarValueGrosz: Int {
+        annual && activeFinancing != .rental ? carMarketValueGrosz - loanBalanceGrosz : 0
+    }
+    var loanPrepaymentWindowBlock: LoanPrepaymentBlock? {
+        guard annual else { return .notAnnual }
+        guard !done else { return .gameDone }
+        guard activeFinancing == .loan && loanBalanceGrosz > 0 else { return .noActiveLoan }
+        if servicePending || isServiceToday { return .servicePending }
+        if !(week == monthStart + 1 && day == 0 && shift == nil) { return .notMonthStart }
+        return nil
+    }
+    var loanPrepaymentBlock: LoanPrepaymentBlock? {
+        if let block = loanPrepaymentWindowBlock { return block }
+        if disposableBalanceGrosz <= 0 { return .noAvailableCash }
+        return nil
+    }
+    func loanPrepaymentBlock(amountGrosz: Int) -> LoanPrepaymentBlock? {
+        if let block = loanPrepaymentWindowBlock { return block }
+        guard amountGrosz > 0 else { return .nonPositiveAmount }
+        let available = max(0, disposableBalanceGrosz)
+        if amountGrosz > available { return .exceedsAvailableCash(availableGrosz: available) }
+        let balance = loanBalanceGrosz
+        if amountGrosz > balance { return .exceedsLoanBalance(balanceGrosz: balance) }
+        return nil
+    }
+    func canPrepayLoan(amountGrosz: Int) -> Bool {
+        loanPrepaymentBlock(amountGrosz: amountGrosz) == nil
+    }
+    var maxLoanPrepaymentGrosz: Int {
+        loanPrepaymentBlock == nil ? min(max(0, disposableBalanceGrosz), loanBalanceGrosz) : 0
+    }
+    var hasLoanPrepaymentAvailableNow: Bool {
+        maxLoanPrepaymentGrosz > 0
+    }
+    @discardableResult
+    mutating func prepayLoan(amountGrosz: Int) -> Bool {
+        guard loanPrepaymentBlock(amountGrosz: amountGrosz) == nil else { return false }
+        let balanceBefore = loanBalanceGrosz
+        let balanceAfter = balanceBefore - amountGrosz
+        let cashBefore = disposableBalanceGrosz
+        let cashAfter = cashBefore - amountGrosz
+        let currentMonth = monthIndex + 1
+        let tx = LoanTransaction(
+            transactionId: loanTransactions.count + 1,
+            week: week,
+            month: currentMonth,
+            day: day,
+            carModel: activeCar,
+            amountGrosz: amountGrosz,
+            signedCashFlowGrosz: -amountGrosz,
+            loanBalanceBeforeGrosz: balanceBefore,
+            loanBalanceAfterGrosz: balanceAfter,
+            cashBeforeTransactionGrosz: cashBefore,
+            cashAfterTransactionGrosz: cashAfter,
+            paidOffLoan: balanceAfter == 0
+        )
+        loanTransactions.append(tx)
+        if balanceAfter == 0 {
+            activeFinancing = .owned
+            for i in monthIndex..<monthlyFinancing.count { monthlyFinancing[i] = .owned }
+            for i in monthIndex..<monthlyLoanInstallmentCapGrosz.count { monthlyLoanInstallmentCapGrosz[i] = 0 }
+            carHistory[carHistory.count - 1].loanPaidOffAtWeek = week
+            carHistory[carHistory.count - 1].loanPaidOffAtMonth = currentMonth
+        } else {
+            monthlyLoanInstallmentCapGrosz[monthIndex] = min(balanceAfter, Vehicle.installmentGrosz)
+        }
+        return true
+    }
     var carMarketOptions: [CarModel] {
         switch activeFinancing {
         case .rental: return CarModel.allCases
@@ -622,7 +769,12 @@ struct Game:Equatable {
     }
     var plannedVehicleGrosz: Int {
         let remaining = done ? 0 : plan[day...].filter { $0.shift != nil }.count + (monthStart + monthDays/7 - week)*5
-        return activeFinancing.cost(days:monthDays, shifts:traces.filter{$0.week>monthStart}.count + remaining, period:monthDays)
+        return activeFinancing.cost(
+            days:monthDays,
+            shifts:traces.filter{$0.week>monthStart}.count + remaining,
+            period:monthDays,
+            monthlyInstallmentGrosz: annual ? currentMonthLoanInstallmentCapGrosz : Vehicle.installmentGrosz
+        )
     }
     var plannedInsuranceGrosz: Int {
         annual ? activeMonthlyInsuranceGrosz : 0
@@ -722,13 +874,18 @@ struct Game:Equatable {
         let weekTx = annual ? carTransactions.filter{$0.week==week} : []
         let saleRev = annual ? weekTx.filter{$0.kind == .sale}.reduce(0){$0+$1.amountGrosz} : nil
         let buyExp = annual ? weekTx.filter{$0.kind == .purchase}.reduce(0){$0+$1.amountGrosz} : nil
+        let loanPrepay = annual ? loanTransactions.filter{$0.week==week}.reduce(0){$0+$1.amountGrosz} : nil
+        let loanCap = annual ? currentMonthLoanInstallmentCapGrosz : Vehicle.installmentGrosz
+        let endLoanBal = annual ? loanBalanceGrosz : nil
         return Summary(Array(log.suffix(count+active)), minutes:shifts.reduce(elapsed){$0+$1.minutes},
                        energy:energy, fatigue:fatigue, traces:shifts, closedDays:day, plans:[lifestyle],
                        housing:housing, vehicle:vehicle, carModel: annual ? activeCar : nil,
                        financing: annual ? activeFinancing : nil, period:monthDays, offset:(week-1-monthStart)*7,
                        includeInsurance:annual, taxGrosz:taxGrosz, serviceRecords:weekServices,
                        endRating: annual ? rating : nil,
-                       carSaleRevenueGrosz:saleRev, carPurchaseExpenseGrosz:buyExp)
+                       carSaleRevenueGrosz:saleRev, carPurchaseExpenseGrosz:buyExp,
+                       loanPrepaymentGrosz:loanPrepay, endLoanBalanceGrosz:endLoanBal,
+                       monthlyInstallmentGrosz:loanCap)
     }
     static let days=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"]
     var worked=0, off=0, serviced=0, elapsed=0, idle=0
@@ -769,6 +926,7 @@ struct Game:Equatable {
         housingHistory=Array(repeating:.premium,count:monthCount)
         monthlyCars=Array(repeating:.yaris,count:monthCount)
         monthlyFinancing=Array(repeating:.owned,count:monthCount)
+        monthlyLoanInstallmentCapGrosz=Array(repeating:0,count:monthCount)
         carHistory=[CarHistoryEntry.starting(vehicle:.easy)]
         self.demand=demand
         forecast=Forecast.generate(for:season,seed:forecastSeed)
@@ -938,10 +1096,26 @@ struct Game:Equatable {
             } else {
                 summary=baseWeek
             }
+            let closedWeekNumber = weeks.count + 1
+            let closedMonthNumber = monthIndex + 1
             weeks.append(summary)
             worked=0
             off=0
             serviced=0
+            if isMonthEnd && activeFinancing == .loan {
+                let remaining = loanBalanceGrosz
+                if remaining == 0 {
+                    activeFinancing = .owned
+                    if !done {
+                        for i in monthIndex..<monthlyFinancing.count { monthlyFinancing[i] = .owned }
+                        for i in monthIndex..<monthlyLoanInstallmentCapGrosz.count { monthlyLoanInstallmentCapGrosz[i] = 0 }
+                    }
+                    carHistory[carHistory.count - 1].loanPaidOffAtWeek = closedWeekNumber
+                    carHistory[carHistory.count - 1].loanPaidOffAtMonth = closedMonthNumber
+                } else if !done {
+                    monthlyLoanInstallmentCapGrosz[monthIndex] = min(remaining, Vehicle.installmentGrosz)
+                }
+            }
             if !done {
                 plan=Game.defaultPlan
                 if annual && servicePending { plan[0] = .service }

@@ -13,7 +13,7 @@ enum AppConfig {
 
 @main struct Taxi:App {
     var body: some Scene {
-        Window("Taxi Simulator • 0.33 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }
+        Window("Taxi Simulator • 0.34 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }
             .defaultSize(width:1180,height:780)
     }
 }
@@ -51,6 +51,8 @@ struct Dashboard:View {
     @State private var showSource=false
     @State private var showCarMarket=false
     @State private var selectedUpgradeCar:CarModel?
+    @State private var showLoanRepayment=false
+    @State private var loanPrepayInput=""
     @State private var saveError:String?
     @State private var saved=false
     @State private var notice=""
@@ -98,6 +100,8 @@ struct Dashboard:View {
         g.reset()
         showCarMarket=false
         selectedUpgradeCar=nil
+        showLoanRepayment=false
+        loanPrepayInput=""
         finalResult=nil
         notice=""
         saved=false
@@ -209,6 +213,10 @@ struct Dashboard:View {
                     .foregroundStyle((value.carSaleRevenueGrosz ?? 0) > 0 ? Color.mint : Color.secondary)
                 Text(value.carPurchaseExpenseGrosz.map { number(Double($0)/100) } ?? "–")
                     .foregroundStyle((value.carPurchaseExpenseGrosz ?? 0) > 0 ? Color.orange : Color.secondary)
+                Text(value.loanPrepaymentGrosz.map { number(Double($0)/100) } ?? "–")
+                    .foregroundStyle((value.loanPrepaymentGrosz ?? 0) > 0 ? Color.orange : Color.secondary)
+                Text(value.endLoanBalanceGrosz.map { number(Double($0)/100) } ?? "–")
+                    .foregroundStyle((value.endLoanBalanceGrosz ?? 0) > 0 ? Color.orange : Color.secondary)
                 Text(number(Double(costs.disposableBalanceGrosz)/100)).foregroundStyle(gold)
             }
             Text("\(Int(ceil(value.endEnergyPercent)))%")
@@ -247,6 +255,8 @@ struct Dashboard:View {
                 Text("Living")
                 Text("Car sale").help("Proceeds from sold car (dynamic mileage valuation, outside 12% income tax base)")
                 Text("Car buy").help("Cash outlay for purchased car (outside 12% income tax base)")
+                Text("Loan prepay").help("Voluntary loan principal prepayment (outside 12% income tax base)")
+                Text("Loan bal.").help("Remaining loan principal balance at period close (0.00 when debt-free)")
                 Text("Disposable")
                 Text("Energy")
                 Text("Fatigue")
@@ -508,16 +518,30 @@ struct Dashboard:View {
                         Text(money(g.year.living!.disposableBalanceGrosz)).font(.caption.bold()).foregroundStyle(gold)
                     }
                 }
+                if g.startingLoanPrincipalGrosz > 0 {
+                    HStack(spacing:4) {
+                        Text(compact ? "Loan bal." : "Loan balance")
+                            .font(.caption2).foregroundStyle(.secondary)
+                        Spacer(minLength:2)
+                        Text(g.loanBalanceGrosz > 0
+                             ? money(g.loanBalanceGrosz)
+                             : "0.00 PLN (paid off)")
+                            .font(.caption2.bold())
+                            .foregroundStyle(g.loanBalanceGrosz > 0 ? Color.orange : Color.mint)
+                            .minimumScaleFactor(0.82)
+                    }.lineLimit(1)
+                     .help("Actual loan principal balance (starting \(money(g.startingLoanPrincipalGrosz)), simplified \(Rules.loanInterestRatePercent)% interest, regular installment \(money(Vehicle.installmentGrosz))/mo capped at min(balance, installment)). Never included in disposable cash or rankings.")
+                }
                 HStack(spacing:4) {
-                    Text(compact ? "Car value" : "Owned car value")
+                    Text(compact ? "Net car" : "Net car value")
                         .font(.caption2).foregroundStyle(.secondary)
                     Spacer(minLength:2)
                     Text(carAssetSummaryText)
                         .font(.caption2.bold())
-                        .foregroundStyle(g.activeFinancing == .owned ? Color.mint : Color.secondary)
+                        .foregroundStyle(netCarValueColor)
                         .minimumScaleFactor(0.82)
                 }.lineLimit(1)
-                 .help("Dynamic mileage-based resale valuation of an owned debt-free car (80% at 0 km, −2 pp per 10,000 km, 40% floor at 200,000+ km; exact integer grosz). Shown separately and never added to disposable cash. Service does not reset car odometer or value. Rental cars are not player assets; simplified loans are not settled equity.")
+                 .help("Net car value = dynamic mileage-based market value (80% at 0 km, −2 pp per 10,000 km, 40% floor) minus remaining loan balance. May be negative while loan balance exceeds market value. Shown separately and never added to disposable cash or rankings. Rental cars carry 0.00 PLN player equity.")
             }
         }
         .padding(.horizontal,compact ? 8 : 10).padding(.vertical,10)
@@ -633,11 +657,21 @@ struct Dashboard:View {
         g.activeServiceCostGrosz == 0 ? "0 PLN (incl.)" : "\(g.activeServiceCostGrosz/100) PLN"
     }
 
+    var netCarValueColor:Color {
+        switch g.activeFinancing {
+        case .rental: return .secondary
+        case .owned, .loan:
+            if g.netCarValueGrosz < 0 { return .orange }
+            if g.netCarValueGrosz > 0 { return .mint }
+            return .secondary
+        }
+    }
+
     var carAssetSummaryText:String {
         switch g.activeFinancing {
-        case .owned: return "\(money(g.ownedCarValueGrosz)) (\(number(g.activeCarResaleRatePercent,1))% · \(number(g.activeCarOdometerKm,1)) km)"
+        case .owned: return "\(money(g.netCarValueGrosz)) (\(number(g.activeCarResaleRatePercent,1))% · \(number(g.activeCarOdometerKm,1)) km)"
         case .rental: return "0.00 PLN (rental)"
-        case .loan: return "0.00 PLN (loan)"
+        case .loan: return "\(money(g.netCarValueGrosz)) (mkt \(money(g.carMarketValueGrosz)))"
         }
     }
 
@@ -648,18 +682,195 @@ struct Dashboard:View {
         case .gameDone:
             return "Year complete — car market is closed."
         case .loanLocked:
-            return "Hard uses a financed Camry Premium (2,000 PLN/mo loan). Car market is locked until loan payoff is added."
+            return "Active vehicle loan must be paid off first. Once loan balance reaches 0.00 PLN, active financing becomes Owned and standard owned-car rules apply."
         case .alreadyTopClass:
-            return "You already own the top class (Toyota Camry · Premium 110%). Downgrades and re-buying are disabled in 0.33."
+            return "You already own the top class (Toyota Camry · Premium 110%). Downgrades and re-buying are disabled in 0.34."
         case .servicePending:
             return "Mandatory Service Day is pending. Complete the service first — buying or selling a car cannot skip a pending service."
         case .notMonthStart:
             return "Car market actions are only available on the first day of a game month before starting a shift or closing the day."
         case .invalidTarget:
-            return "Only upgrades to a strictly higher owned car class are allowed in 0.33."
+            return "Only upgrades to a strictly higher owned car class are allowed in 0.34."
         case .insufficientFunds(let shortfall):
             return "Insufficient cash — need \(money(shortfall)) more (no debt allowed)."
         }
+    }
+
+    func loanBlockMessage(_ block: LoanPrepaymentBlock) -> String {
+        switch block {
+        case .notAnnual:
+            return "Loan prepayment is available in annual career mode only."
+        case .gameDone:
+            return "Year complete — loan prepayment is closed."
+        case .noActiveLoan:
+            return "No active vehicle loan to prepay."
+        case .servicePending:
+            return "Mandatory Service Day is pending. Complete the service first — loan prepayment is blocked while service is due."
+        case .notMonthStart:
+            return "Voluntary loan prepayment is only available on the first day of a game month before starting a shift or closing the day."
+        case .noAvailableCash:
+            return "No positive cash available for voluntary prepayment (disposable balance must be > 0.00 PLN)."
+        case .nonPositiveAmount:
+            return "Prepayment amount must be greater than 0.00 PLN (exact to the grosz)."
+        case .exceedsAvailableCash(let available):
+            return "Amount exceeds available disposable cash (\(money(available))). No overdraft allowed."
+        case .exceedsLoanBalance(let balance):
+            return "Amount exceeds remaining loan balance (\(money(balance)))."
+        }
+    }
+
+    func openLoanRepayment(){
+        guard !busy, !g.done else { return }
+        let maxAmt = g.maxLoanPrepaymentGrosz
+        loanPrepayInput = maxAmt > 0 ? number(Double(maxAmt)/100) : ""
+        showLoanRepayment = true
+    }
+
+    func confirmLoanPrepayment(){
+        guard showLoanRepayment, !busy,
+              let amount = Rules.parsePLNToGrosz(loanPrepayInput) else { return }
+        if g.prepayLoan(amountGrosz: amount) {
+            let paidOff = (g.loanBalanceGrosz == 0 && g.activeFinancing == .owned)
+            showLoanRepayment = false
+            loanPrepayInput = ""
+            if paidOff {
+                notice = "Loan paid off in full (−\(money(amount))) · Active financing is now Owned (0 PLN/mo installments from this month onward)."
+            } else {
+                notice = "Loan prepayment recorded (−\(money(amount))) · Remaining loan balance: \(money(g.loanBalanceGrosz)) · Next monthly installment: \(money(g.currentMonthLoanInstallmentCapGrosz))."
+            }
+        }
+    }
+
+    var loanRepaymentSheet:some View {
+        let cash = g.disposableBalanceGrosz
+        let balance = g.loanBalanceGrosz
+        let marketVal = g.carMarketValueGrosz
+        let netCarVal = g.netCarValueGrosz
+        let rateText = number(g.activeCarResaleRatePercent, 1)
+        let windowBlock = g.loanPrepaymentWindowBlock
+        let generalBlock = g.loanPrepaymentBlock
+        let maxAmt = g.maxLoanPrepaymentGrosz
+        let parsedAmount = Rules.parsePLNToGrosz(loanPrepayInput)
+        let amountError: String? = {
+            if let wb = windowBlock { return loanBlockMessage(wb) }
+            if loanPrepayInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return generalBlock.map(loanBlockMessage) ?? "Enter an amount in PLN (up to 2 decimal places)."
+            }
+            guard let amt = parsedAmount else {
+                return "Invalid format — enter a positive amount in PLN with up to 2 decimal places (e.g. 1500.00)."
+            }
+            return g.loanPrepaymentBlock(amountGrosz: amt).map(loanBlockMessage)
+        }()
+        let canConfirm = !busy && windowBlock == nil && parsedAmount != nil && amountError == nil
+        let validAmt = canConfirm ? parsedAmount! : 0
+        let balanceAfter = max(0, balance - validAmt)
+        let cashAfter = cash - validAmt
+        let netCarAfter = marketVal - balanceAfter
+        let willPayOff = canConfirm && balanceAfter == 0
+
+        return VStack(alignment:.leading,spacing:8) {
+            HStack {
+                Label("Loan prepayment · 0.34 PREVIEW", systemImage:"banknote.fill").font(.headline)
+                Spacer()
+                Text("\(g.vehicle.rawValue) (\(g.activeFinancing.rawValue)) · \(Season.monthName(g.monthIndex+1)) W\(g.week) \(Game.days[g.day].prefix(3))")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Divider()
+            HStack(alignment:.top,spacing:12) {
+                VStack(alignment:.leading,spacing:2) {
+                    Text("Active loan (\(g.activeCar.rawValue) · \(g.activeCar.tariff) \(g.activeCar.farePercent)%)").font(.caption2).foregroundStyle(.secondary)
+                    Text("Remaining balance: \(money(balance))").font(.callout.bold()).foregroundStyle(balance > 0 ? Color.orange : Color.mint)
+                    Text("Start \(money(g.startingLoanPrincipalGrosz)) · Inst. paid \(money(g.loanInstallmentPaidGrosz)) · Prepay \(money(g.loanPrepaymentPaidGrosz))")
+                        .font(.caption2).foregroundStyle(.secondary)
+                    Text("Regular installment: \(money(g.currentMonthLoanInstallmentCapGrosz))/mo (min(bal, 2,000) · \(Rules.loanInterestRatePercent)% simplified)")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+                Spacer()
+                VStack(alignment:.trailing,spacing:2) {
+                    Text("Available cash").font(.caption2).foregroundStyle(.secondary)
+                    Text(money(cash)).font(.callout.bold()).foregroundStyle(cash > 0 ? gold : .orange)
+                    Text("Car market (\(rateText)% · \(number(g.activeCarOdometerKm,1)) km): \(money(marketVal))")
+                        .font(.caption2).foregroundStyle(.secondary)
+                    Text("Net car value: \(money(netCarVal))")
+                        .font(.caption2.bold()).foregroundStyle(netCarVal < 0 ? Color.orange : Color.mint)
+                }
+            }
+            .padding(8).background(.white.opacity(0.06),in:RoundedRectangle(cornerRadius:8))
+
+            if let block = generalBlock {
+                HStack(alignment:.top,spacing:6) {
+                    Image(systemName:"lock.fill").foregroundStyle(.orange)
+                    Text(loanBlockMessage(block)).font(.caption).foregroundStyle(.orange)
+                }
+                .padding(7).frame(maxWidth:.infinity,alignment:.leading)
+                .background(Color.orange.opacity(0.12),in:RoundedRectangle(cornerRadius:7))
+                .overlay(RoundedRectangle(cornerRadius:7).stroke(Color.orange.opacity(0.35),lineWidth:1))
+            }
+
+            VStack(alignment:.leading,spacing:5) {
+                HStack {
+                    Text("Voluntary principal prepayment (PLN, exact to grosz)").font(.caption.bold()).foregroundStyle(.secondary)
+                    Spacer()
+                    Text("Max now: \(money(maxAmt))").font(.caption.bold()).foregroundStyle(maxAmt > 0 ? gold : .secondary)
+                }
+                HStack(spacing:8) {
+                    TextField("e.g. 2500.00", text: $loanPrepayInput)
+                        .textFieldStyle(.roundedBorder)
+                        .disabled(busy || generalBlock != nil)
+                    Button("25%") { loanPrepayInput = number(Double(max(1, maxAmt / 4)) / 100) }
+                        .disabled(busy || maxAmt <= 0)
+                    Button("50%") { loanPrepayInput = number(Double(max(1, maxAmt / 2)) / 100) }
+                        .disabled(busy || maxAmt <= 0)
+                    Button(cash >= balance && balance > 0 ? "Pay off full" : "Max cash") {
+                        loanPrepayInput = number(Double(maxAmt) / 100)
+                    }
+                    .disabled(busy || maxAmt <= 0)
+                }.controlSize(.small)
+
+                if let err = amountError, generalBlock == nil {
+                    Text(err).font(.caption2.bold()).foregroundStyle(.orange)
+                }
+            }
+
+            if canConfirm {
+                VStack(alignment:.leading,spacing:3) {
+                    Text("Preview: Prepay −\(money(validAmt)) · Cash after \(money(cashAfter)) · Loan balance after \(money(balanceAfter)) · Net car value after \(money(netCarAfter))")
+                        .font(.caption.bold()).foregroundStyle(gold)
+                    if willPayOff {
+                        Text("Full payoff! Active financing switches permanently to Owned (0.00 PLN/mo installments from this month onward, no fictitious sale/purchase, odometer/service/tariff/rating/RNG & \(g.vehicle.rawValue) leaderboard kept).")
+                            .font(.caption2.bold()).foregroundStyle(.mint)
+                    } else if balanceAfter < Vehicle.installmentGrosz {
+                        Text("Remaining balance is below 2,000.00 PLN — this month's final regular installment will be capped at \(money(balanceAfter)).")
+                            .font(.caption2.bold()).foregroundStyle(.mint)
+                    }
+                }
+                .padding(7).frame(maxWidth:.infinity,alignment:.leading)
+                .background(gold.opacity(0.10),in:RoundedRectangle(cornerRadius:7))
+                .overlay(RoundedRectangle(cornerRadius:7).stroke(gold.opacity(0.35),lineWidth:1))
+            }
+
+            Text("Rules: Voluntary principal prepayment is allowed on month day 1 before starting a shift or closing the day (never on Service Day / servicePending, never after year end). Exact to the grosz (> 0, ≤ available cash, ≤ loan balance), booked outside the 12% monthly income tax base without double deduction. Regular monthly installments keep 0.33 parity (2,000 PLN/mo, simplified 0% interest, last installment min(balance, installment)). After full payoff, standard Owned rules apply (Camry is currently top class). No new loans or refinancing.")
+                .font(.caption2).foregroundStyle(.secondary)
+
+            HStack {
+                Button("Cancel") {
+                    loanPrepayInput = ""
+                    showLoanRepayment = false
+                }
+                .keyboardShortcut(.cancelAction)
+                Spacer()
+                Button(willPayOff ? "Confirm full payoff" : "Confirm prepayment") {
+                    confirmLoanPrepayment()
+                }
+                .buttonStyle(PrimaryAction())
+                .disabled(!canConfirm)
+            }
+        }
+        .padding(14)
+        .frame(width:610)
+        .background(Color(red:0.09,green:0.11,blue:0.15))
+        .preferredColorScheme(.dark)
+        .monospacedDigit()
     }
 
     func openCarMarket(){
@@ -699,7 +910,7 @@ struct Dashboard:View {
 
         return VStack(alignment:.leading,spacing:8) {
             HStack {
-                Label(isRental ? "Car market · End rental & buy (0.33 PREVIEW)" : "Car market · Upgrade (0.33 PREVIEW)", systemImage:"car.2.fill").font(.headline)
+                Label(isRental ? "Car market · End rental & buy (0.34 PREVIEW)" : "Car market · Upgrade (0.34 PREVIEW)", systemImage:"car.2.fill").font(.headline)
                 Spacer()
                 Text("\(g.vehicle.rawValue) (\(g.activeFinancing.rawValue)) · \(Season.monthName(g.monthIndex+1)) W\(g.week) \(Game.days[g.day].prefix(3))")
                     .font(.caption).foregroundStyle(.secondary)
@@ -718,7 +929,7 @@ struct Dashboard:View {
                     Text(money(cash)).font(.callout.bold()).foregroundStyle(gold)
                     Text(isOwned
                          ? "Trade-in (\(saleRateText)% · \(number(g.activeCarOdometerKm,1)) km): \(money(saleProceeds))"
-                         : (isRental ? "Rental return · No trade-in (0.00 PLN)" : "Loan active · Locked (0.00 PLN)"))
+                         : (isRental ? "Rental return · No trade-in (0.00 PLN)" : "Loan bal. \(money(g.loanBalanceGrosz)) · Net \(money(g.netCarValueGrosz))"))
                         .font(.caption2).foregroundStyle(isOwned ? Color.mint : Color.orange)
                 }
             }
@@ -863,6 +1074,7 @@ struct Dashboard:View {
 
     var rides:some View {
         let isRental = g.activeFinancing == .rental
+        let isLoan = g.activeFinancing == .loan
         let buttonTitle: String = isRental
             ? (g.hasAffordableUpgradeNow ? "Buy car · Ready" : "Buy car")
             : (g.hasAffordableUpgradeNow ? "Change car · Ready" : "Change car")
@@ -872,6 +1084,10 @@ struct Dashboard:View {
         let buttonHelp: String = g.carMarketBlock.map(blockMessage) ?? (isRental
             ? "Open car market to end rental and buy a new Yaris, Corolla or Camry for cash on month day 1 (no trade-in)."
             : "Open car market to upgrade to a higher class (cash trade-in on month day 1).")
+        let loanButtonTitle: String = g.hasLoanPrepaymentAvailableNow ? "Repay loan · Ready" : "Repay loan"
+        let loanButtonIcon: String = g.hasLoanPrepaymentAvailableNow ? "banknote.fill" : "lock.fill"
+        let loanButtonHelp: String = g.loanPrepaymentBlock.map(loanBlockMessage)
+            ?? "Open loan prepayment dialog on month day 1 (up to \(money(g.maxLoanPrepaymentGrosz)) available)."
 
         return VStack(spacing:5) {
             HStack {
@@ -879,7 +1095,7 @@ struct Dashboard:View {
                 Spacer()
                 Text("\(g.vehicle.rawValue) · \(g.activeFinancing.rawValue)")
                     .font(.caption.bold())
-                    .foregroundStyle(g.vehicle == .medium && g.activeFinancing == .owned ? Color.mint : Color.secondary)
+                    .foregroundStyle(g.activeFinancing != g.vehicle.startingFinancing ? Color.mint : Color.secondary)
                     .lineLimit(1).minimumScaleFactor(0.85)
             }
             VStack(spacing:3) {
@@ -916,15 +1132,45 @@ struct Dashboard:View {
                     Text(serviceCostShort).font(.caption2).foregroundStyle(.secondary)
                 }.lineLimit(1)
                  .help("Mandatory service every 15,000 km since previous service. Cost charged once on Service Day.")
-                Button { openCarMarket() } label: {
-                    Label(buttonTitle, systemImage: buttonIcon)
-                        .font(.caption2.weight(g.hasAffordableUpgradeNow ? .semibold : .regular))
-                        .foregroundStyle(g.hasAffordableUpgradeNow ? gold : .primary)
-                        .frame(maxWidth:.infinity)
+                if isLoan {
+                    HStack(spacing:4) {
+                        Text("Loan \(money(g.loanBalanceGrosz))")
+                            .font(.caption2.bold()).foregroundStyle(.orange)
+                        Spacer(minLength:2)
+                        Text("Net \(money(g.netCarValueGrosz))")
+                            .font(.caption2.bold()).foregroundStyle(netCarValueColor)
+                    }.lineLimit(1).minimumScaleFactor(0.82)
+                     .help("Remaining loan balance and net car value (dynamic market value minus loan balance).")
+                    HStack(spacing:4) {
+                        Button { openLoanRepayment() } label: {
+                            Label(loanButtonTitle, systemImage: loanButtonIcon)
+                                .font(.caption2.weight(g.hasLoanPrepaymentAvailableNow ? .semibold : .regular))
+                                .foregroundStyle(g.hasLoanPrepaymentAvailableNow ? gold : .primary)
+                                .frame(maxWidth:.infinity)
+                        }
+                        .buttonStyle(.bordered).controlSize(.mini).disabled(busy || g.done)
+                        .accessibilityLabel("Repay loan")
+                        .help(loanButtonHelp)
+                        Button { openCarMarket() } label: {
+                            Label("Car market", systemImage: buttonIcon)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.bordered).controlSize(.mini).disabled(busy || g.done)
+                        .accessibilityLabel("Car market")
+                        .help(buttonHelp)
+                    }
+                } else {
+                    Button { openCarMarket() } label: {
+                        Label(buttonTitle, systemImage: buttonIcon)
+                            .font(.caption2.weight(g.hasAffordableUpgradeNow ? .semibold : .regular))
+                            .foregroundStyle(g.hasAffordableUpgradeNow ? gold : .primary)
+                            .frame(maxWidth:.infinity)
+                    }
+                    .buttonStyle(.bordered).controlSize(.mini).disabled(busy || g.done)
+                    .accessibilityLabel(isRental ? "Buy car" : "Change car")
+                    .help(buttonHelp)
                 }
-                .buttonStyle(.bordered).controlSize(.mini).disabled(busy || g.done)
-                .accessibilityLabel(isRental ? "Buy car" : "Change car")
-                .help(buttonHelp)
             }
             .padding(.horizontal,8).padding(.vertical,5)
             .background(.white.opacity(0.05),in:RoundedRectangle(cornerRadius:7))
@@ -1012,20 +1258,20 @@ struct Dashboard:View {
 
     func vehicleHelp(_ option:Vehicle) -> String {
         switch option {
-        case .easy: return "Own car (Yaris Basic 100%) · No financing · Insurance 200 PLN/mo (Corolla 250, Camry 300) · Service 600 PLN (900/1200) · Can upgrade cash-only at month start"
-        case .medium: return "Rental Corolla Comfort (105%) · \(Vehicle.rentalGrosz/100) PLN/shift · Insurance & service included (0 separate) · Can end rental and buy Yaris/Corolla/Camry for cash at month start"
-        case .hard: return "Loan Camry Premium (110%) · \(Vehicle.installmentGrosz/100) PLN/mo · Insurance \(Vehicle.hardInsuranceGrosz/100) PLN/mo · Service \(Vehicle.hardServiceGrosz/100) PLN · Market locked"
+        case .easy: return "Start: Own Yaris Basic (100%) · No financing · Insurance 200 PLN/mo (Corolla 250, Camry 300) · Service 600 PLN (900/1200) · Post-start rules depend only on active financing & car"
+        case .medium: return "Start: Rental Corolla Comfort (105%) · \(Vehicle.rentalGrosz/100) PLN/shift · Insurance & service included (0 separate) · Can end rental and buy Yaris/Corolla/Camry for cash at month start"
+        case .hard: return "Start: Loan Camry Premium (110%) · 95,000 PLN principal (0% simplified), \(Vehicle.installmentGrosz/100) PLN/mo installment, voluntary prepayments on month day 1 · Insurance \(Vehicle.hardInsuranceGrosz/100) PLN/mo · Service \(Vehicle.hardServiceGrosz/100) PLN · Switches to Owned on full payoff"
         }
     }
 
     var activeVehicleHelp:String {
         switch g.activeFinancing {
         case .owned:
-            return "Starting level: \(g.vehicle.rawValue) (ranking) · Active financing: Own car (0 PLN/shift) · \(g.activeCar.rawValue) (\(g.activeCar.tariff) \(g.activeCar.farePercent)%) · Insurance \(g.activeMonthlyInsuranceGrosz/100) PLN/mo · Service \(g.activeServiceCostGrosz/100) PLN"
+            return "Starting level: \(g.vehicle.rawValue) (ranking) · Active financing: Owned (0 PLN/mo) · \(g.activeCar.rawValue) (\(g.activeCar.tariff) \(g.activeCar.farePercent)%) · Insurance \(g.activeMonthlyInsuranceGrosz/100) PLN/mo · Service \(g.activeServiceCostGrosz/100) PLN"
         case .rental:
-            return vehicleHelp(.medium)
+            return "Starting level: \(g.vehicle.rawValue) (ranking) · Active financing: Rental (\(Vehicle.rentalGrosz/100) PLN/shift) · \(g.activeCar.rawValue) (\(g.activeCar.tariff) \(g.activeCar.farePercent)%) · Insurance & service included (0 PLN)"
         case .loan:
-            return vehicleHelp(.hard)
+            return "Starting level: \(g.vehicle.rawValue) (ranking) · Active financing: Loan · Balance \(money(g.loanBalanceGrosz)) · Installment \(money(g.currentMonthLoanInstallmentCapGrosz))/mo (\(Rules.loanInterestRatePercent)% simplified) · \(g.activeCar.rawValue) (\(g.activeCar.tariff) \(g.activeCar.farePercent)%) · Insurance \(g.activeMonthlyInsuranceGrosz/100) PLN/mo · Service \(g.activeServiceCostGrosz/100) PLN"
         }
     }
 
@@ -1057,9 +1303,11 @@ struct Dashboard:View {
                         }
                     }
                 } else {
-                    Label(g.activeCar != g.vehicle.startingCar || g.activeFinancing != g.vehicle.startingFinancing
-                          ? "\(g.vehicle.rawValue) · \(financingTerms(g.activeFinancing)) · \(g.activeCar.rawValue)"
-                          : "\(g.vehicle.rawValue) · \(financingTerms(g.activeFinancing))",
+                    Label(g.activeFinancing == .loan
+                          ? "\(g.vehicle.rawValue) · Loan · Bal \(money(g.loanBalanceGrosz))"
+                          : (g.activeCar != g.vehicle.startingCar || g.activeFinancing != g.vehicle.startingFinancing
+                             ? "\(g.vehicle.rawValue) · \(financingTerms(g.activeFinancing)) · \(g.activeCar.rawValue)"
+                             : "\(g.vehicle.rawValue) · \(financingTerms(g.activeFinancing))"),
                           systemImage:"lock.fill").bold().lineLimit(1)
                         .help(activeVehicleHelp)
                 }
@@ -1067,7 +1315,10 @@ struct Dashboard:View {
                     Text("Year · Car \(money(g.year.vehicleCostGrosz ?? 0)) · Ins \(money(g.year.insuranceGrosz ?? 0)) · Svc \(money(g.year.serviceGrosz ?? 0)) (\(g.year.serviceDays ?? 0)d) · Tax \(money(g.year.taxGrosz ?? 0))")
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 } else {
-                    Text("Car/mo \(number(Double(g.month.vehicleCostGrosz ?? 0)/100))/\(g.plannedVehicleGrosz/100) · Ins \(number(Double(g.month.insuranceGrosz ?? 0)/100))/\(g.plannedInsuranceGrosz/100) · Svc \(number(Double(g.month.serviceGrosz ?? 0)/100)) · Est. tax \(money(g.estimatedMonthTaxGrosz))")
+                    let plannedCarStr = g.plannedVehicleGrosz % 100 == 0
+                        ? String(g.plannedVehicleGrosz / 100)
+                        : number(Double(g.plannedVehicleGrosz) / 100)
+                    Text("Car/mo \(number(Double(g.month.vehicleCostGrosz ?? 0)/100))/\(plannedCarStr) · Ins \(number(Double(g.month.insuranceGrosz ?? 0)/100))/\(g.plannedInsuranceGrosz/100) · Svc \(number(Double(g.month.serviceGrosz ?? 0)/100)) · Est. tax \(money(g.estimatedMonthTaxGrosz))")
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             }.frame(maxWidth:.infinity)
@@ -1151,7 +1402,7 @@ struct Dashboard:View {
                             .help("Finish waiting and run the weekly simulation now")
                     } else {
                         Text("Map area reserved").font(.callout.bold())
-                        Text("Static placeholder · No live map in 0.33 PREVIEW")
+                        Text("Static placeholder · No live map in 0.34 PREVIEW")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -1249,8 +1500,12 @@ struct Dashboard:View {
             if let result=finalResult {
                 let saleTotal = g.year.carSaleRevenueGrosz ?? 0
                 let buyTotal = g.year.carPurchaseExpenseGrosz ?? 0
-                Text("\(g.vehicle.rawValue) (\(g.activeFinancing.rawValue)) · Cash \(money(g.disposableBalanceGrosz)) · Owned car value: \(carAssetSummaryText) · \(g.activeCar.rawValue) (\(g.activeCar.tariff))")
+                Text("\(g.vehicle.rawValue) (\(g.activeFinancing.rawValue)) · Cash \(money(g.disposableBalanceGrosz)) · Net car value: \(carAssetSummaryText) · \(g.activeCar.rawValue) (\(g.activeCar.tariff))")
                     .font(.caption.bold()).foregroundStyle(gold)
+                if g.startingLoanPrincipalGrosz > 0 {
+                    Text("Loan: Start \(money(g.startingLoanPrincipalGrosz)) · Inst. \(money(g.loanInstallmentPaidGrosz)) · Prepay \(money(g.loanPrepaymentPaidGrosz)) (\(g.loanTransactions.count)×) · End bal. \(money(g.loanBalanceGrosz))")
+                        .font(.caption).foregroundStyle(g.loanBalanceGrosz == 0 ? Color.mint : Color.orange)
+                }
                 if saleTotal > 0 || buyTotal > 0 {
                     Text("Car transactions (\(g.carTransactions.count/2)): Sale +\(money(saleTotal)) · Buy −\(money(buyTotal)) · Car odo \(number(g.activeCarOdometerKm,1)) km · Career odo \(number(g.odometerKm,1)) km")
                         .font(.caption).foregroundStyle(.mint)
@@ -1315,7 +1570,7 @@ struct Dashboard:View {
                 if !notice.isEmpty { Text(notice).foregroundColor(gold).font(.caption) }
                 VStack(alignment:.leading,spacing:2) {
                     HStack {
-                        Text("Live totals (PLN) · Disposable = Taxi net − Car − Ins. − Service − Tax − Living + Car sale − Car buy")
+                        Text("Live totals (PLN) · Disposable = Taxi net − Car − Ins. − Service − Tax − Living + Car sale − Car buy − Loan prepay")
                             .font(.caption2).foregroundStyle(.secondary)
                         Spacer()
                         if !g.done {
@@ -1332,7 +1587,7 @@ struct Dashboard:View {
                 }
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
                 HStack {
-                    Text("8 L/100 km · 6.50 PLN/L · Fee 10% · Tax 12%/mo (ex. car trade) · Ins 200/250/300 · Svc 15k · Market Easy/Med 80→40% · Fictional")
+                    Text("8 L/100 km · 6.50 PLN/L · Fee 10% · Tax 12%/mo (ex. car/prepay) · Ins 200/250/300 · Svc 15k · Market 80→40% · Loan 0% · Fictional")
                         .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.82)
                     Spacer()
                     Button("Weather info"){showSource.toggle()}
@@ -1352,6 +1607,7 @@ struct Dashboard:View {
         .frame(minWidth:960,idealWidth:1180,minHeight:660,idealHeight:780)
         .background(Color(red:0.075,green:0.095,blue:0.13))
         .sheet(isPresented:$showCarMarket) { carMarketSheet }
+        .sheet(isPresented:$showLoanRepayment) { loanRepaymentSheet }
         .onDisappear { cancelSimulation() }
     }
 }

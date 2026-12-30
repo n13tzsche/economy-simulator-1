@@ -1,4 +1,4 @@
-# Rejestr zmiennych • Taxi 0.33
+# Rejestr zmiennych • Taxi 0.34
 
 Jeden wiersz oznacza pole, profil albo regułę, także wpisaną wprost w funkcję. Typ przy funkcji oznacza wynik lub typ zmienianego stanu. Nazwy argumentów po init wskazują wejścia. Parametry obejmują fikcyjne ustawienia gry i syntetyczne rozkłady. Jedynymi pomiarami są wagi IMGW. RNG opisuje mechanizm losowania. Wartości po ukośniku dla Shift oznaczają rano / wieczór. Zakresy obustronnie domknięte poza zapisem ..<. Div oznacza dzielenie całkowite. Punkty energii i zmęczenia mają zakres 0…100.
 
@@ -48,7 +48,7 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Results.swift | `LivingCosts.foodGrosz` | POCHODNA | `Int` | gr | suma foodPlan.grosz × liczba zamkniętych dni danego tygodnia |
 | Results.swift | `LivingCosts.entertainmentGrosz` | POCHODNA | `Int` | gr | suma entertainmentPlan.grosz × liczba zamkniętych dni danego tygodnia |
 | Results.swift | `LivingCosts.totalLivingCostsGrosz` | POCHODNA | `Int` | gr | suma trzech kategorii, 0…173000 za tydzień, 0…790000 za miesiąc, 0…8696000 za rok |
-| Results.swift | `LivingCosts.disposableBalanceGrosz` | POCHODNA | `Int` | gr | Summary.netGrosz − vehicleCostGrosz − insuranceGrosz − serviceGrosz − taxGrosz − totalLivingCostsGrosz + carSaleRevenueGrosz − carPurchaseExpenseGrosz (w 0.29–0.30 bez przepływów kapitałowych, w 0.28 bez serwisu, do 0.26 bez ubezpieczenia, serwisu i podatku, do 0.21 od netGrosz), może być ujemne, bez wpływu na pracę i sen |
+| Results.swift | `LivingCosts.disposableBalanceGrosz` | POCHODNA | `Int` | gr | Summary.netGrosz − vehicleCostGrosz − insuranceGrosz − serviceGrosz − taxGrosz − totalLivingCostsGrosz + carSaleRevenueGrosz − carPurchaseExpenseGrosz − loanPrepaymentGrosz (w 0.31–0.33 bez nadpłat kredytu, w 0.29–0.30 bez przepływów kapitałowych, w 0.28 bez serwisu, do 0.26 bez ubezpieczenia, serwisu i podatku, do 0.21 od netGrosz), może być ujemne, bez wpływu na pracę i sen |
 | Results.swift | `Summary.living` | POCHODNA | `LivingCosts?` | okres | zestawienie tygodnia, miesiąca lub roku przy odczycie i zapisie, nil w starszym JSON 0.17 |
 
 ## Czas i kalendarz
@@ -58,7 +58,7 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Model.swift | `Rules.limit` | PARAMETR | `Int` | min | 480 → sufit pracy łącznie z oczekiwaniem |
 | Model.swift | `Shift.start` | PARAMETR | `Int` | h | 7 / 16 → początek zegara i identyfikacja taryfy |
 | Model.swift | `Game.days` | SYSTEMOWE | `[String]` | dni | Monday…Sunday, indeks 0…6 |
-| Model.swift | `Game.closeDay()` | PARAMETR | `Int` | dni | 7 → zamknięcie tygodnia po niedzieli; na tygodniu kończącym miesiąc (W4, W8, W13…W52) rozlicza jednorazowo miesięczny podatek `Rules.incomeTax` od pełnej podstawy miesiąca (po koszcie auta, ubezpieczeniu i serwisie), zeruje worked, off i serviced, ustawia nowy plan (oraz `plan[0] = .service`, gdy `servicePending` i gra trwa) |
+| Model.swift | `Game.closeDay()` | PARAMETR | `Int` | dni | 7 → zamknięcie tygodnia po niedzieli; na tygodniu kończącym miesiąc (W4, W8, W13…W52) rozlicza jednorazowo miesięczny podatek `Rules.incomeTax` od pełnej podstawy miesiąca (po koszcie auta, ubezpieczeniu i serwisie), a dla kredytu przełącza `activeFinancing = .owned` gdy ostatnia rata zeruje saldo lub aktualizuje `monthlyLoanInstallmentCapGrosz` na kolejny miesiąc; zeruje worked, off i serviced, ustawia nowy plan (oraz `plan[0] = .service`, gdy `servicePending` i gra trwa) |
 | Model.swift | `Game.done` | POCHODNA | `Bool` | — | weeks.count == lifestyles.count, po 52 tygodniach (4 w kontroli) blokuje dalsze działania |
 | Model.swift | `Game.week` | POCHODNA | `Int` | tydz. | min(weeks.count + 1, 52) |
 | Model.swift | `Game.day` | POCHODNA | `Int` | dzień | worked + off + serviced, chwilowo 7 przy zamykaniu, po finale 0 |
@@ -210,8 +210,8 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Model.swift | `Vehicle.insuranceCost(days:period:offset:)` | POCHODNA | `Int` | gr | `startingFinancing.insuranceCost` dla auta startowego (28/35 dni) |
 | Model.swift | `Vehicle.cost(days:shifts:period:offset:)` | POCHODNA | `Int` | gr | Deleguje do `startingFinancing.cost`: Easy 0, Medium rentalGrosz × zmiany, Hard rata kredytu |
 | Model.swift | `Game.vehicle` | STAN | `Vehicle` | wariant | Niezmienny startowy poziom trudności (start i reset Easy, blokada po starcie roku; wyznacza kategorię rankingu także po zakupie auta w Medium) |
-| Model.swift | `Game.canSetVehicle` | POCHODNA | `Bool` | blokada | Początkowo true, `completed.isEmpty && carTransactions.isEmpty && canSetLifestyle` |
-| Model.swift | `Game.plannedVehicleGrosz` | POCHODNA | `Int` | gr/okres | `activeFinancing.cost` dla bieżącego miesiąca (zamknięte zmiany + reszta planu bez Service Day + 5/tyg.; 0 po przejściu na własność) |
+| Model.swift | `Game.canSetVehicle` | POCHODNA | `Bool` | blokada | Początkowo true, `completed.isEmpty && carTransactions.isEmpty && loanTransactions.isEmpty && canSetLifestyle` |
+| Model.swift | `Game.plannedVehicleGrosz` | POCHODNA | `Int` | gr/okres | `activeFinancing.cost` dla bieżącego miesiąca (zamknięte zmiany + reszta planu bez Service Day + 5/tyg., z limitem `currentMonthLoanInstallmentCapGrosz` dla `.loan`; 0 dla `.owned`) |
 | Model.swift | `Game.plannedInsuranceGrosz` | POCHODNA | `Int` | gr/okres | `activeMonthlyInsuranceGrosz` dla roku gry (własne: Yaris 20000, Corolla 25000, Camry 30000; najem 0; kredyt Camry 30000), 0 w kontroli 28 dni |
 | Model.swift | `Game.currentMonthTaxableGrosz` | POCHODNA | `Int` | gr | podstawa opodatkowania bieżącego miesiąca: `month.netGrosz − vehicleCostGrosz − insuranceGrosz − serviceGrosz` (wyklucza przepływy kapitałowe rynku aut) |
 | Model.swift | `Game.estimatedMonthTaxGrosz` | POCHODNA | `Int` | gr | prognoza 12% podatku otwartego miesiąca (`Rules.incomeTax` od `currentMonthTaxableGrosz`); 0 po finale lub w kontroli; niepomniejszająca salda przed końcem miesiąca |
@@ -224,7 +224,7 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Results.swift | `Summary.endEnergyPercent` | POCHODNA | `Double` | pkt | bieżąca energia na moment zestawienia |
 | Results.swift | `Summary.minimumEnergyPercent` | POCHODNA | `Double` | pkt | minimum z bieżącej energii i endEnergy zmian okresu |
 | Results.swift | `Summary.endFatigue` | POCHODNA | `Double` | pkt | bieżące zmęczenie na moment zestawienia |
-| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.33 dla roku, 0.24 w kontroli 28 dni |
+| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.34 dla roku, 0.24 w kontroli 28 dni |
 | Results.swift | `Result.weeklyLifestyles` | STAN | `[Lifestyle]?` | tygodnie | kopia Game.lifestyles po zakończeniu roku, nil dla starszych zapisów |
 | Results.swift | `Result.shifts` | STAN | `[ShiftTrace]` | zmiany | Game.traces |
 | Results.swift | `Result.forecast` | STAN | `[Weather]` | dni | Game.forecast |
@@ -310,26 +310,29 @@ Zakresy są fikcyjne. Wspólny algorytm SplitMix64 korzysta z osobnego stanu dla
 
 | Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
 |---|---|---|---|---|---|
-| Results.swift | `ScoreBoard` | SYSTEMOWE | `String` | tablica | `current` (`"0.33"`), `v032` (`"0.32"`), `v031` (`"0.31"`), `v030` (`"0.30"`), `v029` (`"0.29"`), `v028` (`"0.28"`) i `legacy` (`"0.25–0.26"`), rozdziela rankingi po zmianach zasad bez mieszania wyników |
-| Results.swift | `ScoreBoard.versions` | SYSTEMOWE | `Set<String>` | wersje | `current`: `{"0.33"}`, `v032`: `{"0.32"}`, `v031`: `{"0.31"}`, `v030`: `{"0.30"}`, `v029`: `{"0.29"}`, `v028`: `{"0.28"}`, `legacy`: `{"0.25", "0.26"}` |
+| Results.swift | `ScoreBoard` | SYSTEMOWE | `String` | tablica | `current` (`"0.34"`), `v033` (`"0.33"`), `v032` (`"0.32"`), `v031` (`"0.31"`), `v030` (`"0.30"`), `v029` (`"0.29"`), `v028` (`"0.28"`) i `legacy` (`"0.25–0.26"`), rozdziela rankingi po zmianach zasad bez mieszania wyników |
+| Results.swift | `ScoreBoard.versions` | SYSTEMOWE | `Set<String>` | wersje | `current`: `{"0.34"}`, `v033`: `{"0.33"}`, `v032`: `{"0.32"}`, `v031`: `{"0.31"}`, `v030`: `{"0.30"}`, `v029`: `{"0.29"}`, `v028`: `{"0.28"}`, `legacy`: `{"0.25", "0.26"}` |
 | Results.swift | `Score.id` | SYSTEMOWE | `UUID` | klucz | Result.id, jeden wpis na grę, przy remisie rosnący tekst UUID |
-| Results.swift | `Score.level` | STAN | `Vehicle` | klasa | Startowy poziom trudności `Result.vehicle`, oddzielne listy Easy, Medium, Hard (niezmienny po zakupie auta, także gdy Medium przejdzie z najmu na własność) |
-| Results.swift | `Score.board` | STAN | `ScoreBoard` | tablica | tablica rankingu przypisana do wersji wyniku (`current` dla 0.33, `v032` dla 0.32, `v031` dla 0.31, `v030` dla 0.30, `v029` dla 0.29, `v028` dla 0.28, `legacy` dla 0.25–0.26) |
+| Results.swift | `Score.level` | STAN | `Vehicle` | klasa | Startowy poziom trudności `Result.vehicle`, oddzielne listy Easy, Medium, Hard (niezmienny po zakupie auta ani spłacie kredytu) |
+| Results.swift | `Score.board` | STAN | `ScoreBoard` | tablica | tablica rankingu przypisana do wersji wyniku (`current` dla 0.34, `v033` dla 0.33, `v032` dla 0.32, `v031` dla 0.31, `v030` dla 0.30, `v029` dla 0.29, `v028` dla 0.28, `legacy` dla 0.25–0.26) |
 | Results.swift | `Score.date` | STAN | `Date` | czas | Result.completedAt, w interfejsie data lokalna |
-| Results.swift | `Score.balance` | POCHODNA | `Int` | gr | `Result.year.living.disposableBalanceGrosz` po wszystkich przepływach gotówkowych (bez doliczania wartości auta), również ujemne |
-| Results.swift | `Score.ownedCarValueGrosz` | STAN | `Int?` | gr | Oddzielna wycena posiadanego auta: w 0.33 dla aktywnej własności (`activeFinancing == .owned`, tj. Easy i Medium po zakupie; dynamiczna), w 0.32 dla Easy (dynamiczna), w 0.31 dla Easy (stałe 80%), 0 dla najmu/kredytu, `nil` dla 0.30 i starszych; nie wpływa na sortowanie rankingu |
-| Results.swift | `Score.activeCarModel` | STAN | `CarModel?` | model | Końcowy aktywny model auta w 0.33, 0.32 i 0.31 (`nil` dla tablic 0.30 i starszych) |
-| Results.swift | `Score.activeFinancing` | STAN | `VehicleFinancing?` | forma | Końcowa forma finansowania/posiadania w 0.33 (`Owned`/`Rental`/`Loan`); `nil` dla tablic 0.32 i starszych |
-| Results.swift | `Score.currentVersions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.33"}`, zestaw wersji bieżącego rankingu z wykupem najmu Medium na własne auto |
+| Results.swift | `Score.balance` | POCHODNA | `Int` | gr | `Result.year.living.disposableBalanceGrosz` po wszystkich przepływach gotówkowych (bez wartości auta i bez salda długu), również ujemne |
+| Results.swift | `Score.ownedCarValueGrosz` | STAN | `Int?` | gr | Oddzielna wycena posiadanego auta bez długu: w 0.33–0.34 dla `activeFinancing == .owned` (dynamiczna), w 0.32 dla Easy (dynamiczna), w 0.31 dla Easy (stałe 80%), 0 dla najmu/kredytu, `nil` dla 0.30 i starszych; nie wpływa na sortowanie rankingu |
+| Results.swift | `Score.activeCarModel` | STAN | `CarModel?` | model | Końcowy aktywny model auta w 0.34, 0.33, 0.32 i 0.31 (`nil` dla tablic 0.30 i starszych) |
+| Results.swift | `Score.activeFinancing` | STAN | `VehicleFinancing?` | forma | Końcowa forma finansowania/posiadania w 0.34 i 0.33 (`Owned`/`Rental`/`Loan`); `nil` dla tablic 0.32 i starszych |
+| Results.swift | `Score.loanBalanceGrosz` | STAN | `Int?` | gr | Końcowe saldo zadłużenia kredytu w 0.34 (`≥ 0`; `nil` dla tablic 0.33 i starszych); nie wpływa na sortowanie rankingu |
+| Results.swift | `Score.netCarValueGrosz` | STAN | `Int?` | gr | Końcowa wartość auta netto (`carMarketValueGrosz − loanBalanceGrosz`, może być ujemna) w 0.34 (`nil` dla tablic 0.33 i starszych); nie wpływa na sortowanie rankingu |
+| Results.swift | `Score.currentVersions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.34"}`, zestaw wersji bieżącego rankingu z saldem kredytu i dobrowolną wcześniejszą spłatą |
+| Results.swift | `Score.v033Versions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.33"}`, zestaw wersji rankingu 0.33 z wykupem najmu Medium (bez spłaty kredytu) |
 | Results.swift | `Score.v032Versions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.32"}`, zestaw wersji rankingu 0.32 z dynamiczną wyceną pojazdu (bez przejścia najem→własność) |
 | Results.swift | `Score.v031Versions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.31"}`, zestaw wersji rankingu 0.31 ze stałą wyceną odsprzedaży 80% |
 | Results.swift | `Score.v030Versions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.30"}`, zestaw wersji rankingu 0.30 z oceną kierowcy bez rynku aut |
 | Results.swift | `Score.v029Versions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.29"}`, zestaw wersji rankingu 0.29 z przebiegiem, zużyciem i obowiązkowym serwisem bez reputacji |
 | Results.swift | `Score.v028Versions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.28"}`, zestaw wersji rankingu 0.28 z ubezpieczeniem i 12% podatkiem bez serwisu i reputacji |
 | Results.swift | `Score.legacyVersions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.25", "0.26"}`, zestaw wersji archiwalnego rankingu bez ubezpieczenia, serwisu, podatku i reputacji |
-| Results.swift | `Score.init(_:)` | POCHODNA | `Score?` | wpis | Pełny rok `0.33` (replay zmiennej formy posiadania `rental→owned`, zwrot najmu `rentalReturn` bez fikcyjnej sprzedaży, dynamiczna wycena własnego auta, ledgery, odometry, serwisy, ocena, podatki i saldo), `0.32` (dynamiczna wycena, stałe finansowanie), `0.31` (stałe 80%), `0.30`, `0.29`, `0.28` albo archiwalny `0.25`/`0.26`. Inaczej nil |
+| Results.swift | `Score.init(_:)` | POCHODNA | `Score?` | wpis | Pełny rok `0.34` (chronologiczny replay salda kredytu, nadpłat, rat z limitem `min(saldo, rata)`, przejścia `.loan→.owned` i `.rental→.owned`, rynku aut per `activeFinancing`, wartości auta netto, odometrów, serwisów, oceny, podatków i salda), `0.33`, `0.32`, `0.31`, `0.30`, `0.29`, `0.28` albo archiwalny `0.25`/`0.26`. Inaczej nil |
 | Results.swift | `Score.load(in:board:)` | POCHODNA | `[Score]` | wpisy | Po zapisie odczyt lokalnych JSON wg nazwy pliku (opcjonalny filtr tablicy), pierwszy poprawny wpis UUID, saldo malejąco, remis wg id |
-| Results.swift | `Score.top(_:for:board:)` | PARAMETR | `[Score]` | wpisy | Pierwsze 10 wyników wybranej klasy i tablicy (`current` domyślnie, `v032`, `v031`, `v030`, `v029`, `v028` lub `legacy`) po sortowaniu |
+| Results.swift | `Score.top(_:for:board:)` | PARAMETR | `[Score]` | wpisy | Pierwsze 10 wyników wybranej klasy i tablicy (`current` domyślnie, `v033`, `v032`, `v031`, `v030`, `v029`, `v028` lub `legacy`) po sortowaniu |
 
 ## Podsumowanie dzienne
 
@@ -482,14 +485,14 @@ Fikcyjne parametry wersji próbnej 0.31–0.33 PREVIEW do odbioru L0 (nie stanow
 | Model.swift | `VehicleFinancing.monthlyInsuranceGrosz(for:)` | POCHODNA | `Int` | gr/okres | 0 dla `.rental`, inaczej `car.ownedMonthlyInsuranceGrosz` (20000 / 25000 / 30000) |
 | Model.swift | `VehicleFinancing.serviceCostGrosz(for:)` | POCHODNA | `Int` | gr/serwis | 0 dla `.rental`, inaczej `car.ownedServiceCostGrosz` (60000 / 90000 / 120000) |
 | Model.swift | `VehicleFinancing.insuranceCost(for:days:period:offset:)` | POCHODNA | `Int` | gr | `GameCalendar.accrual` od `monthlyInsuranceGrosz(for:)` dla 28 lub 35 dni |
-| Model.swift | `VehicleFinancing.cost(days:shifts:period:offset:)` | POCHODNA | `Int` | gr | `.owned`: 0, `.rental`: `shifts × Vehicle.rentalGrosz` (7000/zmianę), `.loan`: `GameCalendar.accrual(Vehicle.installmentGrosz, ...)` |
+| Model.swift | `VehicleFinancing.cost(days:shifts:period:offset:monthlyInstallmentGrosz:)` | POCHODNA | `Int` | gr | `.owned`: 0, `.rental`: `shifts × Vehicle.rentalGrosz` (7000/zmianę), `.loan`: `GameCalendar.accrual(monthlyInstallmentGrosz, ...)` (domyślnie 200000, dla ostatniej raty `min(saldo, rata)`) |
 | Model.swift | `Vehicle.startingCar` | PARAMETR | `CarModel` | model | Easy → Yaris, Medium → Corolla, Hard → Camry |
 | Model.swift | `Vehicle.startingFinancing` | PARAMETR | `VehicleFinancing` | forma | Easy → `owned`, Medium → `rental`, Hard → `loan` |
 | Model.swift | `Vehicle.monthlyInsuranceGrosz(for:)` | POCHODNA | `Int` | gr/okres | Deleguje do `startingFinancing.monthlyInsuranceGrosz(for:)` |
 | Model.swift | `Vehicle.serviceCostGrosz(for:)` | POCHODNA | `Int` | gr/serwis | Deleguje do `startingFinancing.serviceCostGrosz(for:)` |
 | Model.swift | `Vehicle.insuranceCost(for:days:period:offset:)` | POCHODNA | `Int` | gr | Deleguje do `startingFinancing.insuranceCost(for:days:period:offset:)` |
 | Model.swift | `Ride.carModel` | STAN | `CarModel` | model | kopia `Game.activeCar` przy tworzeniu oferty; wyznacza taryfę kursu bez nadpisywania historii po zmianie auta |
-| Model.swift | `Game.activeFinancing` | STAN | `VehicleFinancing` | forma | aktualna forma finansowania/posiadania; startowo `vehicle.startingFinancing`, przechodzi jednokierunkowo `.rental → .owned` po zakupie gotówkowym w Medium (brak odwrócenia) |
+| Model.swift | `Game.activeFinancing` | STAN | `VehicleFinancing` | forma | aktualna forma finansowania/posiadania; startowo `vehicle.startingFinancing`, przechodzi jednokierunkowo `.rental → .owned` po zakupie gotówkowym oraz `.loan → .owned` po całkowitej spłacie kredytu (nadpłatą lub ostatnią ratą) |
 | Model.swift | `Game.activeCar` | STAN | `CarModel` | model | aktualnie posiadany/używany model auta; startowo `vehicle.startingCar`, zmieniany wyłącznie atomowo przez `upgradeCar(to:)` |
 | Model.swift | `Game.monthlyCars` | STAN | `[CarModel]` | miesiące | 12-elementowa historia aktywnego modelu auta w każdym miesiącu gry (wcześniejsze miesiące niezmienne) |
 | Model.swift | `Game.monthlyFinancing` | STAN | `[VehicleFinancing]` | miesiące | 12-elementowa historia aktywnej formy finansowania/posiadania w każdym miesiącu gry (wcześniejsze miesiące niezmienne) |
@@ -559,10 +562,62 @@ Fikcyjne parametry wersji próbnej 0.31–0.33 PREVIEW do odbioru L0 (nie stanow
 | Results.swift | `Result.carHistory` | STAN | `[CarHistoryEntry]?` | historia | pełna historia aut w zapisie od 0.31 (ze zwrotami najmu w 0.33); `nil` przed 0.31 i w kontroli 0.24 |
 | Results.swift | `Result.carTransactions` | STAN | `[CarTransaction]?` | ledger | pełny atomowy ledger transakcji zwrotu najmu/sprzedaży i zakupu w zapisie od 0.31; `nil` przed 0.31 i w kontroli 0.24 |
 
+## Kredyt i wcześniejsza spłata
+
+Fikcyjne parametry wersji próbnej 0.34 PREVIEW do odbioru L0. Poziom trudności (`Easy`/`Medium`/`Hard`) ustala wyłącznie start (auto, finansowanie, niezmienną kategorię rankingu); po starcie obowiązują wspólne reguły zależne wyłącznie od `activeFinancing`, `activeCar` i `loanBalanceGrosz`. Startowy kapitał kredytu równa się cenie katalogowej auta na kredyt (Camry 95 000 PLN), rata miesięczna wynosi 2 000 PLN z jawnym uproszczeniem `0%` odsetek (parametr `Rules.loanInterestRatePercent` przygotowany pod przyszłe rozszerzenie) oraz ograniczeniem ostatniej raty do `min(saldo, rata)`. Przy zwykłej spłacie zachowany jest parytet do grosza z 0.33 (w tym przy ujemnej gotówce, bez kar i upadłości, z ratą obniżającą podstawę 12% podatku). Dobrowolna nadpłata kapitału na 1. dniu miesiąca przed startem zmiany/zamknięciem dnia (zablokowana przy `servicePending`/`isServiceToday` i po finale) jest księgowana poza podstawą podatku bez podwójnego pobrania; pełna spłata (nadpłatą lub ostatnią ratą) przełącza `activeFinancing = .owned`, kończy raty bez fikcyjnej sprzedaży/kupna i zachowuje przebieg, serwis, paliwo, taryfę, rating, historię, RNG oraz startową kategorię rankingu. Wartość auta netto (`carMarketValueGrosz − loanBalanceGrosz`, może być ujemna) jest obliczana i wyświetlana osobno poza gotówką i rankingiem.
+
+| Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
+|---|---|---|---|---|---|
+| Model.swift | `Rules.loanInterestRatePercent` | PARAMETR | `Int` | % | 0 → jawnie uproszczone oprocentowanie kredytu w 0.34 (parametr do przyszłego rozszerzenia, bez nowych odsetek na tym etapie) |
+| Model.swift | `Rules.parsePLNToGrosz(_:)` | POCHODNA | `Int?` | gr | dokładny parser kwoty PLN (do 2 miejsc po kropce/przecinku, bez arytmetyki zmiennoprzecinkowej i z ochroną przed przepełnieniem); odrzuca tekst, znaki, >2 cyfry po przecinku |
+| Model.swift | `Vehicle.startingLoanPrincipalGrosz` | POCHODNA | `Int` | gr | kapitał startowy kredytu wg startowego finansowania: `startingCar.catalogPriceGrosz` dla `.loan` (Hard Camry 9500000), `0` dla `.owned`/`.rental` |
+| Model.swift | `LoanPrepaymentBlock` | SYSTEMOWE | `enum` | blokada | powód blokady nadpłaty kredytu: `notAnnual`, `gameDone`, `noActiveLoan`, `servicePending`, `notMonthStart`, `noAvailableCash`, `nonPositiveAmount`, `exceedsAvailableCash(availableGrosz:)`, `exceedsLoanBalance(balanceGrosz:)` |
+| Model.swift | `Game.startingLoanPrincipalGrosz` | STAN | `Int` | gr | początkowy kapitał kredytu w roku gry (`9500000` dla Hard, `0` dla Easy/Medium oraz w kontroli 0.24) |
+| Model.swift | `Game.monthlyLoanInstallmentCapGrosz` | STAN | `[Int]` | gr/mies. | 12-elementowa tablica miesięcznych limitów regularnej raty (`min(saldoPoNadpłatachNaPoczątkuMiesiąca, 200000)` dla `.loan`, `0` dla `.owned`/`.rental`) |
+| Model.swift | `Game.loanTransactions` | STAN | `[LoanTransaction]` | ledger | chronologiczny rejestr wszystkich dobrowolnych nadpłat kapitału kredytu |
+| Model.swift | `Game.currentMonthLoanInstallmentCapGrosz` | POCHODNA | `Int` | gr/mies. | miesięczny limit regularnej raty bieżącego miesiąca (`monthlyLoanInstallmentCapGrosz[monthIndex]` dla aktywnego `.loan`, inaczej `0`) |
+| Model.swift | `Game.loanPrepaymentPaidGrosz` | POCHODNA | `Int` | gr | łączna suma dobrowolnych nadpłat kapitału w roku gry (0 w kontroli 0.24) |
+| Model.swift | `Game.loanInstallmentPaidGrosz` | POCHODNA | `Int` | gr | łączna suma spłaconych regularnych rat kapitałowych (zamknięte tygodnie `.loan` + narosłe dni bieżącego tygodnia; 0 w kontroli 0.24) |
+| Model.swift | `Game.loanPrincipalPaidGrosz` | POCHODNA | `Int` | gr | `loanInstallmentPaidGrosz + loanPrepaymentPaidGrosz` → łącznie spłacony kapitał |
+| Model.swift | `Game.loanBalanceGrosz` | POCHODNA | `Int` | gr | `max(0, startingLoanPrincipalGrosz − loanPrincipalPaidGrosz)` → bieżące faktyczne saldo zadłużenia (nigdy ujemne; 0 dla Easy/Medium, po pełnej spłacie i w kontroli 0.24) |
+| Model.swift | `Game.carMarketValueGrosz` | POCHODNA | `Int` | gr | dynamiczna wartość rynkowa aktywnego auta (`activeCar.resaleValueGrosz(atOdometerTenthsKm:)`) dla `.owned` i `.loan`, `0` dla `.rental` i kontroli 0.24 |
+| Model.swift | `Game.netCarValueGrosz` | POCHODNA | `Int` | gr | `carMarketValueGrosz − loanBalanceGrosz` dla `.owned` i `.loan` (może być ujemna, np. −19 000 PLN na starcie Hard), `0` dla `.rental` i kontroli 0.24; oddzielona od gotówki i rankingu |
+| Model.swift | `Game.loanPrepaymentWindowBlock` | POCHODNA | `LoanPrepaymentBlock?` | blokada | strukturalna blokada okna nadpłaty (tryb roczny, brak końca gry, aktywny kredyt z saldem > 0, brak `servicePending`/`isServiceToday`, 1. dzień miesiąca przed zmianą) |
+| Model.swift | `Game.loanPrepaymentBlock` | POCHODNA | `LoanPrepaymentBlock?` | blokada | ogólna blokada nadpłaty (okno + wymagana dodatnia gotówka rozporządzalna) |
+| Model.swift | `Game.loanPrepaymentBlock(amountGrosz:)` | POCHODNA | `LoanPrepaymentBlock?` | blokada | dokładna do grosza walidacja kwoty nadpłaty (`> 0`, `≤ disposableBalanceGrosz`, `≤ loanBalanceGrosz`) |
+| Model.swift | `Game.canPrepayLoan(amountGrosz:)` | POCHODNA | `Bool` | dostęp | `loanPrepaymentBlock(amountGrosz:) == nil` |
+| Model.swift | `Game.maxLoanPrepaymentGrosz` | POCHODNA | `Int` | gr | maksymalna dozwolona nadpłata w bieżącym momencie (`min(max(0, disposableBalanceGrosz), loanBalanceGrosz)` gdy okno otwarte, inaczej `0`) |
+| Model.swift | `Game.hasLoanPrepaymentAvailableNow` | POCHODNA | `Bool` | dostęp | `maxLoanPrepaymentGrosz > 0` |
+| Model.swift | `Game.prepayLoan(amountGrosz:)` | POCHODNA | `Bool` | transakcja | księguje `LoanTransaction` poza podstawą 12% podatku (bez podwójnego pobrania); przy wyzerowaniu salda natychmiast przełącza `activeFinancing = .owned`, zeruje przyszłe raty i zapisuje tydzień/miesiąc spłaty w `carHistory`; przy błędnej kwocie/blokadzie zwraca `false` bez mutacji |
+| Results.swift | `LoanTransaction.transactionId` | SYSTEMOWE | `Int` | klucz | 1-bazowy numer kolejny dobrowolnej nadpłaty kredytu |
+| Results.swift | `LoanTransaction.week` | STAN | `Int` | tydz. | tydzień nadpłaty (pierwszy tydzień miesiąca 1…48) |
+| Results.swift | `LoanTransaction.month` | STAN | `Int` | miesiąc | miesiąc nadpłaty (1…12) |
+| Results.swift | `LoanTransaction.day` | STAN | `Int` | dzień | indeks dnia nadpłaty (zawsze 0 — poniedziałek przed startem zmiany) |
+| Results.swift | `LoanTransaction.carModel` | STAN | `CarModel` | model | aktywny model auta objęty kredytem w momencie nadpłaty |
+| Results.swift | `LoanTransaction.amountGrosz` | STAN | `Int` | gr | dodatnia kwota dobrowolnej nadpłaty kapitału (`> 0`, `≤ cashBefore`, `≤ balanceBefore`) |
+| Results.swift | `LoanTransaction.signedCashFlowGrosz` | STAN | `Int` | gr | przepływ gotówki ze znakiem (`−amountGrosz`) |
+| Results.swift | `LoanTransaction.loanBalanceBeforeGrosz` | STAN | `Int` | gr | saldo kredytu bezpośrednio przed nadpłatą |
+| Results.swift | `LoanTransaction.loanBalanceAfterGrosz` | STAN | `Int` | gr | saldo kredytu bezpośrednio po nadpłacie (`≥ 0`) |
+| Results.swift | `LoanTransaction.cashBeforeTransactionGrosz` | STAN | `Int` | gr | gotówka rozporządzalna przed nadpłatą |
+| Results.swift | `LoanTransaction.cashAfterTransactionGrosz` | STAN | `Int` | gr | gotówka rozporządzalna po nadpłacie (`≥ 0`) |
+| Results.swift | `LoanTransaction.paidOffLoan` | STAN | `Bool` | flaga | `true`, jeśli dana nadpłata wyzerowała saldo kredytu i zakończyła finansowanie `.loan` |
+| Results.swift | `CarHistoryEntry.loanPaidOffAtWeek` | STAN | `Int?` | tydz. | tydzień całkowitej spłaty kredytu (nadpłatą na 1. dniu miesiąca lub ostatnią ratą na końcu miesiąca) w 0.34+; `nil` przed spłatą lub dla aut bez kredytu |
+| Results.swift | `CarHistoryEntry.loanPaidOffAtMonth` | STAN | `Int?` | miesiąc | miesiąc całkowitej spłaty kredytu w 0.34+; `nil` przed spłatą lub dla aut bez kredytu |
+| Results.swift | `Summary.loanPrepaymentGrosz` | POCHODNA | `Int?` | gr | suma dobrowolnych nadpłat kapitału kredytu w okresie od 0.34 (poza podstawą 12% podatku); `nil` przed 0.34 i w kontroli 0.24 |
+| Results.swift | `Summary.endLoanBalanceGrosz` | POCHODNA | `Int?` | gr | saldo zadłużenia kredytu na zamknięcie tygodnia, miesiąca lub roku w 0.34 (`≥ 0`); `nil` przed 0.34 i w kontroli 0.24 |
+| Results.swift | `Result.startingLoanPrincipalGrosz` | STAN | `Int?` | gr | początkowy kapitał kredytu w zapisie od 0.34 (`9500000` dla Hard, `0` dla Easy/Medium); `nil` przed 0.34 i w kontroli 0.24 |
+| Results.swift | `Result.loanInterestRatePercent` | STAN | `Int?` | % | oprocentowanie kredytu zastosowane w rozgrywce od 0.34 (`0`); `nil` przed 0.34 i w kontroli 0.24 |
+| Results.swift | `Result.loanInstallmentPaidGrosz` | STAN | `Int?` | gr | suma spłaconych regularnych rat kapitałowych w roku w zapisie od 0.34; `nil` przed 0.34 i w kontroli 0.24 |
+| Results.swift | `Result.loanPrepaymentPaidGrosz` | STAN | `Int?` | gr | suma dobrowolnych nadpłat kapitału w roku w zapisie od 0.34; `nil` przed 0.34 i w kontroli 0.24 |
+| Results.swift | `Result.loanBalanceGrosz` | STAN | `Int?` | gr | końcowe saldo kredytu w zapisie od 0.34 (`≥ 0`, równe `year.endLoanBalanceGrosz`); `nil` przed 0.34 i w kontroli 0.24 |
+| Results.swift | `Result.carMarketValueGrosz` | STAN | `Int?` | gr | końcowa dynamiczna wartość rynkowa aktywnego auta w zapisie od 0.34 (`0` dla najmu); `nil` przed 0.34 i w kontroli 0.24 |
+| Results.swift | `Result.netCarValueGrosz` | STAN | `Int?` | gr | końcowa wartość auta netto (`carMarketValueGrosz − loanBalanceGrosz`, może być ujemna) w zapisie od 0.34; `nil` przed 0.34 i w kontroli 0.24 |
+| Results.swift | `Result.loanTransactions` | STAN | `[LoanTransaction]?` | ledger | pełny chronologiczny rejestr dobrowolnych nadpłat kredytu w zapisie od 0.34; `nil` przed 0.34 i w kontroli 0.24 |
+
 ## Podsumowanie
 
-Liczba unikalnych pozycji — 431. Liczba kategorii — 17.
+Liczba unikalnych pozycji — 479. Liczba kategorii — 18.
 
-Ekonomia — 11, Koszty życia — 21, Czas i kalendarz — 13, Pogoda i prognoza — 16, Losowość i RNG — 6, Gracz i regeneracja — 9, Plan pracy — 15, Kursy i księgowość — 27, Wyniki i zapis — 64, Popyt i dopłata — 13, Rok gry i rozliczenia — 23, Ranking lokalny — 20, Podsumowanie dzienne — 13, Symulacja tygodnia (UI) — 17, Przebieg, zużycie i serwis — 34, Jakość i reputacja — 18, Rynek samochodów — 111.
+Ekonomia — 11, Koszty życia — 21, Czas i kalendarz — 13, Pogoda i prognoza — 16, Losowość i RNG — 6, Gracz i regeneracja — 9, Plan pracy — 15, Kursy i księgowość — 27, Wyniki i zapis — 64, Popyt i dopłata — 13, Rok gry i rozliczenia — 23, Ranking lokalny — 23, Podsumowanie dzienne — 13, Symulacja tygodnia (UI) — 17, Przebieg, zużycie i serwis — 34, Jakość i reputacja — 18, Rynek samochodów — 111, Kredyt i wcześniejsza spłata — 45.
 
-PARAMETR — 76, POCHODNA — 164, STAN — 138, SYSTEMOWE — 39, DANE ZEWNĘTRZNE — 1, ROZKŁAD / RNG — 13.
+PARAMETR — 77, POCHODNA — 182, STAN — 164, SYSTEMOWE — 42, DANE ZEWNĘTRZNE — 1, ROZKŁAD / RNG — 13.
