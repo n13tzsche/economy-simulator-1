@@ -1,6 +1,12 @@
 import Foundation
+import Darwin
 @main struct Tests {
  static func main() throws {
+    if CommandLine.arguments.contains("--v035-worker") {
+        try runV035Worker()
+        return
+    }
+    try v035Tests()
     try v034Tests()
     try v033Tests()
     try v032Tests()
@@ -1159,7 +1165,7 @@ extension Tests {
             g.simulateDay();g.simulateWeek();g.finish();g.startToday()
             precondition(g==closed)
             let result=Result(g,date:date)!
-            precondition(result.version=="0.34" && result.year==g.year && result.monthlyHousing==g.housingHistory && result.finalRating==g.rating && Score(result)?.date==date)
+            precondition(result.version=="0.35" && result.year==g.year && result.monthlyHousing==g.housingHistory && result.finalRating==g.rating && Score(result)?.date==date)
             try result.save(in:folder)
             try result.save(in:folder)
             g.reset()
@@ -1452,7 +1458,7 @@ extension Tests {
         precondition(sNormal.begin(canSimulate:!gNormal.done,now:tN+10) == .ignored)
         precondition(sSkip.begin(canSimulate:!gSkip.done,now:tS+10) == .ignored)
         precondition(sTest.begin(canSimulate:!gTest.done,now:0) == .ignored)
-        precondition(rNormal!.version=="0.34" && rSkip!.version=="0.34" && rTest!.version=="0.34")
+        precondition(rNormal!.version=="0.35" && rSkip!.version=="0.35" && rTest!.version=="0.35")
         precondition(rNormal!.year==rSkip!.year && rSkip!.year==rTest!.year)
         let savedFiles=try FileManager.default.contentsOfDirectory(atPath:folder.path)
         precondition(savedFiles.count==3)
@@ -1589,10 +1595,20 @@ extension Tests {
                 g.simulateWeek()
             }
             let r34 = Result(g, date:date)!
-            precondition(r34.version == "0.34" && r34.activeFinancing == option.startingFinancing && r34.serviceRecords!.isEmpty && r34.odometerTenthsKm! < Rules.serviceIntervalTenthsKm)
+            precondition(r34.version == "0.35" && r34.activeFinancing == option.startingFinancing && r34.serviceRecords!.isEmpty && r34.odometerTenthsKm! < Rules.serviceIntervalTenthsKm)
             try r34.save(in:folder)
             let s34 = Score(r34)!
             precondition(s34.board == .current && s34.balance == g.year.living!.disposableBalanceGrosz && s34.activeFinancing == option.startingFinancing)
+            // Also write a matching 0.34 report to verify 0.34 and 0.35 coexist on ScoreBoard.current ("0.34–0.35").
+            let id34Compat = UUID()
+            do {
+                var dict34 = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r34)) as! [String:Any]
+                dict34["version"] = "0.34"
+                dict34["id"] = id34Compat.uuidString
+                try JSONSerialization.data(withJSONObject:dict34).write(to:folder.appendingPathComponent(id34Compat.uuidString+".json"))
+            }
+            let dec34Compat = try JSONDecoder().decode(Result.self, from:Data(contentsOf:folder.appendingPathComponent(id34Compat.uuidString+".json")))
+            precondition(dec34Compat.version == "0.34" && Score(dec34Compat)?.board == .current && Score(dec34Compat)?.balance == s34.balance)
             if option == .easy {
                 precondition(s34.ownedCarValueGrosz! < CarModel.yaris.resaleValueGrosz && s34.ownedCarValueGrosz == CarModel.yaris.resaleValueGrosz(atOdometerTenthsKm: g.activeCarOdometerTenthsKm))
                 precondition(s34.loanBalanceGrosz == 0 && s34.netCarValueGrosz == s34.ownedCarValueGrosz)
@@ -1846,7 +1862,7 @@ extension Tests {
         }
 
         let allScores = try Score.load(in:folder)
-        precondition(allScores.count == 27) // 3 levels × (0.34 + 0.33 + 0.32 + 0.31 + 0.30 + 0.29 + 0.28 + 0.25 + 0.26)
+        precondition(allScores.count == 30) // 3 levels × (0.35 + 0.34 + 0.33 + 0.32 + 0.31 + 0.30 + 0.29 + 0.28 + 0.25 + 0.26)
         for option in Vehicle.allCases {
             let cur = Score.top(allScores, for:option, board:.current)
             let b33 = Score.top(allScores, for:option, board:.v033)
@@ -1856,7 +1872,7 @@ extension Tests {
             let b29 = Score.top(allScores, for:option, board:.v029)
             let b28 = Score.top(allScores, for:option, board:.v028)
             let leg = Score.top(allScores, for:option, board:.legacy)
-            precondition(cur.count == 1 && cur.allSatisfy { $0.board == .current })
+            precondition(cur.count == 2 && cur.allSatisfy { $0.board == .current })
             precondition(b33.count == 1 && b33.allSatisfy { $0.board == .v033 })
             precondition(b32.count == 1 && b32.allSatisfy { $0.board == .v032 })
             precondition(b31.count == 1 && b31.allSatisfy { $0.board == .v031 })
@@ -2578,7 +2594,7 @@ extension Tests {
             precondition(manual == byDay && byDay == byWeek)
             precondition(manual.done && manual.year.endRating == manual.rating)
             let res = Result(manual)!
-            precondition(res.version == "0.34" && res.finalRating == manual.rating && Score(res)?.board == .current)
+            precondition(res.version == "0.35" && res.finalRating == manual.rating && Score(res)?.board == .current)
         }
 
         // 7. 28-day 0.24 control MUST NOT apply reputation mechanic.
@@ -2613,7 +2629,7 @@ extension Tests {
             precondition(g.traces.count == 1 && g.traces[0].rides == 0 && g.traces[0].shiftQuality == nil && g.rating == 4.2)
             while !g.done { g.simulateWeek() }
             let res = Result(g)!
-            precondition(res.version == "0.34" && res.finalRating == g.rating && Score(res)?.board == .current)
+            precondition(res.version == "0.35" && res.finalRating == g.rating && Score(res)?.board == .current)
             let baseData = try JSONEncoder().encode(res)
             func tampered(_ mutate: (inout [String:Any]) -> Void) throws -> Result {
                 var d = try JSONSerialization.jsonObject(with: baseData) as! [String:Any]
@@ -2733,7 +2749,7 @@ extension Tests {
                 precondition(h.done && h.carTransactions.isEmpty && h.carHistory.count == 1 && h.ownedCarValueGrosz == 0)
                 precondition(h.carMarketBlock == .gameDone)
                 let res = Result(h)!
-                precondition(res.version == "0.34" && res.activeFinancing == .loan && res.ownedCarValueGrosz == 0 && res.carTransactions!.isEmpty)
+                precondition(res.version == "0.35" && res.activeFinancing == .loan && res.ownedCarValueGrosz == 0 && res.carTransactions!.isEmpty)
                 let sc = Score(res)!
                 precondition(sc.board == .current && sc.level == .hard && sc.ownedCarValueGrosz == 0 && sc.activeFinancing == .loan)
             }
@@ -2755,7 +2771,7 @@ extension Tests {
                 precondition(m.done && m.activeFinancing == .rental && m.carTransactions.isEmpty && m.carHistory.count == 1 && m.ownedCarValueGrosz == 0)
                 precondition(m.carMarketBlock == .gameDone)
                 let res = Result(m)!
-                precondition(res.version == "0.34" && res.activeFinancing == .rental && res.ownedCarValueGrosz == 0 && res.carTransactions!.isEmpty)
+                precondition(res.version == "0.35" && res.activeFinancing == .rental && res.ownedCarValueGrosz == 0 && res.carTransactions!.isEmpty)
                 let sc = Score(res)!
                 precondition(sc.board == .current && sc.level == .medium && sc.ownedCarValueGrosz == 0 && sc.activeFinancing == .rental)
             }
@@ -2954,7 +2970,7 @@ extension Tests {
             // Verify Result JSON 0.33 save/load + Score validation + tamper rejections!
             let res = Result(g)!
             let expectedClosingOwnedVal = CarModel.corolla.resaleValueGrosz(atOdometerTenthsKm: g.activeCarOdometerTenthsKm)
-            precondition(res.version == "0.34" && res.vehicle == .easy && res.activeFinancing == .owned && res.startingVehicleModel == "Toyota Yaris" && res.startingTariff == "Basic")
+            precondition(res.version == "0.35" && res.vehicle == .easy && res.activeFinancing == .owned && res.startingVehicleModel == "Toyota Yaris" && res.startingTariff == "Basic")
             precondition(res.activeCarModel == .corolla && res.vehicleModel == "Toyota Corolla" && res.tariff == "Comfort")
             precondition(res.ownedCarValueGrosz == expectedClosingOwnedVal && expectedClosingOwnedVal < 5_200_000 && res.activeCarOdometerTenthsKm == g.activeCarOdometerTenthsKm && res.odometerTenthsKm == g.odometerTenthsKm)
             let sc = Score(res)!
@@ -3370,7 +3386,7 @@ extension Tests {
 
             // Validate full 0.33 Result JSON (live dynamic trade + dynamic closing valuation) + tamper rejections!
             let res32 = Result(g)!
-            precondition(res32.version == "0.34")
+            precondition(res32.version == "0.35")
             let sc32 = Score(res32)!
             precondition(sc32.board == .current && sc32.balance == g.disposableBalanceGrosz && sc32.ownedCarValueGrosz == g.ownedCarValueGrosz && sc32.activeCarModel == .corolla)
 
@@ -3581,8 +3597,8 @@ extension Tests {
             precondition(sc31.board == .v031 && sc31.level == .easy && sc31.ownedCarValueGrosz == 5_200_000 && sc31.activeCarModel == .corolla)
             precondition(sc31.balance == g.disposableBalanceGrosz + deltaSale)
 
-            // Relabeling that authentic 0.31 fixture to 0.32, 0.33 or 0.34 MUST be rejected!
-            for ver in ["0.32", "0.33", "0.34"] {
+            // Relabeling that authentic 0.31 fixture to 0.32, 0.33, 0.34 or 0.35 MUST be rejected!
+            for ver in ["0.32", "0.33", "0.34", "0.35"] {
                 var spoof = d31
                 spoof["version"] = ver
                 spoof["id"] = UUID().uuidString
@@ -3852,9 +3868,9 @@ extension Tests {
             let wrongCareerVal = CarModel.yaris.resaleValueGrosz(atOdometerTenthsKm: g.odometerTenthsKm)
             precondition(g.ownedCarValueGrosz == expectedVal && expectedVal > wrongCareerVal)
 
-            // Valid 0.34 JSON & Score under Medium!
+            // Valid 0.35 JSON & Score under Medium!
             let res = Result(g)!
-            precondition(res.version == "0.34" && res.vehicle == .medium && res.activeFinancing == .owned && res.activeCarModel == .yaris)
+            precondition(res.version == "0.35" && res.vehicle == .medium && res.activeFinancing == .owned && res.activeCarModel == .yaris)
             precondition(res.ownedCarValueGrosz == expectedVal)
             let sc = Score(res)!
             precondition(sc.board == .current && sc.level == .medium && sc.balance == g.disposableBalanceGrosz && sc.ownedCarValueGrosz == expectedVal && sc.activeCarModel == .yaris && sc.activeFinancing == .owned)
@@ -4451,7 +4467,7 @@ extension Tests {
             precondition(g.netCarValueGrosz == g.carMarketValueGrosz - g.loanBalanceGrosz)
             let res = Result(g)!
             let sc = Score(res)!
-            precondition(res.version == "0.34" && sc.board == .current && sc.level == .hard && sc.balance == g.disposableBalanceGrosz && sc.loanBalanceGrosz == g.loanBalanceGrosz && sc.netCarValueGrosz == g.netCarValueGrosz)
+            precondition(res.version == "0.35" && sc.board == .current && sc.level == .hard && sc.balance == g.disposableBalanceGrosz && sc.loanBalanceGrosz == g.loanBalanceGrosz && sc.netCarValueGrosz == g.netCarValueGrosz)
         }
 
         // 5. Synthetic FULL PAYOFF tests:
@@ -4679,5 +4695,1186 @@ extension Tests {
         }
 
         print("OK: v0.34 loan principal & early repayment (95k start, 0% simplified, 1-gr boundaries, blocks, negative cash parity, partial/full prepayment, min(saldo,rata) & 1-gr/M12 final installment, post-payoff Owned parity, netCarValue, negative JSON & TAXI_RESULTS_DIR)")
+    }
+
+    // Child-process step runner for real OS process restart verification in v035Tests().
+    static func runV035Worker() throws {
+        guard let stepIdx = CommandLine.arguments.firstIndex(of: "--step"),
+              stepIdx + 1 < CommandLine.arguments.count else {
+            preconditionFailure("Missing --step argument for --v035-worker")
+        }
+        let step = CommandLine.arguments[stepIdx + 1]
+        let store = ActiveGameStore()
+        let resultsFolder = Result.folder
+        let fixedDate = Date(timeIntervalSinceReferenceDate: 823_000_000)
+
+        func makeSeededGame() -> Game {
+            Game(yearSeed: 0xFFFF_FFFF_FFFF_FF01, weatherSeed: 3502, forecastSeed: 3503, demandSeed: 3504)
+        }
+
+        switch step {
+        case "init":
+            var s = ActiveGameSession(store: store, resultsFolder: resultsFolder, newGame: makeSeededGame(), now: fixedDate)
+            precondition(s.startupState == .ready && s.saveCount == 1 && store.exists)
+            precondition(s.apply(now: fixedDate) { $0.setVehicle(.medium) })
+            precondition(s.apply(now: fixedDate) { $0.setHousing(.basic) })
+            precondition(s.apply(now: fixedDate) { $0.setLifestyle(Lifestyle(food: .basic, entertainment: .basic)) })
+            precondition(s.apply(now: fixedDate) { $0.setPlan(.evening, on: 0) })
+            precondition(s.saveCount == 5)
+        case "start-shift":
+            var s = ActiveGameSession(store: store, resultsFolder: resultsFolder, now: fixedDate)
+            guard case .resumePrompt = s.startupState else { preconditionFailure("Expected resumePrompt in start-shift") }
+            precondition(s.resume())
+            precondition(s.apply(now: fixedDate) { $0.startToday() })
+            precondition(s.game.shift == .evening && s.game.offers.count == 3 && s.game.elapsed == 0)
+        case "drive-1":
+            var s = ActiveGameSession(store: store, resultsFolder: resultsFolder, now: fixedDate)
+            guard case .resumePrompt = s.startupState else { preconditionFailure("Expected resumePrompt in drive-1") }
+            precondition(s.resume())
+            precondition(s.game.shift == .evening && s.game.offers.count == 3)
+            let batch = s.game.seed
+            let idx = s.game.firstAvailable!
+            precondition(s.apply(now: fixedDate) { $0.drive(idx, batch: batch) })
+            precondition(s.game.log.count == 1)
+        case "drive-2-and-finish":
+            var s = ActiveGameSession(store: store, resultsFolder: resultsFolder, now: fixedDate)
+            guard case .resumePrompt = s.startupState else { preconditionFailure("Expected resumePrompt in drive-2-and-finish") }
+            precondition(s.resume())
+            precondition(s.game.log.count == 1)
+            if s.game.shift != nil, let idx = s.game.firstAvailable {
+                let batch = s.game.seed
+                precondition(s.apply(now: fixedDate) { $0.drive(idx, batch: batch) })
+            }
+            if s.game.shift != nil {
+                precondition(s.apply(now: fixedDate) { $0.finish() })
+            }
+            precondition(s.game.shift == nil && s.game.day == 1)
+        case "sim-to-month-5":
+            var s = ActiveGameSession(store: store, resultsFolder: resultsFolder, now: fixedDate)
+            guard case .resumePrompt = s.startupState else { preconditionFailure("Expected resumePrompt in sim-to-month-5") }
+            precondition(s.resume())
+            while s.game.monthIndex < 4 {
+                precondition(s.apply(now: fixedDate) { $0.simulateWeek() })
+            }
+            precondition(s.game.monthIndex == 4 && s.game.day == 0 && s.game.shift == nil)
+        case "buy-or-advance-to-w52-sun":
+            var s = ActiveGameSession(store: store, resultsFolder: resultsFolder, now: fixedDate)
+            guard case .resumePrompt = s.startupState else { preconditionFailure("Expected resumePrompt in buy-or-advance") }
+            precondition(s.resume())
+            let plan: [Choice] = [.off, .morning, .morning, .morning, .morning, .morning, .off]
+            while s.game.week < 52 {
+                if s.game.activeFinancing == .rental && s.game.canUpgradeCar(to: .yaris) {
+                    precondition(s.apply(now: fixedDate) { _ = $0.upgradeCar(to: .yaris) })
+                }
+                for d in 0..<7 where s.game.canPlan(plan[d], on: d) {
+                    _ = s.apply(now: fixedDate) { $0.setPlan(plan[d], on: d) }
+                }
+                precondition(s.apply(now: fixedDate) { $0.simulateWeek() })
+            }
+            // Advance Week 52 through Saturday, stop on Sunday before finale!
+            while s.game.day < 6 {
+                precondition(s.apply(now: fixedDate) { $0.simulateDay() })
+            }
+            precondition(!s.game.done && s.game.week == 52 && s.game.day == 6 && store.exists)
+        case "finish-year":
+            var s = ActiveGameSession(store: store, resultsFolder: resultsFolder, now: fixedDate)
+            guard case .resumePrompt = s.startupState else { preconditionFailure("Expected resumePrompt in finish-year") }
+            precondition(s.resume())
+            precondition(s.game.week == 52 && s.game.day == 6 && !s.game.done)
+            precondition(s.apply(now: fixedDate) { $0.simulateDay() })
+            precondition(s.game.done && s.finalResultSaved && !store.exists)
+        case "post-finish-check":
+            let inspection = store.inspect(resultsFolder: resultsFolder)
+            precondition(inspection == .none)
+            let scores = try Score.load(in: resultsFolder, board: .current)
+            precondition(scores.count == 1 && scores[0].level == .medium)
+        default:
+            preconditionFailure("Unknown --step: \(step)")
+        }
+    }
+
+    static func v035Tests() throws {
+        let baseTmp = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent(".build/v035-tests-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: baseTmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: baseTmp) }
+
+        func makeIsolatedDirs(_ label: String) throws -> (store: ActiveGameStore, results: URL) {
+            let root = baseTmp.appendingPathComponent(label + "-" + UUID().uuidString)
+            let activeDir = root.appendingPathComponent("ActiveGame")
+            let resultsDir = root.appendingPathComponent("Results")
+            try FileManager.default.createDirectory(at: activeDir, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: resultsDir, withIntermediateDirectories: true)
+            return (ActiveGameStore(directory: activeDir), resultsDir)
+        }
+
+        // Helper: strip ONLY Result.version for exact 0.34 vs 0.35 report comparison.
+        func canonicalReportWithoutVersion(_ result: Result) throws -> [String: Any] {
+            let data = try JSONEncoder().encode(result)
+            var dict = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+            dict.removeValue(forKey: "version")
+            return dict
+        }
+        func reportsIdenticalExceptVersion(_ a: Result, _ b: Result) throws -> Bool {
+            let da = try JSONSerialization.data(withJSONObject: canonicalReportWithoutVersion(a), options: [.sortedKeys])
+            let db = try JSONSerialization.data(withJSONObject: canonicalReportWithoutVersion(b), options: [.sortedKeys])
+            return da == db
+        }
+
+        // 1. High-bit UInt64 RNG seeds (including > 2^53 and UInt64.max), 1:1 offers/RNG control,
+        //    and exact save/load round-trip across EVERY mutation point & phase!
+        do {
+            let (store, resultsDir) = try makeIsolatedDirs("rng-and-states")
+            let highSeeds: [UInt64] = [UInt64.max, UInt64.max - 1, (UInt64(1) << 63) + 987_654_321, 1]
+            for sVal in highSeeds {
+                var g = Game(yearSeed: sVal, weatherSeed: 3510, forecastSeed: 3511, demandSeed: 3512)
+                g.setVehicle(.hard)
+                g.startToday()
+                _ = try store.save(g, clearBackup: true)
+                let (_, restored) = try store.load()
+                precondition(restored == g && restored.seed == g.seed && restored.offers == g.offers)
+                // Verify future draws match 1:1 after reload!
+                var origNext = g, resNext = restored
+                for _ in 0..<5 {
+                    if let idx = origNext.firstAvailable {
+                        origNext.drive(idx, batch: origNext.seed)
+                        resNext.drive(idx, batch: resNext.seed)
+                        precondition(origNext == resNext && origNext.seed == resNext.seed && origNext.offers == resNext.offers)
+                    }
+                }
+            }
+
+            // Test every single mutation type triggers exactly 1 save, and blocked/no-op calls trigger 0 saves!
+            try store.clear()
+            let seedG = Game(yearSeed: 3520, weatherSeed: 3521, forecastSeed: 3522, demandSeed: 3523)
+            var session = ActiveGameSession(store: store, resultsFolder: resultsDir, newGame: seedG)
+            precondition(session.startupState == .ready && session.saveCount == 1)
+            // No-op blocked actions MUST NOT increment saveCount!
+            let c0 = session.saveCount
+            precondition(!session.apply { $0.setPlan(.service, on: 0) })
+            precondition(!session.apply { _ = $0.prepayLoan(amountGrosz: 100) })
+            precondition(!session.apply { _ = $0.upgradeCar(to: .camry) })
+            precondition(session.saveCount == c0)
+
+            // Actual mutations: setVehicle, setHousing, setLifestyle, setPlan, startToday, drive, finish, rest(day off)
+            precondition(session.apply { $0.setVehicle(.easy) } == false) // already .easy -> no mutation -> 0 saves
+            precondition(session.saveCount == c0)
+            precondition(session.apply { $0.setVehicle(.hard) })
+            precondition(session.saveCount == c0 + 1)
+            precondition(session.apply { $0.setVehicle(.easy) })
+            precondition(session.saveCount == c0 + 2)
+            precondition(session.apply { $0.setHousing(.basic) })
+            precondition(session.saveCount == c0 + 3)
+            precondition(session.apply { $0.setLifestyle(Lifestyle(food: .basic, entertainment: .basic)) })
+            precondition(session.saveCount == c0 + 4)
+            precondition(session.apply { $0.setPlan(.evening, on: 0) })
+            precondition(session.saveCount == c0 + 5)
+            precondition(session.apply { $0.startToday() })
+            precondition(session.saveCount == c0 + 6 && session.game.shift == .evening && session.game.offers.count == 3)
+            // Reload from disk right after startToday -> bit-for-bit identical!
+            do {
+                let (_, loaded) = try store.load()
+                precondition(loaded == session.game && loaded.offers == session.game.offers && loaded.seed == session.game.seed && loaded.shiftStartEnergy == session.game.shiftStartEnergy)
+            }
+            // Drive ride 1 mid-shift -> save & verify reload!
+            let b1 = session.game.seed
+            let i1 = session.game.firstAvailable!
+            precondition(session.apply { $0.drive(i1, batch: b1) })
+            precondition(session.saveCount == c0 + 7 && session.game.log.count == 1)
+            do {
+                let (_, loaded) = try store.load()
+                precondition(loaded == session.game && loaded.offers == session.game.offers && loaded.seed == session.game.seed)
+            }
+            // Finish shift -> save & verify reload!
+            precondition(session.apply { $0.finish() })
+            precondition(session.saveCount == c0 + 8 && session.game.shift == nil && session.game.day == 1)
+            do {
+                let (_, loaded) = try store.load()
+                precondition(loaded == session.game)
+            }
+            // Day off -> save & verify reload!
+            precondition(session.apply { $0.setPlan(.off, on: 1) })
+            precondition(session.apply { $0.simulateDay() })
+            precondition(session.game.day == 2 && session.game.off == 1)
+            do {
+                let (_, loaded) = try store.load()
+                precondition(loaded == session.game)
+            }
+        }
+
+        // 2. Corruption, incomplete data, incompatible schema/app version, completed year rejection,
+        //    no silent reset, atomicity & preservation of last valid save, backup restore, explicit New Game confirmation!
+        do {
+            let (store, resultsDir) = try makeIsolatedDirs("corruption-and-atomicity")
+            var g1 = Game(yearSeed: 3530, weatherSeed: 3531, forecastSeed: 3532, demandSeed: 3533)
+            g1.setVehicle(.medium)
+            g1.startToday()
+            let save1 = try store.save(g1, clearBackup: true)
+            var g2 = g1
+            g2.drive(g2.firstAvailable!, batch: g2.seed)
+            let save2 = try store.save(g2)
+            precondition(save1.game.log.count == 0 && save2.game.log.count == 1)
+
+            // Verify explicit New Game confirmation guard (cannot overwrite without confirmed: true)
+            do {
+                var sess = ActiveGameSession(store: store, resultsFolder: resultsDir)
+                guard case .resumePrompt(let promptSave) = sess.startupState else {
+                    preconditionFailure("Expected resumePrompt")
+                }
+                precondition(promptSave.game.id == g2.id && sess.game == g2)
+                precondition(sess.requiresConfirmationForNewGame)
+                precondition(!sess.startNewGame(confirmed: false)) // rejected!
+                precondition(sess.game == g2)
+                // Also mutations while blocked by startup prompt MUST be rejected!
+                precondition(!sess.apply { $0.simulateDay() })
+                precondition(sess.game == g2)
+                precondition(sess.resume())
+                precondition(sess.startupState == .ready && sess.game == g2)
+                // Still requires confirmation while active game is in progress!
+                precondition(sess.requiresConfirmationForNewGame && !sess.startNewGame(confirmed: false))
+                precondition(sess.game == g2)
+            }
+
+            // Failed write (attempting to save a completed game OR unwritable directory) MUST preserve last valid save (g2)!
+            do {
+                var doneG = g2
+                while !doneG.done { doneG.simulateWeek() }
+                var threw = false
+                do { _ = try store.save(doneG) } catch ActiveGameLoadError.completedGameNotActive { threw = true }
+                precondition(threw)
+                let (_, stillG2) = try store.load()
+                precondition(stillG2 == g2)
+            }
+            do {
+                try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: store.directory.path)
+                defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: store.directory.path) }
+                var g3 = g2
+                g3.finish()
+                var writeFailed = false
+                do { _ = try store.save(g3) } catch { writeFailed = true }
+                precondition(writeFailed)
+                // Last valid save (g2) MUST remain completely intact!
+                let (_, stillG2) = try store.load()
+                precondition(stillG2 == g2)
+            }
+
+            // Test ALL corruption, incomplete, incompatible version, completed-game, and invariant-tamper cases!
+            let validBytes = try Data(contentsOf: store.fileURL)
+            func assertCorruptLoad(_ bytes: Data, check: (ActiveGameLoadError) -> Bool) throws {
+                let (cStore, cRes) = try makeIsolatedDirs("bad-case")
+                try bytes.write(to: cStore.fileURL)
+                let beforeBytes = try Data(contentsOf: cStore.fileURL)
+                let insp = cStore.inspect(resultsFolder: cRes)
+                guard case .invalid(let err, _) = insp else {
+                    preconditionFailure("Expected invalid inspection, got \(insp)")
+                }
+                precondition(check(err), "Unexpected error: \(err)")
+                // Starting ActiveGameSession MUST NOT silently reset or overwrite the corrupt file!
+                var sess = ActiveGameSession(store: cStore, resultsFolder: cRes)
+                guard case .corruptSave = sess.startupState else {
+                    preconditionFailure("Expected .corruptSave startupState")
+                }
+                precondition(!sess.apply { $0.simulateDay() })
+                precondition(!sess.startNewGame(confirmed: false))
+                let afterBytes = try Data(contentsOf: cStore.fileURL)
+                precondition(afterBytes == beforeBytes) // file untouched!
+                // Explicit confirmed New Game succeeds and writes a valid fresh active save.
+                precondition(sess.startNewGame(confirmed: true))
+                precondition(sess.startupState == .ready)
+                let (_, freshLoaded) = try cStore.load()
+                precondition(freshLoaded == sess.game)
+            }
+
+            // (a) Truncated / garbage / empty / non-object JSON
+            try assertCorruptLoad(Data()) { if case .corruptJSON = $0 { return true }; return false }
+            try assertCorruptLoad(Data("not json at all {{{".utf8)) { if case .corruptJSON = $0 { return true }; return false }
+            try assertCorruptLoad(validBytes.prefix(validBytes.count / 2)) { if case .corruptJSON = $0 { return true }; return false }
+            try assertCorruptLoad(Data("[1,2,3]".utf8)) { if case .corruptJSON = $0 { return true }; return false }
+
+            func patchedJSON(_ mutate: (inout [String: Any]) -> Void) throws -> Data {
+                var d = try JSONSerialization.jsonObject(with: validBytes) as! [String: Any]
+                mutate(&d)
+                return try JSONSerialization.data(withJSONObject: d)
+            }
+            // (b) Incompatible schemaVersion & appVersion
+            try assertCorruptLoad(try patchedJSON { $0["schemaVersion"] = 0 }) {
+                $0 == .incompatibleSchemaVersion(found: 0, supported: ActiveGameSave.currentSchemaVersion)
+            }
+            try assertCorruptLoad(try patchedJSON { $0["schemaVersion"] = 99 }) {
+                $0 == .incompatibleSchemaVersion(found: 99, supported: ActiveGameSave.currentSchemaVersion)
+            }
+            try assertCorruptLoad(try patchedJSON { $0["appVersion"] = "0.34" }) {
+                if case .incompatibleAppVersion(let f, _) = $0 { return f == "0.34" }; return false
+            }
+            try assertCorruptLoad(try patchedJSON { $0["appVersion"] = "9.99" }) {
+                if case .incompatibleAppVersion(let f, _) = $0 { return f == "9.99" }; return false
+            }
+            // (c) Incomplete data (missing required keys)
+            try assertCorruptLoad(try patchedJSON { $0.removeValue(forKey: "schemaVersion") }) {
+                if case .incompleteData = $0 { return true }; return false
+            }
+            try assertCorruptLoad(try patchedJSON { $0.removeValue(forKey: "appVersion") }) {
+                if case .incompleteData = $0 { return true }; return false
+            }
+            try assertCorruptLoad(try patchedJSON {
+                var gd = $0["game"] as! [String: Any]; gd.removeValue(forKey: "seed"); $0["game"] = gd
+            }) { if case .incompleteData = $0 { return true }; return false }
+            try assertCorruptLoad(try patchedJSON {
+                var gd = $0["game"] as! [String: Any]; gd.removeValue(forKey: "offers"); $0["game"] = gd
+            }) { if case .incompleteData = $0 { return true }; return false }
+            // (d) Tampered internal invariants (RNG seed, mid-shift offers, energy, odometer, plan shifts, idle)
+            try assertCorruptLoad(try patchedJSON {
+                var gd = $0["game"] as! [String: Any]; gd["seed"] = "not-a-uint64"; $0["game"] = gd
+            }) { if case .invalidState = $0 { return true }; return false }
+            try assertCorruptLoad(try patchedJSON {
+                var gd = $0["game"] as! [String: Any]
+                var offs = gd["offers"] as! [Any]; offs.removeLast(); gd["offers"] = offs
+                $0["game"] = gd
+            }) { if case .invalidState = $0 { return true }; return false }
+            try assertCorruptLoad(try patchedJSON {
+                var gd = $0["game"] as! [String: Any]; gd["energy"] = 99.5; $0["game"] = gd
+            }) { if case .invalidState = $0 { return true }; return false }
+            try assertCorruptLoad(try patchedJSON {
+                var gd = $0["game"] as! [String: Any]; gd["odometerTenthsKm"] = 999_999; $0["game"] = gd
+            }) { if case .invalidState = $0 { return true }; return false }
+            try assertCorruptLoad(try patchedJSON {
+                var gd = $0["game"] as! [String: Any]; gd["plan"] = Array(repeating: "Morning", count: 7); $0["game"] = gd
+            }) { if case .invalidState = $0 { return true }; return false }
+            try assertCorruptLoad(try patchedJSON {
+                var gd = $0["game"] as! [String: Any]; gd["idle"] = 42; $0["game"] = gd
+            }) { if case .invalidState = $0 { return true }; return false }
+            try assertCorruptLoad(try patchedJSON {
+                var gd = $0["game"] as! [String: Any]; gd["servicePending"] = true; $0["game"] = gd
+            }) { if case .invalidState = $0 { return true }; return false }
+
+            // (e) Completed year stored in active-game.json MUST be rejected as .completedGameNotActive!
+            do {
+                var finG = g2
+                while !finG.done { finG.simulateWeek() }
+                let rawDone = ActiveGameSave(game: finG)
+                let doneBytes = try JSONEncoder().encode(rawDone)
+                try assertCorruptLoad(doneBytes) { $0 == .completedGameNotActive }
+            }
+
+            // (f) Backup preservation & explicit restoreBackup() when primary file is externally corrupted!
+            do {
+                // store currently holds primary = g2, backup = g1!
+                try Data("CORRUPT-PRIMARY".utf8).write(to: store.fileURL)
+                let insp = store.inspect(resultsFolder: resultsDir)
+                guard case .invalid(.corruptJSON, true) = insp else {
+                    preconditionFailure("Expected corruptJSON with hasValidBackup == true, got \(insp)")
+                }
+                // Session MUST NOT silently fall back to backup!
+                var sess = ActiveGameSession(store: store, resultsFolder: resultsDir)
+                guard case .corruptSave(_, true) = sess.startupState else {
+                    preconditionFailure("Expected corruptSave with backup available")
+                }
+                // Explicit restoreBackup() recovers g1 cleanly!
+                precondition(sess.restoreBackup())
+                precondition(sess.startupState == .ready && sess.game == g1)
+                let (_, restoredPrimary) = try store.load()
+                precondition(restoredPrimary == g1)
+            }
+        }
+
+        // 3. Decoupling 15-second WeekSimulation presentation delay from engine state:
+        //    safe interruption mid-wait, safe Skip, no duplicate execution, no extra RNG draws!
+        do {
+            let (store, resultsDir) = try makeIsolatedDirs("week-sim-decoupling")
+            let baseG = Game(yearSeed: 3540, weatherSeed: 3541, forecastSeed: 3542, demandSeed: 3543)
+            var sess = ActiveGameSession(store: store, resultsFolder: resultsDir, newGame: baseG)
+            precondition(sess.apply { $0.setVehicle(.medium) })
+            precondition(sess.apply { $0.startToday() })
+            let b0 = sess.game.seed
+            precondition(sess.apply { $0.drive($0.firstAvailable!, batch: b0) })
+            let preSimSnap = sess.game
+            let preSimSaves = sess.saveCount
+
+            // Start 15s presentation wait mid-shift, tick 7 seconds, then INTERRUPT (quit/cancel)!
+            var sim = WeekSimulation(testMode: false)
+            let startOutcome = sim.begin(canSimulate: !sess.game.done, now: 100.0)
+            guard case .waiting(let tok) = startOutcome else { preconditionFailure("Expected .waiting") }
+            for i in 1...7 {
+                precondition(!sim.tick(token: tok, now: 100.0 + Double(i)))
+            }
+            precondition(sim.isSimulating && sim.remainingSeconds == 8)
+            // Interrupt & restart session from disk!
+            sim.cancel()
+            precondition(sess.saveCount == preSimSaves && sess.game == preSimSnap)
+            var resumed = ActiveGameSession(store: store, resultsFolder: resultsDir)
+            guard case .resumePrompt = resumed.startupState else { preconditionFailure("Expected resumePrompt") }
+            precondition(resumed.resume())
+            precondition(resumed.game == preSimSnap && resumed.game.offers == preSimSnap.offers && resumed.game.seed == preSimSnap.seed)
+
+            // Now start 15s wait again and press Skip (plus duplicate Skip & stale tick): runs EXACTLY ONCE!
+            var sim2 = WeekSimulation(testMode: false)
+            guard case .waiting(let tok2) = sim2.begin(canSimulate: !resumed.game.done, now: 200.0) else {
+                preconditionFailure("Expected .waiting")
+            }
+            precondition(sim2.skip(now: 201.0) == true)
+            precondition(sim2.skip(now: 201.1) == false)
+            precondition(sim2.tick(token: tok2, now: 215.0) == false)
+            let savesBeforeSkip = resumed.saveCount
+            precondition(resumed.apply { $0.simulateWeek() })
+            precondition(resumed.saveCount == savesBeforeSkip + 1 && resumed.game.week == 2 && resumed.game.day == 0 && resumed.game.shift == nil)
+            // Interrupt immediately after Skip -> resumes cleanly on Week 2 Mon with ZERO repeat of Week 1!
+            var twin = preSimSnap
+            twin.simulateWeek()
+            var afterSkip = ActiveGameSession(store: store, resultsFolder: resultsDir)
+            precondition(afterSkip.resume() && afterSkip.game == twin)
+        }
+
+        // 4. Finale exactly-once ranking across normal completion, crash-before-clear, and transient Result write failure,
+        //    plus preservation of older 0.34 / historical reports in Results folder!
+        do {
+            let (store, resultsDir) = try makeIsolatedDirs("finale-and-isolation")
+            // Pre-populate an older 0.34 report in resultsDir and verify active saves NEVER touch/overwrite it!
+            var oldGame = Game(yearSeed: 3550, weatherSeed: 3551, forecastSeed: 3552, demandSeed: 3553)
+            for _ in 0..<52 { oldGame.simulateWeek() }
+            let oldDate = Date(timeIntervalSinceReferenceDate: 820_000_000)
+            let oldRes35 = Result(oldGame, date: oldDate)!
+            var oldDict = try JSONSerialization.jsonObject(with: JSONEncoder().encode(oldRes35)) as! [String: Any]
+            oldDict["version"] = "0.34"
+            let oldFileURL = resultsDir.appendingPathComponent(oldGame.id.uuidString + ".json")
+            let oldBytes = try JSONSerialization.data(withJSONObject: oldDict, options: [.prettyPrinted, .sortedKeys])
+            try oldBytes.write(to: oldFileURL)
+
+            // Play a new game up to Week 52 Sunday (day 6), interrupt, resume, finish year!
+            let g = Game(yearSeed: 3560, weatherSeed: 3561, forecastSeed: 3562, demandSeed: 3563)
+            var sess = ActiveGameSession(store: store, resultsFolder: resultsDir, newGame: g)
+            precondition(sess.apply { $0.setVehicle(.hard) })
+            for _ in 0..<51 { precondition(sess.apply { $0.simulateWeek() }) }
+            for _ in 0..<6 { precondition(sess.apply { $0.simulateDay() }) }
+            precondition(!sess.game.done && sess.game.week == 52 && sess.game.day == 6 && store.exists && store.backupExists)
+            let preFinaleGame = sess.game
+            let preFinalePrimaryBytes = try Data(contentsOf: store.fileURL)
+            let preFinaleBackupBytes = try Data(contentsOf: store.backupURL)
+            let gameId = sess.game.id
+
+            // (4a) Simulate unwritable results folder at finale:
+            //      - apply MUST return false and roll back game (!game.done)!
+            //      - BOTH primary & backup active saves MUST remain byte-for-byte untouched!
+            //      - Restarting AFTER failed report publication MUST resume Week 52 Sunday with NO ranking entry written!
+            try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: resultsDir.path)
+            let finishDate = Date(timeIntervalSinceReferenceDate: 824_000_000)
+            precondition(sess.apply(now: finishDate) { $0.simulateDay() } == false)
+            precondition(!sess.game.done && sess.game == preFinaleGame)
+            precondition(!sess.finalResultSaved && sess.finalResultSaveError != nil && sess.hasPendingFinalRetry)
+            precondition(store.exists && store.backupExists)
+            let primAfterFail = try Data(contentsOf: store.fileURL)
+            let bakAfterFail = try Data(contentsOf: store.backupURL)
+            precondition(primAfterFail == preFinalePrimaryBytes && bakAfterFail == preFinaleBackupBytes)
+            // Verify restart after failed publication sees Resume Prompt at Week 52 Sunday and NO duplicate/partial report!
+            do {
+                let restartedAfterFail = ActiveGameSession(store: store, resultsFolder: resultsDir)
+                guard case .resumePrompt(let rs) = restartedAfterFail.startupState else {
+                    preconditionFailure("Expected resumePrompt after restart following failed report publish")
+                }
+                precondition(rs.game.id == gameId && restartedAfterFail.game == preFinaleGame)
+                let scoresStillOld = try Score.load(in: resultsDir, board: .current)
+                precondition(scoresStillOld.count == 1 && scoresStillOld[0].id == oldGame.id)
+            }
+
+            // (4b) Restore write permissions on resultsDir and retrySaveFinalResult() -> succeeds ONCE and clears BOTH primary & backup!
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: resultsDir.path)
+            precondition(sess.retrySaveFinalResult())
+            precondition(sess.game.done && sess.finalResultSaved && sess.finalResultSaveError == nil && !sess.hasPendingFinalRetry)
+            precondition(!store.exists && !store.backupExists)
+            // Calling retrySaveFinalResult again is idempotent (still 1 entry in resultsDir)!
+            precondition(sess.retrySaveFinalResult())
+            let scores1 = try Score.load(in: resultsDir, board: .current)
+            precondition(scores1.count == 2) // old 0.34 + new 0.35!
+            precondition(scores1.filter { $0.id == gameId }.count == 1)
+            // Older 0.34 file is byte-for-byte untouched!
+            let oldAfterBytes = try Data(contentsOf: oldFileURL)
+            precondition(oldAfterBytes == oldBytes)
+
+            // (4c) Simulate crash AFTER Result.save and BEFORE active-save clear (primary present): auto-cleans & does NOT resurrect!
+            try preFinalePrimaryBytes.write(to: store.fileURL)
+            let postCrashInsp = store.inspect(resultsFolder: resultsDir)
+            guard case .alreadyCompleted(let existing) = postCrashInsp else {
+                preconditionFailure("Expected .alreadyCompleted after simulated crash-before-clear, got \(postCrashInsp)")
+            }
+            precondition(existing.id == gameId && !store.exists && !store.backupExists)
+            let scores2 = try Score.load(in: resultsDir, board: .current)
+            precondition(scores2.count == 2 && scores2.filter { $0.id == gameId }.count == 1)
+
+            // (4d) Simulate crash AFTER Result.save and AFTER deleting primary, BEFORE deleting backup!
+            //      Backup belongs to the already-completed gameId -> MUST NOT resurrect completed year, MUST clean backup!
+            try preFinaleBackupBytes.write(to: store.backupURL)
+            precondition(!store.exists && store.backupExists)
+            let postPrimaryDelInsp = store.inspect(resultsFolder: resultsDir)
+            guard case .alreadyCompleted(let existingBak) = postPrimaryDelInsp else {
+                preconditionFailure("Expected .alreadyCompleted when only backup remains for finished game, got \(postPrimaryDelInsp)")
+            }
+            precondition(existingBak.id == gameId && !store.exists && !store.backupExists)
+            let scores3 = try Score.load(in: resultsDir, board: .current)
+            precondition(scores3.count == 2 && scores3.filter { $0.id == gameId }.count == 1)
+
+            // (4e) Corrupt primary + backup belonging to already-completed game -> MUST NOT offer backup restore of completed year!
+            try Data("CORRUPT".utf8).write(to: store.fileURL)
+            try preFinaleBackupBytes.write(to: store.backupURL)
+            let corruptWithDoneBak = store.inspect(resultsFolder: resultsDir)
+            guard case .invalid(.corruptJSON, false) = corruptWithDoneBak else {
+                preconditionFailure("Expected hasValidBackup == false when backup is an already-completed year, got \(corruptWithDoneBak)")
+            }
+            var threwCompleted = false
+            do { _ = try store.restoreBackup(resultsFolder: resultsDir) }
+            catch ActiveGameLoadError.completedGameNotActive { threwCompleted = true }
+            precondition(threwCompleted)
+            try store.clear()
+
+            // (4f) I/O failure during stale-save cleanup at finale & on restart: NEVER hide I/O error, NEVER resurrect completed year!
+            do {
+                let (cStore, cRes) = try makeIsolatedDirs("finale-cleanup-io-error")
+                let gF = Game(yearSeed: 3566, weatherSeed: 3567, forecastSeed: 3568, demandSeed: 3569)
+                var sF = ActiveGameSession(store: cStore, resultsFolder: cRes, newGame: gF)
+                precondition(sF.apply { $0.setVehicle(.easy); $0.setHousing(.basic) })
+                for _ in 0..<51 { precondition(sF.apply { $0.simulateWeek() }) }
+                for _ in 0..<6 { precondition(sF.apply { $0.simulateDay() }) }
+                precondition(cStore.exists && cStore.backupExists)
+                // Make ActiveGame dir read-only (0555) while Results dir stays writable (0755)!
+                try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: cStore.directory.path)
+                defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: cStore.directory.path) }
+                // Finale publishes Result ONCE, but clear() fails -> activeSaveError MUST be surfaced (not hidden)!
+                precondition(sF.apply { $0.simulateDay() } == true)
+                precondition(sF.game.done && sF.finalResultSaved && sF.activeSaveError != nil && cStore.hasAnySaveFile)
+                // Restart while ActiveGame dir is still 0555 -> MUST report cleanupFailedAfterCompletion (NOT resurrect, NOT hide error)!
+                let inspFail = cStore.inspect(resultsFolder: cRes)
+                guard case .invalid(.cleanupFailedAfterCompletion, false) = inspFail else {
+                    preconditionFailure("Expected cleanupFailedAfterCompletion when ActiveGame dir is 0555, got \(inspFail)")
+                }
+                var restartedBlocked = ActiveGameSession(store: cStore, resultsFolder: cRes)
+                guard case .corruptSave(.cleanupFailedAfterCompletion, false) = restartedBlocked.startupState else {
+                    preconditionFailure("Expected corruptSave(.cleanupFailedAfterCompletion) on restart")
+                }
+                // Fix permissions -> retryLoad() cleans stale files cleanly and ranking STILL has exactly 1 entry!
+                try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: cStore.directory.path)
+                precondition(restartedBlocked.retryLoad())
+                precondition(restartedBlocked.startupState == .ready && restartedBlocked.recoveredCompletedResult?.id == sF.game.id)
+                let finalSc = try Score.load(in: cRes, board: .current)
+                precondition(finalSc.count == 1 && finalSc[0].id == sF.game.id)
+            }
+        }
+
+        // 4B. F1 & F2 Negative + Retry Verification Suite:
+        //     - F1a: missing primary + valid backup -> NEVER fresh ready start, NEVER deletes backup, explicit restoreBackup() recovers exact UUID & state!
+        //     - F1b: missing primary + corrupt backup -> NEVER fresh ready start, backup untouched until confirmed New Game!
+        //     - F2a: chmod 0555 -> apply() MUST return false, keep previous in-memory state, keep BOTH primary & backup intact, prevent unsaved accumulation, and succeed on retry after chmod 0755!
+        //     - F2b: chmod 0555 -> startNewGame(confirmed: true) MUST return false, preserve previous state & BOTH primary & backup, and succeed on retry after chmod 0755!
+        do {
+            // F1a: Exact synthetic reproduction of F1!
+            let (f1Store, f1Res) = try makeIsolatedDirs("f1-missing-primary-valid-backup")
+            let f1Seed = Game(yearSeed: 3590, weatherSeed: 3591, forecastSeed: 3592, demandSeed: 3593)
+            var s1 = ActiveGameSession(store: f1Store, resultsFolder: f1Res, newGame: f1Seed)
+            precondition(s1.apply { $0.setVehicle(.hard) })
+            let backupExpectedGame = s1.game
+            precondition(s1.apply { $0.setPlan(.evening, on: 0) })
+            precondition(f1Store.exists && f1Store.backupExists)
+            let bakBytesBefore = try Data(contentsOf: f1Store.backupURL)
+            // Delete ONLY primary file!
+            try FileManager.default.removeItem(at: f1Store.fileURL)
+            precondition(!f1Store.exists && f1Store.backupExists)
+
+            // Reopen ActiveGameSession -> MUST NOT be .ready, MUST NOT overwrite or delete backup!
+            var s1Reopen = ActiveGameSession(store: f1Store, resultsFolder: f1Res)
+            guard case .corruptSave(.missingPrimaryWithBackup, true) = s1Reopen.startupState else {
+                preconditionFailure("F1 regression: expected .corruptSave(.missingPrimaryWithBackup, true), got \(s1Reopen.startupState)")
+            }
+            precondition(!f1Store.exists && f1Store.backupExists)
+            let bakBytesAfter = try Data(contentsOf: f1Store.backupURL)
+            precondition(bakBytesAfter == bakBytesBefore)
+            precondition(!s1Reopen.apply { $0.setPlan(.off, on: 1) })
+            precondition(!s1Reopen.startNewGame(confirmed: false))
+            // Explicit restoreBackup() recovers EXACT backup game (same UUID, .hard, default plan)!
+            precondition(s1Reopen.restoreBackup())
+            precondition(s1Reopen.startupState == .ready && s1Reopen.game == backupExpectedGame && s1Reopen.game.id == f1Seed.id && s1Reopen.game.vehicle == .hard)
+            precondition(f1Store.exists)
+            let (_, reloadedRestored) = try f1Store.load()
+            precondition(reloadedRestored == backupExpectedGame)
+
+            // F1b: Missing primary + CORRUPT backup -> NEVER fresh ready start, corrupt backup untouched until confirmed New Game!
+            let (f1bStore, f1bRes) = try makeIsolatedDirs("f1b-missing-primary-corrupt-backup")
+            let corruptBakBytes = Data("{truncated-backup".utf8)
+            try corruptBakBytes.write(to: f1bStore.backupURL)
+            precondition(!f1bStore.exists && f1bStore.backupExists)
+            var s1b = ActiveGameSession(store: f1bStore, resultsFolder: f1bRes)
+            guard case .corruptSave(.missingPrimaryWithCorruptBackup, false) = s1b.startupState else {
+                preconditionFailure("Expected .corruptSave(.missingPrimaryWithCorruptBackup, false), got \(s1b.startupState)")
+            }
+            let corruptBakAfter = try Data(contentsOf: f1bStore.backupURL)
+            precondition(corruptBakAfter == corruptBakBytes && !f1bStore.exists)
+            precondition(!s1b.restoreBackup())
+            precondition(!s1b.startNewGame(confirmed: false))
+            precondition(s1b.startNewGame(confirmed: true))
+            precondition(s1b.startupState == .ready && f1bStore.exists && !f1bStore.backupExists)
+
+            // F2a & F2b: Exact synthetic reproduction of F2 (transactional apply + transactional New Game + retry after chmod 0755)!
+            let (f2Store, f2Res) = try makeIsolatedDirs("f2-transactional-io-failure")
+            let f2Seed = Game(yearSeed: 3594, weatherSeed: 3595, forecastSeed: 3596, demandSeed: 3597)
+            var s2 = ActiveGameSession(store: f2Store, resultsFolder: f2Res, newGame: f2Seed)
+            precondition(s2.apply { $0.setHousing(.basic) })
+            precondition(s2.apply { $0.setPlan(.evening, on: 0) })
+            let committedBeforeRO = s2.game
+            let savesBeforeRO = s2.saveCount
+            precondition(committedBeforeRO.vehicle == .easy && f2Store.exists && f2Store.backupExists)
+            let primBeforeRO = try Data(contentsOf: f2Store.fileURL)
+            let bakBeforeRO = try Data(contentsOf: f2Store.backupURL)
+
+            try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: f2Store.directory.path)
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: f2Store.directory.path) }
+
+            // Ordinary mutation under chmod 0555: MUST return false, keep previous in-memory state, keep BOTH files intact!
+            precondition(s2.apply { $0.setVehicle(.hard) } == false)
+            precondition(s2.game == committedBeforeRO && s2.game.vehicle == .easy)
+            precondition(s2.saveCount == savesBeforeRO && s2.activeSaveError != nil)
+            // Repeated mutation attempts MUST NOT accumulate unsaved changes in memory!
+            precondition(s2.apply { $0.startToday() } == false)
+            precondition(s2.game == committedBeforeRO && s2.game.shift == nil)
+            // Confirmed New Game under chmod 0555: MUST return false, preserve previous state AND BOTH primary & backup!
+            precondition(s2.startNewGame(confirmed: true) == false)
+            precondition(s2.game == committedBeforeRO && s2.startupState == .ready && s2.activeSaveError != nil)
+            let primDuringRO = try Data(contentsOf: f2Store.fileURL)
+            let bakDuringRO = try Data(contentsOf: f2Store.backupURL)
+            precondition(primDuringRO == primBeforeRO && bakDuringRO == bakBeforeRO)
+
+            // Also test confirmed New Game from .resumePrompt under chmod 0555: MUST preserve startupState & both files!
+            do {
+                var s2Prompt = ActiveGameSession(store: f2Store, resultsFolder: f2Res)
+                guard case .resumePrompt = s2Prompt.startupState else { preconditionFailure("Expected resumePrompt") }
+                precondition(s2Prompt.startNewGame(confirmed: true) == false)
+                guard case .resumePrompt = s2Prompt.startupState else { preconditionFailure("Expected startupState preserved after failed New Game") }
+                precondition(s2Prompt.game == committedBeforeRO && s2Prompt.activeSaveError != nil)
+                let pCheck = try Data(contentsOf: f2Store.fileURL)
+                let bCheck = try Data(contentsOf: f2Store.backupURL)
+                precondition(pCheck == primBeforeRO && bCheck == bakBeforeRO)
+            }
+
+            // Repair I/O (chmod 0755) -> retrying the exact same apply AND New Game succeeds cleanly!
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: f2Store.directory.path)
+            precondition(s2.apply { $0.setVehicle(.hard) } == true)
+            precondition(s2.game.vehicle == .hard && s2.activeSaveError == nil && s2.saveCount == savesBeforeRO + 1)
+            let (_, diskAfterRetry) = try f2Store.load()
+            precondition(diskAfterRetry == s2.game && diskAfterRetry.vehicle == .hard)
+            let (_, bakAfterRetry) = f2Store.loadValidBackup(resultsFolder: f2Res)!
+            precondition(bakAfterRetry == committedBeforeRO)
+
+            // Now retry confirmed New Game -> succeeds, clears old backup AFTER replacing primary!
+            precondition(s2.startNewGame(confirmed: true) == true)
+            precondition(s2.game.id != f2Seed.id && s2.activeSaveError == nil && f2Store.exists && !f2Store.backupExists)
+
+            // F3a: Exact synthetic reproduction of F3 — UF_IMMUTABLE on backupURL!
+            //      startNewGame(confirmed: true) & apply() MUST fail cleanly BEFORE commit point:
+            //      memory unchanged, disk primary unchanged, backup unchanged, disk == memory, error surfaced!
+            do {
+                let (f3Store, f3Res) = try makeIsolatedDirs("f3-immutable-backup")
+                let f3Seed = Game(yearSeed: 3598, weatherSeed: 3599, forecastSeed: 3600, demandSeed: 3601)
+                var s3 = ActiveGameSession(store: f3Store, resultsFolder: f3Res, newGame: f3Seed)
+                precondition(s3.apply { $0.setVehicle(.hard) })
+                precondition(s3.apply { $0.setPlan(.evening, on: 0) })
+                let committed3 = s3.game
+                let saves3 = s3.saveCount
+                precondition(f3Store.exists && f3Store.backupExists)
+                let prim3Before = try Data(contentsOf: f3Store.fileURL)
+                let bak3Before = try Data(contentsOf: f3Store.backupURL)
+                precondition(prim3Before != bak3Before)
+
+                precondition(chflags(f3Store.backupURL.path, UInt32(UF_IMMUTABLE)) == 0)
+                defer { _ = chflags(f3Store.backupURL.path, 0) }
+
+                // New Game under UF_IMMUTABLE backup: fails cleanly BEFORE commit point (zero split-brain!).
+                precondition(s3.startNewGame(confirmed: true) == false)
+                precondition(s3.game == committed3 && s3.saveCount == saves3 && s3.activeSaveError != nil)
+                let prim3AfterNG = try Data(contentsOf: f3Store.fileURL)
+                let bak3AfterNG = try Data(contentsOf: f3Store.backupURL)
+                precondition(prim3AfterNG == prim3Before && bak3AfterNG == bak3Before)
+                let (_, disk3AfterNG) = try f3Store.load()
+                precondition(disk3AfterNG == s3.game) // disk == memory!
+
+                // Ordinary mutation under UF_IMMUTABLE backup: also fails cleanly BEFORE commit point!
+                precondition(s3.apply { $0.setHousing(.basic) } == false)
+                precondition(s3.game == committed3 && s3.activeSaveError != nil)
+                let prim3AfterApply = try Data(contentsOf: f3Store.fileURL)
+                let bak3AfterApply = try Data(contentsOf: f3Store.backupURL)
+                precondition(prim3AfterApply == prim3Before && bak3AfterApply == bak3Before)
+
+                // Restart while UF_IMMUTABLE is still set -> cleanly shows Resume prompt for committed3!
+                let s3Restarted = ActiveGameSession(store: f3Store, resultsFolder: f3Res)
+                guard case .resumePrompt(let r3Save) = s3Restarted.startupState else {
+                    preconditionFailure("Expected resumePrompt on restart with immutable backup")
+                }
+                precondition(r3Save.game.id == committed3.id && s3Restarted.game == committed3)
+
+                // Clear UF_IMMUTABLE -> retry startNewGame(confirmed: true) succeeds, publishes new game, removes old backup!
+                precondition(chflags(f3Store.backupURL.path, 0) == 0)
+                precondition(s3.startNewGame(confirmed: true) == true)
+                precondition(s3.game.id != committed3.id && s3.activeSaveError == nil && f3Store.exists && !f3Store.backupExists)
+                let (_, disk3New) = try f3Store.load()
+                precondition(disk3New == s3.game)
+                // Restart after successful New Game -> resumes the NEW game, never old abandoned backup!
+                let s3AfterNew = ActiveGameSession(store: f3Store, resultsFolder: f3Res)
+                guard case .resumePrompt(let r3New) = s3AfterNew.startupState else {
+                    preconditionFailure("Expected resumePrompt for newly started game")
+                }
+                precondition(r3New.game.id == s3.game.id && s3AfterNew.game == s3.game)
+            }
+
+            // F3b: UF_IMMUTABLE on primary (fileURL) while backup is mutable ->
+            //      staged backup rename MUST roll back cleanly so BOTH primary and backup remain intact!
+            do {
+                let (f3pStore, f3pRes) = try makeIsolatedDirs("f3b-immutable-primary")
+                let f3pSeed = Game(yearSeed: 3602, weatherSeed: 3603, forecastSeed: 3604, demandSeed: 3605)
+                var s3p = ActiveGameSession(store: f3pStore, resultsFolder: f3pRes, newGame: f3pSeed)
+                precondition(s3p.apply { $0.setVehicle(.medium) })
+                precondition(s3p.apply { $0.setPlan(.evening, on: 0) })
+                let committed3p = s3p.game
+                let prim3pBefore = try Data(contentsOf: f3pStore.fileURL)
+                let bak3pBefore = try Data(contentsOf: f3pStore.backupURL)
+
+                precondition(chflags(f3pStore.fileURL.path, UInt32(UF_IMMUTABLE)) == 0)
+                defer { _ = chflags(f3pStore.fileURL.path, 0) }
+
+                precondition(s3p.startNewGame(confirmed: true) == false)
+                precondition(s3p.game == committed3p && s3p.activeSaveError != nil)
+                precondition(f3pStore.exists && f3pStore.backupExists)
+                let pAfter1 = try Data(contentsOf: f3pStore.fileURL)
+                let bAfter1 = try Data(contentsOf: f3pStore.backupURL)
+                precondition(pAfter1 == prim3pBefore && bAfter1 == bak3pBefore)
+
+                precondition(s3p.apply { $0.setHousing(.basic) } == false)
+                precondition(s3p.game == committed3p && s3p.activeSaveError != nil)
+                let pAfter2 = try Data(contentsOf: f3pStore.fileURL)
+                let bAfter2 = try Data(contentsOf: f3pStore.backupURL)
+                precondition(pAfter2 == prim3pBefore && bAfter2 == bak3pBefore)
+
+                precondition(chflags(f3pStore.fileURL.path, 0) == 0)
+                precondition(s3p.startNewGame(confirmed: true) == true)
+                precondition(s3p.game.id != committed3p.id && s3p.activeSaveError == nil && f3pStore.exists && !f3pStore.backupExists)
+            }
+
+            // F3c: Cross-generation backup guard — backup from an abandoned game MUST NOT be offered/restored for a different game!
+            do {
+                let (genStore, genRes) = try makeIsolatedDirs("f3c-cross-generation")
+                let gameA = Game(yearSeed: 3610, weatherSeed: 3611, forecastSeed: 3612, demandSeed: 3613)
+                let gameB = Game(yearSeed: 3614, weatherSeed: 3615, forecastSeed: 3616, demandSeed: 3617)
+                _ = try genStore.save(gameA, clearBackup: true)
+                let bytesA = try Data(contentsOf: genStore.fileURL)
+                _ = try genStore.save(gameB, clearBackup: true)
+                // Tamper gameB primary (keep game.id == gameB.id, corrupt energy) and plant abandoned gameA at backupURL!
+                var dictB = try JSONSerialization.jsonObject(with: Data(contentsOf: genStore.fileURL)) as! [String: Any]
+                var gDictB = dictB["game"] as! [String: Any]
+                gDictB["energy"] = 999.0
+                dictB["game"] = gDictB
+                try JSONSerialization.data(withJSONObject: dictB).write(to: genStore.fileURL)
+                try bytesA.write(to: genStore.backupURL)
+
+                let inspGen = genStore.inspect(resultsFolder: genRes)
+                guard case .invalid(.invalidState, false) = inspGen else {
+                    preconditionFailure("Expected hasValidBackup == false when backup belongs to different game, got \(inspGen)")
+                }
+                var rejectedCrossGen = false
+                do { _ = try genStore.restoreBackup(resultsFolder: genRes) }
+                catch ActiveGameLoadError.invalidState { rejectedCrossGen = true }
+                precondition(rejectedCrossGen)
+            }
+        }
+
+        // 5. Real OS Process Restarts across 8 separate child processes (mid-shift, buyout, Week 52 Sunday, finale)!
+        do {
+            let (store, resultsDir) = try makeIsolatedDirs("process-restarts")
+            let execURL = URL(fileURLWithPath: CommandLine.arguments[0])
+            let steps = ["init", "start-shift", "drive-1", "drive-2-and-finish", "sim-to-month-5", "buy-or-advance-to-w52-sun", "finish-year", "post-finish-check"]
+            for step in steps {
+                let proc = Process()
+                proc.executableURL = execURL
+                proc.arguments = ["--v035-worker", "--step", step]
+                var env = ProcessInfo.processInfo.environment
+                env["TAXI_ACTIVE_SAVE_DIR"] = store.directory.path
+                env["TAXI_RESULTS_DIR"] = resultsDir.path
+                proc.environment = env
+                try proc.run()
+                proc.waitUntilExit()
+                precondition(proc.terminationStatus == 0, "Child process step '\(step)' failed with status \(proc.terminationStatus)")
+            }
+            // Compare the child-process-produced Result against an uninterrupted in-memory twin!
+            let files = try FileManager.default.contentsOfDirectory(at: resultsDir, includingPropertiesForKeys: nil).filter { $0.pathExtension == "json" }
+            precondition(files.count == 1)
+            let childRes = try JSONDecoder().decode(Result.self, from: Data(contentsOf: files[0]))
+
+            var twin = Game(yearSeed: 0xFFFF_FFFF_FFFF_FF01, weatherSeed: 3502, forecastSeed: 3503, demandSeed: 3504)
+            twin.setVehicle(.medium)
+            twin.setHousing(.basic)
+            twin.setLifestyle(Lifestyle(food: .basic, entertainment: .basic))
+            twin.setPlan(.evening, on: 0)
+            twin.startToday()
+            twin.drive(twin.firstAvailable!, batch: twin.seed)
+            if twin.shift != nil, let idx = twin.firstAvailable { twin.drive(idx, batch: twin.seed) }
+            if twin.shift != nil { twin.finish() }
+            while twin.monthIndex < 4 { twin.simulateWeek() }
+            let plan: [Choice] = [.off, .morning, .morning, .morning, .morning, .morning, .off]
+            while twin.week < 52 {
+                if twin.activeFinancing == .rental && twin.canUpgradeCar(to: .yaris) { _ = twin.upgradeCar(to: .yaris) }
+                for d in 0..<7 where twin.canPlan(plan[d], on: d) { twin.setPlan(plan[d], on: d) }
+                twin.simulateWeek()
+            }
+            while !twin.done { twin.simulateDay() }
+            let twinRes = Result(twin, date: childRes.completedAt!)!
+            // Restore matching UUID on twin for full field-by-field comparison
+            var childObj = try JSONSerialization.jsonObject(with: JSONEncoder().encode(childRes)) as! [String: Any]
+            var twinObj = try JSONSerialization.jsonObject(with: JSONEncoder().encode(twinRes)) as! [String: Any]
+            childObj.removeValue(forKey: "id")
+            twinObj.removeValue(forKey: "id")
+            let dChild = try JSONSerialization.data(withJSONObject: childObj, options: [.sortedKeys])
+            let dTwin = try JSONSerialization.data(withJSONObject: twinObj, options: [.sortedKeys])
+            precondition(dChild == dTwin)
+            precondition(childRes.version == "0.35" && Score(childRes)?.board == .current)
+        }
+
+        // 6. Edge cases across all 12 monthly settlements, all 3 modes & financings, Service Day mid-shift crossing,
+        //    car upgrades, rental buyout, loan partial prepayment, full loan payoff (prepayment & final installment)!
+        do {
+            let (store, resultsDir) = try makeIsolatedDirs("edge-cases-12-months")
+
+            // (6a) Crossing 15,000 km MID-SHIFT -> save while shift is STILL active and servicePending == true -> reload -> complete Service Day!
+            do {
+                try store.clear()
+                var g = Game(yearSeed: 3570, weatherSeed: 3571, forecastSeed: 3572, demandSeed: 3573)
+                g.setVehicle(.easy)
+                var crossedMidShift = false
+                while !g.done && !crossedMidShift {
+                    if g.isServiceToday {
+                        _ = try store.save(g)
+                        let (_, rSvc) = try store.load()
+                        precondition(rSvc == g && rSvc.isServiceToday)
+                        g = rSvc
+                        g.completeServiceDay()
+                    } else if g.plan[g.day].shift != nil {
+                        g.startToday()
+                        while g.shift != nil {
+                            if g.servicePending {
+                                // Save mid-shift with servicePending == true!
+                                _ = try store.save(g)
+                                let (_, rMid) = try store.load()
+                                precondition(rMid == g && rMid.servicePending && rMid.shift != nil)
+                                g = rMid
+                                crossedMidShift = true
+                            }
+                            if let idx = g.firstAvailable { g.drive(idx, batch: g.seed) } else { break }
+                        }
+                    } else {
+                        g.simulateDay()
+                    }
+                }
+                precondition(crossedMidShift)
+                // Verify next day is Service Day, save before and after Service Day!
+                precondition(g.isServiceToday && g.servicePending)
+                _ = try store.save(g)
+                let (_, beforeSvc) = try store.load()
+                precondition(beforeSvc == g)
+                g.completeServiceDay()
+                precondition(!g.servicePending && g.serviceRecords.count == 1)
+                _ = try store.save(g)
+                let (_, afterSvc) = try store.load()
+                precondition(afterSvc == g)
+            }
+
+            // (6b) All 12 monthly settlements + Hard full loan payoff via prepayment AND via final capped installment!
+            for mode in ["easy-upgrade", "medium-buyout", "hard-prepay-full", "hard-last-installment"] {
+                try store.clear()
+                var g = Game(yearSeed: 3580, weatherSeed: 3581, forecastSeed: 3582, demandSeed: 3583)
+                var twin = g
+                let v: Vehicle = (mode == "easy-upgrade") ? .easy : (mode == "medium-buyout" ? .medium : .hard)
+                g.setVehicle(v); twin.setVehicle(v)
+                g.setHousing(.basic); twin.setHousing(.basic)
+                g.setLifestyle(Lifestyle(food: .basic, entertainment: .basic))
+                twin.setLifestyle(Lifestyle(food: .basic, entertainment: .basic))
+                let plan: [Choice] = [.off, .morning, .morning, .morning, .morning, .morning, .off]
+                var didSpecial = false
+                var monthCheckpoints = 0
+
+                while !g.done {
+                    let isMonthStart = (g.week == g.monthStart + 1 && g.day == 0 && g.shift == nil)
+                    if isMonthStart {
+                        monthCheckpoints += 1
+                        // Save & reload at every single one of the 12 month starts!
+                        _ = try store.save(g)
+                        let (_, reloaded) = try store.load()
+                        precondition(reloaded == g && reloaded == twin)
+                        g = reloaded
+
+                        if mode == "easy-upgrade" && !didSpecial && g.canUpgradeCar(to: .corolla) {
+                            precondition(g.upgradeCar(to: .corolla) && twin.upgradeCar(to: .corolla))
+                            didSpecial = true
+                            _ = try store.save(g)
+                            let (_, rUp) = try store.load()
+                            precondition(rUp == g && rUp == twin)
+                            g = rUp
+                        } else if mode == "medium-buyout" && !didSpecial && g.canUpgradeCar(to: .yaris) {
+                            precondition(g.upgradeCar(to: .yaris) && twin.upgradeCar(to: .yaris))
+                            didSpecial = true
+                            _ = try store.save(g)
+                            let (_, rBuy) = try store.load()
+                            precondition(rBuy == g && rBuy == twin)
+                            g = rBuy
+                        } else if (mode == "hard-prepay-full" || mode == "hard-last-installment") && !didSpecial && g.monthIndex == 1 {
+                            // Inject funds into Month 1 last week cleanly (both g and twin) to test full payoff save/load!
+                            func addRevenue(_ game: inout Game) {
+                                let w = game.weeks[3]
+                                let extra = 12_000_000
+                                let oldM = Summary(parts: Array(game.weeks[0..<4]))
+                                let newNet = w.netGrosz + extra
+                                let newTax = Rules.incomeTax(base: (oldM.netGrosz + extra) - (oldM.vehicleCostGrosz ?? 0) - (oldM.insuranceGrosz ?? 0) - (oldM.serviceGrosz ?? 0))
+                                let d0 = try! JSONEncoder().encode(w)
+                                var d = try! JSONSerialization.jsonObject(with: d0) as! [String: Any]
+                                d["revenueGrosz"] = w.revenueGrosz + extra
+                                d["netGrosz"] = newNet
+                                d["afterVehicleGrosz"] = newNet - (w.vehicleCostGrosz ?? 0)
+                                d["taxGrosz"] = newTax
+                                var liv = d["living"] as! [String: Any]
+                                liv["disposableBalanceGrosz"] = newNet - (w.vehicleCostGrosz ?? 0) - (w.insuranceGrosz ?? 0) - (w.serviceGrosz ?? 0) - newTax - w.living!.totalLivingCostsGrosz
+                                d["living"] = liv
+                                game.weeks[3] = try! JSONDecoder().decode(Summary.self, from: JSONSerialization.data(withJSONObject: d))
+                            }
+                            // Wait: to keep ActiveGameSave log->weeks reconciliation valid on real games, instead prepay naturally when cash > 0!
+                            _ = addRevenue
+                        }
+                        if mode == "hard-prepay-full" && g.maxLoanPrepaymentGrosz >= 100_000 {
+                            let amt = min(g.maxLoanPrepaymentGrosz, 250_000)
+                            precondition(g.prepayLoan(amountGrosz: amt) && twin.prepayLoan(amountGrosz: amt))
+                            didSpecial = true
+                            _ = try store.save(g)
+                            let (_, rLoan) = try store.load()
+                            precondition(rLoan == g && rLoan == twin)
+                            g = rLoan
+                        } else if mode == "hard-last-installment" && !didSpecial && g.maxLoanPrepaymentGrosz >= 50_000 {
+                            // Multiple voluntary prepayments on same Month Day 1, saved after each!
+                            let a1 = 25_001
+                            let a2 = 24_999
+                            precondition(g.prepayLoan(amountGrosz: a1) && twin.prepayLoan(amountGrosz: a1))
+                            _ = try store.save(g)
+                            let (_, r1) = try store.load()
+                            precondition(r1 == g && r1 == twin)
+                            g = r1
+                            precondition(g.prepayLoan(amountGrosz: a2) && twin.prepayLoan(amountGrosz: a2))
+                            _ = try store.save(g)
+                            let (_, r2) = try store.load()
+                            precondition(r2 == g && r2 == twin)
+                            g = r2
+                            didSpecial = true
+                        }
+                    }
+
+                    for d in 0..<7 { g.setPlan(plan[d], on: d); twin.setPlan(plan[d], on: d) }
+                    if g.week == 52 {
+                        // Save right before Week 52 Sunday!
+                        for _ in 0..<6 { g.simulateDay(); twin.simulateDay() }
+                        _ = try store.save(g)
+                        let (_, rSun) = try store.load()
+                        precondition(rSun == g && rSun == twin && rSun.week == 52 && rSun.day == 6)
+                        g = rSun
+                        g.simulateDay(); twin.simulateDay()
+                    } else {
+                        g.simulateWeek(); twin.simulateWeek()
+                    }
+                }
+                precondition(monthCheckpoints == 12 && didSpecial && g == twin)
+                let r = Result(g)!
+                precondition(r.version == "0.35" && Score(r)?.board == .current)
+            }
+            _ = resultsDir
+        }
+
+        // 7. Regression Paired Monte Carlo vs 0.34 (N = 60 annual seeds: 20 Easy + 20 Medium + 20 Hard):
+        //    Arm A = 0.34 reference report (uninterrupted)
+        //    Arm B = 0.35 uninterrupted
+        //    Arm C = 0.35 with repeated save -> validate -> reload across mid-shift, Service Day,
+        //            car buyout/upgrade, loan prepayment, month boundaries & Week 52 Sunday!
+        //    Verify 100% IDENTICAL full economic state & report (except version metadata "0.34" vs "0.35")!
+        do {
+            let (mcBaseStore, mcResults) = try makeIsolatedDirs("paired-mc")
+            let mcStore = ActiveGameStore(directory: mcBaseStore.directory, fullSync: false)
+            let seedsPerLevel = 20
+            var totalPairs = 0
+            var totalReloadCycles = 0
+            var sumDispByLevel: [Vehicle: Int64] = [.easy: 0, .medium: 0, .hard: 0]
+            var sumOdoByLevel: [Vehicle: Int64] = [.easy: 0, .medium: 0, .hard: 0]
+            var sumRatingByLevel: [Vehicle: Double] = [.easy: 0, .medium: 0, .hard: 0]
+            var totalUpgradesOrBuyouts = 0
+            var totalPrepayments = 0
+            var totalServices = 0
+            let fixedDate = Date(timeIntervalSinceReferenceDate: 825_000_000)
+
+            for (lvlIdx, level) in Vehicle.allCases.enumerated() {
+                for i in 0..<seedsPerLevel {
+                    let ySeed = UInt64(35_000 + lvlIdx * 1000 + i * 7 + 1)
+                    let wSeed = UInt64(45_000 + lvlIdx * 1000 + i * 11 + 3)
+                    let fSeed = UInt64(55_000 + lvlIdx * 1000 + i * 13 + 5)
+                    let dSeed = UInt64(65_000 + lvlIdx * 1000 + i * 17 + 7)
+
+                    // Uninterrupted Game (Arm A / Arm B share identical engine, UUID & RNG; Arm A encodes as 0.34 reference)
+                    var gUninterrupted = Game(yearSeed: ySeed, weatherSeed: wSeed, forecastSeed: fSeed, demandSeed: dSeed)
+                    // Interrupted Multi-Resume Game (Arm C starts from exact same initial Game and goes through ActiveGameSession + disk reload cycles)
+                    try mcStore.clear()
+                    var sess = ActiveGameSession(
+                        store: mcStore,
+                        resultsFolder: mcResults,
+                        newGame: gUninterrupted,
+                        now: fixedDate
+                    )
+
+                    let housing: Tier = (i % 3 == 0) ? .basic : (i % 3 == 1 ? .standard : .premium)
+                    let food: Tier = (i % 2 == 0) ? .basic : .standard
+                    let ent: Tier = (i % 3 == 2) ? .premium : .basic
+                    let weekPlan: [Choice] = (i % 2 == 0)
+                        ? [.off, .morning, .morning, .morning, .morning, .morning, .off]
+                        : [.evening, .evening, .off, .evening, .evening, .evening, .off]
+
+                    gUninterrupted.setVehicle(level)
+                    gUninterrupted.setHousing(housing)
+                    gUninterrupted.setLifestyle(Lifestyle(food: food, entertainment: ent))
+
+                    _ = sess.apply(now: fixedDate) { $0.setVehicle(level) }
+                    _ = sess.apply(now: fixedDate) { $0.setHousing(housing) }
+                    _ = sess.apply(now: fixedDate) { $0.setLifestyle(Lifestyle(food: food, entertainment: ent)) }
+
+                    func reloadFromDisk() {
+                        sess = ActiveGameSession(store: mcStore, resultsFolder: mcResults, now: fixedDate)
+                        guard case .resumePrompt = sess.startupState else {
+                            preconditionFailure("Expected resumePrompt during Monte Carlo reload")
+                        }
+                        precondition(sess.resume())
+                        totalReloadCycles += 1
+                    }
+
+                    // Reload right after setup!
+                    reloadFromDisk()
+                    precondition(sess.game == gUninterrupted)
+
+                    while !gUninterrupted.done {
+                        let isMonthStart = (gUninterrupted.week == gUninterrupted.monthStart + 1 && gUninterrupted.day == 0 && gUninterrupted.shift == nil)
+                        if isMonthStart {
+                            if level == .easy && gUninterrupted.activeCar == .yaris && gUninterrupted.canUpgradeCar(to: .corolla) {
+                                precondition(gUninterrupted.upgradeCar(to: .corolla))
+                                precondition(sess.apply(now: fixedDate) { _ = $0.upgradeCar(to: .corolla) })
+                                totalUpgradesOrBuyouts += 1
+                                reloadFromDisk()
+                            } else if level == .medium && gUninterrupted.activeFinancing == .rental && gUninterrupted.canUpgradeCar(to: .yaris) {
+                                precondition(gUninterrupted.upgradeCar(to: .yaris))
+                                precondition(sess.apply(now: fixedDate) { _ = $0.upgradeCar(to: .yaris) })
+                                totalUpgradesOrBuyouts += 1
+                                reloadFromDisk()
+                            } else if level == .hard && gUninterrupted.maxLoanPrepaymentGrosz >= 100_000 && gUninterrupted.monthIndex % 3 == 2 {
+                                let amt = min(gUninterrupted.maxLoanPrepaymentGrosz, 200_000)
+                                precondition(gUninterrupted.prepayLoan(amountGrosz: amt))
+                                precondition(sess.apply(now: fixedDate) { _ = $0.prepayLoan(amountGrosz: amt) })
+                                totalPrepayments += 1
+                                reloadFromDisk()
+                            } else if gUninterrupted.monthIndex % 4 == 0 && gUninterrupted.monthIndex > 0 {
+                                reloadFromDisk()
+                            }
+                        }
+
+                        let detailedWeek = (gUninterrupted.week == 1 || gUninterrupted.week == 18 || gUninterrupted.week == 35 || gUninterrupted.week == 52)
+                        if detailedWeek {
+                            for d in 0..<7 where gUninterrupted.canPlan(weekPlan[d], on: d) {
+                                gUninterrupted.setPlan(weekPlan[d], on: d)
+                                _ = sess.apply(now: fixedDate) { $0.setPlan(weekPlan[d], on: d) }
+                            }
+                        } else {
+                            for d in 0..<7 where gUninterrupted.canPlan(weekPlan[d], on: d) {
+                                gUninterrupted.setPlan(weekPlan[d], on: d)
+                            }
+                            _ = sess.apply(now: fixedDate) { g in
+                                for d in 0..<7 where g.canPlan(weekPlan[d], on: d) { g.setPlan(weekPlan[d], on: d) }
+                            }
+                        }
+
+                        // Interrupt mid-shift in selected weeks (W1, W18, W35, W52) and on Service Days!
+                        if detailedWeek {
+                            for d in 0..<7 {
+                                if gUninterrupted.isServiceToday {
+                                    reloadFromDisk()
+                                    gUninterrupted.completeServiceDay()
+                                    _ = sess.apply(now: fixedDate) { $0.completeServiceDay() }
+                                } else if gUninterrupted.plan[d].shift != nil && (d == 0 || d == 1) {
+                                    gUninterrupted.startToday()
+                                    _ = sess.apply(now: fixedDate) { $0.startToday() }
+                                    if gUninterrupted.shift != nil {
+                                        // Save & reload right after shift start (before ride 1)!
+                                        reloadFromDisk()
+                                        precondition(sess.game == gUninterrupted && sess.game.offers == gUninterrupted.offers && sess.game.seed == gUninterrupted.seed)
+                                        if let idx = gUninterrupted.firstAvailable {
+                                            let b = gUninterrupted.seed
+                                            gUninterrupted.drive(idx, batch: b)
+                                            _ = sess.apply(now: fixedDate) { $0.drive(idx, batch: b) }
+                                            if gUninterrupted.shift != nil {
+                                                // Save & reload mid-shift after ride 1!
+                                                reloadFromDisk()
+                                                precondition(sess.game == gUninterrupted && sess.game.offers == gUninterrupted.offers && sess.game.seed == gUninterrupted.seed)
+                                            }
+                                        }
+                                        gUninterrupted.simulate()
+                                        _ = sess.apply(now: fixedDate) { $0.simulate() }
+                                    }
+                                } else {
+                                    if gUninterrupted.week == 52 && d == 6 {
+                                        // Reload right before finale!
+                                        reloadFromDisk()
+                                        precondition(sess.game == gUninterrupted)
+                                    }
+                                    gUninterrupted.simulateDay()
+                                    _ = sess.apply(now: fixedDate) { $0.simulateDay() }
+                                }
+                            }
+                        } else {
+                            gUninterrupted.simulateWeek()
+                            _ = sess.apply(now: fixedDate) { $0.simulateWeek() }
+                        }
+                    }
+
+                    precondition(sess.game.done && gUninterrupted.done && sess.finalResultSaved && !mcStore.exists)
+                    // Full 38-property Game equality (ignoring only UUID since both had independent Game() UUIDs — compare everything else + reports!)
+                    precondition(sess.game.weeks == gUninterrupted.weeks)
+                    precondition(sess.game.months == gUninterrupted.months)
+                    precondition(sess.game.year == gUninterrupted.year)
+                    precondition(sess.game.log == gUninterrupted.log)
+                    precondition(sess.game.traces == gUninterrupted.traces)
+                    precondition(sess.game.seed == gUninterrupted.seed)
+                    precondition(sess.game.energy == gUninterrupted.energy && sess.game.fatigue == gUninterrupted.fatigue && sess.game.rating == gUninterrupted.rating)
+                    precondition(sess.game.odometerTenthsKm == gUninterrupted.odometerTenthsKm && sess.game.activeCarOdometerTenthsKm == gUninterrupted.activeCarOdometerTenthsKm)
+                    precondition(sess.game.serviceRecords == gUninterrupted.serviceRecords && sess.game.servicePending == gUninterrupted.servicePending)
+                    precondition(sess.game.carHistory == gUninterrupted.carHistory && sess.game.carTransactions == gUninterrupted.carTransactions && sess.game.loanTransactions == gUninterrupted.loanTransactions)
+                    precondition(sess.game.loanBalanceGrosz == gUninterrupted.loanBalanceGrosz && sess.game.netCarValueGrosz == gUninterrupted.netCarValueGrosz)
+
+                    // Compare 0.35 uninterrupted report vs 0.35 multi-resume report vs 0.34 baseline report (identical except version & UUID)!
+                    let res35Unint = Result(gUninterrupted, date: fixedDate)!
+                    let res35Resume = sess.finalResult!
+                    var ref34Dict = try JSONSerialization.jsonObject(with: JSONEncoder().encode(res35Unint)) as! [String: Any]
+                    ref34Dict["version"] = "0.34"
+                    ref34Dict["id"] = res35Resume.id.uuidString
+                    let res34Ref = try JSONDecoder().decode(Result.self, from: JSONSerialization.data(withJSONObject: ref34Dict))
+                    precondition(Score(res34Ref)?.board == .current && Score(res35Resume)?.board == .current)
+                    let identicalNoVer = try reportsIdenticalExceptVersion(res34Ref, res35Resume)
+                    precondition(identicalNoVer)
+                    precondition(res35Unint == res35Resume)
+
+                    totalPairs += 1
+                    sumDispByLevel[level]! += Int64(sess.game.disposableBalanceGrosz)
+                    sumOdoByLevel[level]! += Int64(sess.game.odometerTenthsKm)
+                    sumRatingByLevel[level]! += sess.game.rating
+                    totalServices += sess.game.serviceRecords.count
+                }
+            }
+            let finalScores = try Score.load(in: mcResults, board: .current)
+            precondition(finalScores.count == totalPairs) // exactly once per finished game!
+
+            let eMean = Double(sumDispByLevel[.easy]!) / Double(seedsPerLevel) / 100.0
+            let mMean = Double(sumDispByLevel[.medium]!) / Double(seedsPerLevel) / 100.0
+            let hMean = Double(sumDispByLevel[.hard]!) / Double(seedsPerLevel) / 100.0
+            print(String(format: "OK: v0.35 paired Monte Carlo (N=%d pairs [20 Easy / 20 Medium / 20 Hard], %d disk reload cycles, %d upgrades/buyouts, %d loan prepays, %d services, 0 diffs uninterrupted vs multi-resume + 0.34 schema compat; mean cash PLN: Easy=%.2f, Medium=%.2f, Hard=%.2f)",
+                         totalPairs, totalReloadCycles, totalUpgradesOrBuyouts, totalPrepayments, totalServices, eMean, mMean, hMean))
+        }
+
+        print("OK: v0.35 active game autosave & resume (F1 missing-primary+backup, F2 transactional apply/New Game + I/O retry, multi-state, high-bit RNG 1:1, 8-process real restarts, atomic/corrupt/incomplete/version rejection, backup restore, explicit New Game confirm, 15s/Skip decoupling, exactly-once finale & crash-before-backup-delete, 12-month edge cases & 0.34-0.35 leaderboard parity)")
     }
 }

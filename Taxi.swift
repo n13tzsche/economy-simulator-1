@@ -13,7 +13,7 @@ enum AppConfig {
 
 @main struct Taxi:App {
     var body: some Scene {
-        Window("Taxi Simulator • 0.34 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }
+        Window("Taxi Simulator • 0.35 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }
             .defaultSize(width:1180,height:780)
     }
 }
@@ -47,17 +47,15 @@ private struct SkipAction:ButtonStyle {
 }
 
 struct Dashboard:View {
-    @State var g=Game()
+    @State private var session=ActiveGameSession()
     @State private var showSource=false
     @State private var showCarMarket=false
     @State private var selectedUpgradeCar:CarModel?
     @State private var showLoanRepayment=false
     @State private var loanPrepayInput=""
-    @State private var saveError:String?
-    @State private var saved=false
+    @State private var showNewGameConfirm=false
     @State private var notice=""
 
-    @State private var finalResult:Result?
     @State private var scores=[Score]()
     @State private var rankingLevel=Vehicle.easy
     @State private var rankingBoard=ScoreBoard.current
@@ -69,7 +67,11 @@ struct Dashboard:View {
     @State private var cooldownActive=false
     @State private var cooldownTask:Task<Void,Never>?
 
-    var busy:Bool { weekSim.isSimulating }
+    var g:Game { session.game }
+    var finalResult:Result? { session.finalResult }
+    var saved:Bool { session.finalResultSaved }
+    var saveError:String? { session.finalResultSaveError }
+    var busy:Bool { weekSim.isSimulating || session.isBlockedByStartup }
     var simLocked:Bool { busy || cooldownActive }
     var now:Double { ProcessInfo.processInfo.systemUptime }
 
@@ -95,53 +97,82 @@ struct Dashboard:View {
         weekSim.cancel()
     }
 
-    func restart(){
+    func requestNewGame(){
+        guard !weekSim.isSimulating else { return }
+        if session.requiresConfirmationForNewGame {
+            showNewGameConfirm=true
+        } else {
+            restart(confirmed:true)
+        }
+    }
+
+    func restart(confirmed:Bool){
         cancelSimulation()
-        g.reset()
+        guard session.startNewGame(confirmed:confirmed) else {
+            showNewGameConfirm=false
+            return
+        }
+        showNewGameConfirm=false
         showCarMarket=false
         selectedUpgradeCar=nil
         showLoanRepayment=false
         loanPrepayInput=""
-        finalResult=nil
         notice=""
-        saved=false
-        saveError=nil
         scores=[]
         rankingBoard = .current
         rankingError=false
         history=0
     }
 
-    func saveResult(){
-        guard let result=finalResult else { return }
+    func reloadScores(){
         do {
-            try result.save(in: Result.folder)
-            saved=true
-            do { scores=try Score.load(in:Result.folder) }
-            catch { rankingError=true }
-            saveError=nil
+            scores=try Score.load(in:session.resultsFolder)
+            rankingError=false
         } catch {
-            saveError=error.localizedDescription
+            rankingError=true
         }
     }
 
+    func saveResult(){
+        let wasDone=g.done
+        if session.retrySaveFinalResult() {
+            if g.done && !wasDone {
+                rankingLevel=g.vehicle
+                rankingBoard = .current
+                history=1
+            }
+            if session.finalResultSaved {
+                reloadScores()
+            }
+        }
+    }
+
+    @discardableResult
+    func mutateGame(_ action:(inout Game)->Void) -> Bool {
+        guard !busy else { return false }
+        return session.apply(action)
+    }
+
     func run(_ action:(inout Game)->Void){
-        guard !weekSim.isSimulating else { return }
+        guard !busy else { return }
+        let wasDone=g.done
         let count=g.traces.count
-        action(&g)
+        guard session.apply(action) else { return }
         let exhausted=g.traces.dropFirst(count).filter{$0.reason == .exhausted}
         notice=exhausted.isEmpty ? "" : "Energy depleted. Shift ended: " +
             exhausted.map{Game.days[$0.day]+" after "+time($0.minutes)}.joined(separator:", ")
-        if g.done && finalResult==nil {
-            finalResult=Result(g)
+        if g.done && !wasDone {
             rankingLevel=g.vehicle
             rankingBoard = .current
             history=1
-            saveResult()
+            if session.finalResultSaved {
+                reloadScores()
+            }
         }
     }
 
     func startWeekSimulation(){
+        guard !session.isBlockedByStartup else { return }
         switch weekSim.begin(canSimulate:!g.done,now:now) {
         case .ignored:
             return
@@ -165,7 +196,7 @@ struct Dashboard:View {
     }
 
     func skipWeekSimulation(){
-        guard weekSim.skip(now:now) else { return }
+        guard !session.isBlockedByStartup, weekSim.skip(now:now) else { return }
         simTask?.cancel()
         simTask=nil
         armCooldown()
@@ -361,10 +392,10 @@ struct Dashboard:View {
         let enabled = !busy && (field == nil ? g.canSetHousing : g.canSetLifestyle)
         return Button {
             guard !busy else { return }
-            guard let field else {g.setHousing(tier);return}
+            guard let field else { mutateGame { $0.setHousing(tier) }; return }
             var choice=g.lifestyle
             choice[keyPath:field]=tier
-            g.setLifestyle(choice)
+            mutateGame { $0.setLifestyle(choice) }
         } label: {
             Text(amount).bold().frame(maxWidth:.infinity,minHeight:20)
                 .foregroundStyle(active ? Color.black : Color.white)
@@ -554,7 +585,7 @@ struct Dashboard:View {
         let enabled = !busy && g.canPlan(choice,on:index)
         return Button {
             guard !busy else { return }
-            g.setPlan(choice,on:index)
+            mutateGame { $0.setPlan(choice,on:index) }
         } label:{
             Image(systemName:selected ? "checkmark.circle.fill":"circle")
                 .font(.system(size:14,weight:.medium))
@@ -684,13 +715,13 @@ struct Dashboard:View {
         case .loanLocked:
             return "Active vehicle loan must be paid off first. Once loan balance reaches 0.00 PLN, active financing becomes Owned and standard owned-car rules apply."
         case .alreadyTopClass:
-            return "You already own the top class (Toyota Camry · Premium 110%). Downgrades and re-buying are disabled in 0.34."
+            return "You already own the top class (Toyota Camry · Premium 110%). Downgrades and re-buying are disabled in 0.35."
         case .servicePending:
             return "Mandatory Service Day is pending. Complete the service first — buying or selling a car cannot skip a pending service."
         case .notMonthStart:
             return "Car market actions are only available on the first day of a game month before starting a shift or closing the day."
         case .invalidTarget:
-            return "Only upgrades to a strictly higher owned car class are allowed in 0.34."
+            return "Only upgrades to a strictly higher owned car class are allowed in 0.35."
         case .insufficientFunds(let shortfall):
             return "Insufficient cash — need \(money(shortfall)) more (no debt allowed)."
         }
@@ -729,7 +760,9 @@ struct Dashboard:View {
     func confirmLoanPrepayment(){
         guard showLoanRepayment, !busy,
               let amount = Rules.parsePLNToGrosz(loanPrepayInput) else { return }
-        if g.prepayLoan(amountGrosz: amount) {
+        var ok = false
+        let persisted = mutateGame { ok = $0.prepayLoan(amountGrosz: amount) }
+        if persisted && ok {
             let paidOff = (g.loanBalanceGrosz == 0 && g.activeFinancing == .owned)
             showLoanRepayment = false
             loanPrepayInput = ""
@@ -770,7 +803,7 @@ struct Dashboard:View {
 
         return VStack(alignment:.leading,spacing:8) {
             HStack {
-                Label("Loan prepayment · 0.34 PREVIEW", systemImage:"banknote.fill").font(.headline)
+                Label("Loan prepayment · 0.35 PREVIEW", systemImage:"banknote.fill").font(.headline)
                 Spacer()
                 Text("\(g.vehicle.rawValue) (\(g.activeFinancing.rawValue)) · \(Season.monthName(g.monthIndex+1)) W\(g.week) \(Game.days[g.day].prefix(3))")
                     .font(.caption).foregroundStyle(.secondary)
@@ -852,6 +885,11 @@ struct Dashboard:View {
             Text("Rules: Voluntary principal prepayment is allowed on month day 1 before starting a shift or closing the day (never on Service Day / servicePending, never after year end). Exact to the grosz (> 0, ≤ available cash, ≤ loan balance), booked outside the 12% monthly income tax base without double deduction. Regular monthly installments keep 0.33 parity (2,000 PLN/mo, simplified 0% interest, last installment min(balance, installment)). After full payoff, standard Owned rules apply (Camry is currently top class). No new loans or refinancing.")
                 .font(.caption2).foregroundStyle(.secondary)
 
+            if let saveErr = session.activeSaveError {
+                Text("Could not save changes (previous state preserved): " + saveErr)
+                    .font(.caption.bold()).foregroundStyle(.orange)
+            }
+
             HStack {
                 Button("Cancel") {
                     loanPrepayInput = ""
@@ -883,7 +921,9 @@ struct Dashboard:View {
     func confirmCarUpgrade(){
         guard showCarMarket, !busy, let target = selectedUpgradeCar else { return }
         let wasRental = (g.activeFinancing == .rental)
-        if g.upgradeCar(to: target) {
+        var ok = false
+        let persisted = mutateGame { ok = $0.upgradeCar(to: target) }
+        if persisted && ok {
             selectedUpgradeCar = nil
             showCarMarket = false
             if wasRental {
@@ -910,7 +950,7 @@ struct Dashboard:View {
 
         return VStack(alignment:.leading,spacing:8) {
             HStack {
-                Label(isRental ? "Car market · End rental & buy (0.34 PREVIEW)" : "Car market · Upgrade (0.34 PREVIEW)", systemImage:"car.2.fill").font(.headline)
+                Label(isRental ? "Car market · End rental & buy (0.35 PREVIEW)" : "Car market · Upgrade (0.35 PREVIEW)", systemImage:"car.2.fill").font(.headline)
                 Spacer()
                 Text("\(g.vehicle.rawValue) (\(g.activeFinancing.rawValue)) · \(Season.monthName(g.monthIndex+1)) W\(g.week) \(Game.days[g.day].prefix(3))")
                     .font(.caption).foregroundStyle(.secondary)
@@ -1038,6 +1078,11 @@ struct Dashboard:View {
                     Text("Confirm atomic trade: sell \(current.rawValue) (\(saleRateText)% at \(number(g.activeCarOdometerKm,1)) km, +\(money(saleProceeds))) and buy \(target.rawValue) (−\(money(target.catalogPriceGrosz))) · Net −\(money(netRequired)) · Cash after: \(money(cashAfter))")
                         .font(.caption.bold()).foregroundStyle(gold)
                 }
+            }
+
+            if let saveErr = session.activeSaveError {
+                Text("Could not save changes (previous state preserved): " + saveErr)
+                    .font(.caption.bold()).foregroundStyle(.orange)
             }
 
             HStack {
@@ -1291,7 +1336,7 @@ struct Dashboard:View {
                         ForEach(Vehicle.allCases,id:\.self) { option in
                             Button {
                                 guard !busy else { return }
-                                g.setVehicle(option)
+                                mutateGame { $0.setVehicle(option) }
                             } label: {
                                 Text(option.rawValue+" · "+vehicleTerms(option))
                                     .font(.caption.bold()).padding(.vertical,5).padding(.horizontal,7)
@@ -1402,7 +1447,7 @@ struct Dashboard:View {
                             .help("Finish waiting and run the weekly simulation now")
                     } else {
                         Text("Map area reserved").font(.callout.bold())
-                        Text("Static placeholder · No live map in 0.34 PREVIEW")
+                        Text("Static placeholder · No live map in 0.35 PREVIEW")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -1488,10 +1533,10 @@ struct Dashboard:View {
                 Spacer()
 
                 if saved {
-                    Button("New game"){restart()}
+                    Button("New game"){restart(confirmed:true)}
                 } else {
                     Button("Retry save"){saveResult()}
-                    Button("New game without saving"){restart()}
+                    Button("New game without saving"){restart(confirmed:true)}
                 }
             }
             if let error=saveError {
@@ -1514,7 +1559,7 @@ struct Dashboard:View {
                     .font(.caption.bold())
                     .foregroundStyle(g.servicePending ? Color.orange : Color.secondary)
                 Text(saved ? "Result saved and verified" : "Result file").font(.headline)
-                Text(result.file(in:Result.folder).path).font(.caption).textSelection(.enabled)
+                Text(result.file(in:session.resultsFolder).path).font(.caption).textSelection(.enabled)
             }
             if saved {
                 VStack(alignment:.leading,spacing:4) {
@@ -1547,7 +1592,107 @@ struct Dashboard:View {
         }
     }
 
+    var activePhaseLabel:String {
+        if let s = g.shift {
+            let todayRides = g.log.filter { $0.week == g.week && $0.day == g.day }.count
+            return "Mid-shift (\(s.name) \(time(g.clock)) · \(todayRides) rides)"
+        }
+        if g.isServiceToday { return "Mandatory Service Day" }
+        if g.plan[g.day] == .off { return "Day off" }
+        return "Before \(g.plan[g.day].rawValue.lowercased()) shift"
+    }
+
+    @ViewBuilder var startupOverlay:some View {
+        switch session.startupState {
+        case .ready:
+            EmptyView()
+        case .resumePrompt(let save):
+            ZStack {
+                Color.black.opacity(0.68).ignoresSafeArea()
+                VStack(alignment:.leading,spacing:10) {
+                    HStack {
+                        Label("Active game found · 0.35 PREVIEW", systemImage:"arrow.clockwise.circle.fill")
+                            .font(.headline).foregroundStyle(gold)
+                        Spacer()
+                        Text(save.savedAt, format:.dateTime.year().month().day().hour().minute())
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Divider()
+                    VStack(alignment:.leading,spacing:4) {
+                        Text("\(g.vehicle.rawValue) (\(g.activeFinancing.rawValue)) · \(g.activeCar.rawValue) (\(g.activeCar.tariff) \(g.activeCar.farePercent)%)")
+                            .font(.callout.bold())
+                        Text("\(Season.monthName(g.monthIndex+1)) · Week \(g.week)/52 · \(Game.days[g.day]) · \(activePhaseLabel)")
+                            .font(.caption.bold()).foregroundStyle(gold)
+                        Text("Cash \(money(g.disposableBalanceGrosz)) · Energy \(Int(ceil(g.energy)))% · Fatigue \(number(g.fatigue,1))% · Rating \(number(g.rating,2))/5 · Odo \(number(g.odometerKm,1)) km")
+                            .font(.caption).foregroundStyle(.secondary)
+                        if g.startingLoanPrincipalGrosz > 0 {
+                            Text("Loan balance \(money(g.loanBalanceGrosz)) · Net car value \(money(g.netCarValueGrosz))")
+                                .font(.caption).foregroundStyle(.orange)
+                        }
+                    }
+                    .padding(10).frame(maxWidth:.infinity,alignment:.leading)
+                    .background(.white.opacity(0.06),in:RoundedRectangle(cornerRadius:8))
+                    Text("Resume continues from the exact saved state (calendar, offers, RNG, car & finances) without extra draws. Starting a new game overwrites only the active save; completed annual reports and leaderboards are untouched.")
+                        .font(.caption2).foregroundStyle(.secondary)
+                    if let activeErr = session.activeSaveError {
+                        Text("Save error (previous files preserved): " + activeErr)
+                            .font(.caption.bold()).foregroundStyle(.orange)
+                    }
+                    HStack {
+                        Button("New game…") { showNewGameConfirm = true }
+                        Spacer()
+                        Button("Resume") {
+                            _ = session.resume()
+                        }
+                        .buttonStyle(PrimaryAction())
+                        .keyboardShortcut(.defaultAction)
+                    }
+                }
+                .padding(16)
+                .frame(width:520)
+                .background(Color(red:0.09,green:0.11,blue:0.15),in:RoundedRectangle(cornerRadius:12))
+                .overlay(RoundedRectangle(cornerRadius:12).stroke(gold.opacity(0.35),lineWidth:1))
+            }
+        case .corruptSave(let error, let hasValidBackup):
+            ZStack {
+                Color.black.opacity(0.75).ignoresSafeArea()
+                VStack(alignment:.leading,spacing:10) {
+                    Label("Active save cannot be loaded", systemImage:"exclamationmark.triangle.fill")
+                        .font(.headline).foregroundStyle(.orange)
+                    Divider()
+                    Text(error.localizedDescription)
+                        .font(.callout.bold()).foregroundStyle(.orange)
+                    Text(session.store.fileURL.path)
+                        .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                    Text("No silent reset was performed and the file was left untouched. Completed annual reports and leaderboards are stored separately and were not modified.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if let activeErr = session.activeSaveError {
+                        Text(activeErr).font(.caption).foregroundStyle(.orange)
+                    }
+                    HStack {
+                        Button("Retry load") { _ = session.retryLoad() }
+                        if hasValidBackup {
+                            Button("Restore last valid backup") {
+                                if session.restoreBackup() {
+                                    notice = "Restored last valid active game backup."
+                                }
+                            }
+                            .buttonStyle(PrimaryAction())
+                        }
+                        Spacer()
+                        Button("New game…") { showNewGameConfirm = true }
+                    }
+                }
+                .padding(16)
+                .frame(width:540)
+                .background(Color(red:0.09,green:0.11,blue:0.15),in:RoundedRectangle(cornerRadius:12))
+                .overlay(RoundedRectangle(cornerRadius:12).stroke(Color.orange.opacity(0.5),lineWidth:1))
+            }
+        }
+    }
+
     var body:some View {
+        ZStack {
         GeometryReader { proxy in
             let pad:CGFloat = 12
             let gap:CGFloat = proxy.size.width < 1040 ? 8 : 10
@@ -1567,6 +1712,28 @@ struct Dashboard:View {
                         planner(width:sideWidth)
                     }
                 }.fixedSize(horizontal:false,vertical:true)
+                if let finalErr = session.finalResultSaveError, !g.done {
+                    HStack(spacing:8) {
+                        Text("Could not publish annual report (previous state & active save preserved): " + finalErr)
+                            .foregroundColor(.orange).font(.caption.bold())
+                        Spacer(minLength:4)
+                        if session.hasPendingFinalRetry {
+                            Button("Retry save") { saveResult() }
+                                .controlSize(.small)
+                        }
+                    }
+                }
+                if let activeErr = session.activeSaveError {
+                    HStack(spacing:8) {
+                        Text("Autosave error (previous state & files preserved): " + activeErr)
+                            .foregroundColor(.orange).font(.caption.bold())
+                        if g.done && saved && session.store.hasAnySaveFile {
+                            Spacer(minLength:4)
+                            Button("Retry cleanup") { saveResult() }
+                                .controlSize(.small)
+                        }
+                    }
+                }
                 if !notice.isEmpty { Text(notice).foregroundColor(gold).font(.caption) }
                 VStack(alignment:.leading,spacing:2) {
                     HStack {
@@ -1590,6 +1757,11 @@ struct Dashboard:View {
                     Text("8 L/100 km · 6.50 PLN/L · Fee 10% · Tax 12%/mo (ex. car/prepay) · Ins 200/250/300 · Svc 15k · Market 80→40% · Loan 0% · Fictional")
                         .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.82)
                     Spacer()
+                    if !g.done {
+                        Button("New game") { requestNewGame() }
+                            .disabled(busy)
+                            .help("Start a new game (asks for confirmation before overwriting the active saved game)")
+                    }
                     Button("Weather info"){showSource.toggle()}
                         .popover(isPresented:$showSource){
                             VStack(alignment:.leading,spacing:10){
@@ -1603,11 +1775,30 @@ struct Dashboard:View {
             .padding(.horizontal,pad).padding(.vertical,8)
             .frame(width:proxy.size.width,height:proxy.size.height,alignment:.topLeading)
         }
+        startupOverlay
+        }
         .monospacedDigit()
         .frame(minWidth:960,idealWidth:1180,minHeight:660,idealHeight:780)
         .background(Color(red:0.075,green:0.095,blue:0.13))
         .sheet(isPresented:$showCarMarket) { carMarketSheet }
         .sheet(isPresented:$showLoanRepayment) { loanRepaymentSheet }
+        .alert("Overwrite active saved game?", isPresented:$showNewGameConfirm) {
+            Button("Cancel", role:.cancel) {}
+            Button("Overwrite & start new game", role:.destructive) {
+                restart(confirmed:true)
+            }
+        } message: {
+            if case .corruptSave = session.startupState {
+                Text("This will replace the unreadable active save file with a fresh January game. Completed annual reports and leaderboards will not be affected.")
+            } else {
+                Text("This will permanently overwrite your active saved game (\(Season.monthName(g.monthIndex+1)) · W\(g.week) · \(Game.days[g.day]), Cash \(money(g.disposableBalanceGrosz))). Completed annual reports and leaderboards will not be affected.")
+            }
+        }
+        .onAppear {
+            if session.recoveredCompletedResult != nil && notice.isEmpty {
+                notice = "Previous completed year was already saved to rankings. Started a new game."
+            }
+        }
         .onDisappear { cancelSimulation() }
     }
 }

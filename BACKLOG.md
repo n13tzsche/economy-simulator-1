@@ -1,5 +1,5 @@
 # Economy Simulator #1 — backlog
-Stan: 30.12.2026 — etap **v0.34 PREVIEW** (rozliczanie faktycznego salda kredytu i wcześniejsza spłata kapitału) wdrożony lokalnie do odbioru L0. Pozostałe iteracje pozostają otwarte. Szczegóły kolejnych parametrów wymagają decyzji L0 przed wdrożeniem.
+Stan: 30.12.2026 — etap **v0.35 PREVIEW** (trwały, atomowy autozapis i wznawianie jednej aktywnej rozgrywki — realizacja odłożonego v0.27) wdrożony lokalnie do odbioru L0. Pozostałe iteracje pozostają otwarte. Szczegóły kolejnych parametrów wymagają decyzji L0 przed wdrożeniem.
 
 ## Zasada architektoniczna L0 (utrwalona od v0.34)
 - Poziom trudności (`Easy` / `Medium` / `Hard`) określa **wyłącznie start** (auto początkowe, formę finansowania początkowego oraz historyczną, niezmienną etykietę kategorii rankingu).
@@ -11,9 +11,9 @@ Stan: 30.12.2026 — etap **v0.34 PREVIEW** (rozliczanie faktycznego salda kredy
 - [x] Zachować symetryczny Player / Weekly Calendar, trzy oferty w Rides, model i taryfę auta, 15-sekundową symulację z bezpiecznym Skip, cooldown i tryb testowy 0 s.
 - [x] Bez animacji, bez zmiany/kupna/sprzedaży auta, reputacji ani autosave.
 
-## v0.27 — zapis/wznawianie (ODŁOŻONE)
-- [ ] Powrót do trwającej rozgrywki po zamknięciu aplikacji, w tym w środku zmiany. Zachować stan ekonomii, kalendarza, ofert i RNG; odróżnić zapis aktywnej gry od rankingu ukończonych lat.
-- Decyzja L0: pomijamy tę iterację na razie; nie wdrażamy przed kolejnymi elementami modelu.
+## v0.27 — zapis/wznawianie (ZREALIZOWANE JAKO v0.35 PREVIEW)
+- [x] Powrót do trwającej rozgrywki po zamknięciu aplikacji, w tym w środku zmiany. Zachowany pełny stan ekonomii, aktywnego auta i finansowania, historii aut/kredytu/serwisów/raportów, kalendarza, energii/zmęczenia/reputacji, pogody/popytu, aktualnych ofert oraz dokładnego stanu RNG (1:1 bez powtórzeń i dodatkowych losowań).
+- [x] Trwały, atomowy autozapis po każdej faktycznej mutacji w katalogu oddzielonym od ukończonych raportów/rankingu, wersjonowany schemat z pełną walidacją przed wczytaniem (bez cichego resetu i bez utraty ostatniego poprawnego zapisu), odłączenie 15-sekundowej prezentacji symulacji i Skip od stanu silnika, proste Resume / New Game z wyraźnym potwierdzeniem nadpisania, jednokrotny zapis finału w rankingu (zakończony rok nie jest aktywną grą) oraz pełny parytet z 0.34 (tablica `0.34–0.35`).
 
 ## v0.28 — ekonomia własności pojazdu i rozwój auta (ETAP 1: 0.28; ETAP 2: rynek gotówkowy 0.31; ETAP 3: dynamiczna wycena 0.32; ETAP 4: przejście Medium z najmu na własność 0.33; ETAP 5: saldo kredytu i wcześniejsza spłata WDROŻONY w 0.34 PREVIEW; nowe auta/ceny/ryzyko/kredyty OTWARTY)
 - [x] Rozdzielić koszty eksploatacji od fikcyjnego podatku (12% od dodatniego dochodu miesięcznego po paliwie, prowizji, koszcie auta i ubezpieczeniu, przed kosztami życia; half-up do grosza; raz na koniec każdego z 12 miesięcy bez przenoszenia strat; oddzielna prognoza bieżącego miesiąca bez podwójnego odliczania) i ubezpieczenia własnego samochodu (Easy 200 PLN/mies. = 2400 PLN/rok, Medium 0 PLN osobno — wliczone w najem, Hard 300 PLN/mies. = 3600 PLN/rok; narastanie dzienne 28/35 dni, także bez pracy). Zapis JSON `0.28` i rozdzielone rankingi `0.28` vs archiwalne `0.25–0.26`.

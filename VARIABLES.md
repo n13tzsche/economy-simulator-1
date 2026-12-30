@@ -1,4 +1,4 @@
-# Rejestr zmiennych • Taxi 0.34
+# Rejestr zmiennych • Taxi 0.35
 
 Jeden wiersz oznacza pole, profil albo regułę, także wpisaną wprost w funkcję. Typ przy funkcji oznacza wynik lub typ zmienianego stanu. Nazwy argumentów po init wskazują wejścia. Parametry obejmują fikcyjne ustawienia gry i syntetyczne rozkłady. Jedynymi pomiarami są wagi IMGW. RNG opisuje mechanizm losowania. Wartości po ukośniku dla Shift oznaczają rano / wieczór. Zakresy obustronnie domknięte poza zapisem ..<. Div oznacza dzielenie całkowite. Punkty energii i zmęczenia mają zakres 0…100.
 
@@ -224,7 +224,7 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Results.swift | `Summary.endEnergyPercent` | POCHODNA | `Double` | pkt | bieżąca energia na moment zestawienia |
 | Results.swift | `Summary.minimumEnergyPercent` | POCHODNA | `Double` | pkt | minimum z bieżącej energii i endEnergy zmian okresu |
 | Results.swift | `Summary.endFatigue` | POCHODNA | `Double` | pkt | bieżące zmęczenie na moment zestawienia |
-| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.34 dla roku, 0.24 w kontroli 28 dni |
+| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.35 dla roku (parytet modelu 0.34), 0.24 w kontroli 28 dni |
 | Results.swift | `Result.weeklyLifestyles` | STAN | `[Lifestyle]?` | tygodnie | kopia Game.lifestyles po zakończeniu roku, nil dla starszych zapisów |
 | Results.swift | `Result.shifts` | STAN | `[ShiftTrace]` | zmiany | Game.traces |
 | Results.swift | `Result.forecast` | STAN | `[Weather]` | dni | Game.forecast |
@@ -310,19 +310,19 @@ Zakresy są fikcyjne. Wspólny algorytm SplitMix64 korzysta z osobnego stanu dla
 
 | Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
 |---|---|---|---|---|---|
-| Results.swift | `ScoreBoard` | SYSTEMOWE | `String` | tablica | `current` (`"0.34"`), `v033` (`"0.33"`), `v032` (`"0.32"`), `v031` (`"0.31"`), `v030` (`"0.30"`), `v029` (`"0.29"`), `v028` (`"0.28"`) i `legacy` (`"0.25–0.26"`), rozdziela rankingi po zmianach zasad bez mieszania wyników |
-| Results.swift | `ScoreBoard.versions` | SYSTEMOWE | `Set<String>` | wersje | `current`: `{"0.34"}`, `v033`: `{"0.33"}`, `v032`: `{"0.32"}`, `v031`: `{"0.31"}`, `v030`: `{"0.30"}`, `v029`: `{"0.29"}`, `v028`: `{"0.28"}`, `legacy`: `{"0.25", "0.26"}` |
+| Results.swift | `ScoreBoard` | SYSTEMOWE | `String` | tablica | `current` (`"0.34–0.35"`), `v033` (`"0.33"`), `v032` (`"0.32"`), `v031` (`"0.31"`), `v030` (`"0.30"`), `v029` (`"0.29"`), `v028` (`"0.28"`) i `legacy` (`"0.25–0.26"`), rozdziela rankingi po zmianach zasad bez mieszania wyników |
+| Results.swift | `ScoreBoard.versions` | SYSTEMOWE | `Set<String>` | wersje | `current`: `{"0.34", "0.35"}`, `v033`: `{"0.33"}`, `v032`: `{"0.32"}`, `v031`: `{"0.31"}`, `v030`: `{"0.30"}`, `v029`: `{"0.29"}`, `v028`: `{"0.28"}`, `legacy`: `{"0.25", "0.26"}` |
 | Results.swift | `Score.id` | SYSTEMOWE | `UUID` | klucz | Result.id, jeden wpis na grę, przy remisie rosnący tekst UUID |
 | Results.swift | `Score.level` | STAN | `Vehicle` | klasa | Startowy poziom trudności `Result.vehicle`, oddzielne listy Easy, Medium, Hard (niezmienny po zakupie auta ani spłacie kredytu) |
-| Results.swift | `Score.board` | STAN | `ScoreBoard` | tablica | tablica rankingu przypisana do wersji wyniku (`current` dla 0.34, `v033` dla 0.33, `v032` dla 0.32, `v031` dla 0.31, `v030` dla 0.30, `v029` dla 0.29, `v028` dla 0.28, `legacy` dla 0.25–0.26) |
+| Results.swift | `Score.board` | STAN | `ScoreBoard` | tablica | tablica rankingu przypisana do wersji wyniku (`current` dla 0.34–0.35, `v033` dla 0.33, `v032` dla 0.32, `v031` dla 0.31, `v030` dla 0.30, `v029` dla 0.29, `v028` dla 0.28, `legacy` dla 0.25–0.26) |
 | Results.swift | `Score.date` | STAN | `Date` | czas | Result.completedAt, w interfejsie data lokalna |
 | Results.swift | `Score.balance` | POCHODNA | `Int` | gr | `Result.year.living.disposableBalanceGrosz` po wszystkich przepływach gotówkowych (bez wartości auta i bez salda długu), również ujemne |
-| Results.swift | `Score.ownedCarValueGrosz` | STAN | `Int?` | gr | Oddzielna wycena posiadanego auta bez długu: w 0.33–0.34 dla `activeFinancing == .owned` (dynamiczna), w 0.32 dla Easy (dynamiczna), w 0.31 dla Easy (stałe 80%), 0 dla najmu/kredytu, `nil` dla 0.30 i starszych; nie wpływa na sortowanie rankingu |
-| Results.swift | `Score.activeCarModel` | STAN | `CarModel?` | model | Końcowy aktywny model auta w 0.34, 0.33, 0.32 i 0.31 (`nil` dla tablic 0.30 i starszych) |
-| Results.swift | `Score.activeFinancing` | STAN | `VehicleFinancing?` | forma | Końcowa forma finansowania/posiadania w 0.34 i 0.33 (`Owned`/`Rental`/`Loan`); `nil` dla tablic 0.32 i starszych |
-| Results.swift | `Score.loanBalanceGrosz` | STAN | `Int?` | gr | Końcowe saldo zadłużenia kredytu w 0.34 (`≥ 0`; `nil` dla tablic 0.33 i starszych); nie wpływa na sortowanie rankingu |
-| Results.swift | `Score.netCarValueGrosz` | STAN | `Int?` | gr | Końcowa wartość auta netto (`carMarketValueGrosz − loanBalanceGrosz`, może być ujemna) w 0.34 (`nil` dla tablic 0.33 i starszych); nie wpływa na sortowanie rankingu |
-| Results.swift | `Score.currentVersions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.34"}`, zestaw wersji bieżącego rankingu z saldem kredytu i dobrowolną wcześniejszą spłatą |
+| Results.swift | `Score.ownedCarValueGrosz` | STAN | `Int?` | gr | Oddzielna wycena posiadanego auta bez długu: w 0.33–0.35 dla `activeFinancing == .owned` (dynamiczna), w 0.32 dla Easy (dynamiczna), w 0.31 dla Easy (stałe 80%), 0 dla najmu/kredytu, `nil` dla 0.30 i starszych; nie wpływa na sortowanie rankingu |
+| Results.swift | `Score.activeCarModel` | STAN | `CarModel?` | model | Końcowy aktywny model auta w 0.35, 0.34, 0.33, 0.32 i 0.31 (`nil` dla tablic 0.30 i starszych) |
+| Results.swift | `Score.activeFinancing` | STAN | `VehicleFinancing?` | forma | Końcowa forma finansowania/posiadania w 0.35, 0.34 i 0.33 (`Owned`/`Rental`/`Loan`); `nil` dla tablic 0.32 i starszych |
+| Results.swift | `Score.loanBalanceGrosz` | STAN | `Int?` | gr | Końcowe saldo zadłużenia kredytu w 0.34–0.35 (`≥ 0`; `nil` dla tablic 0.33 i starszych); nie wpływa na sortowanie rankingu |
+| Results.swift | `Score.netCarValueGrosz` | STAN | `Int?` | gr | Końcowa wartość auta netto (`carMarketValueGrosz − loanBalanceGrosz`, może być ujemna) w 0.34–0.35 (`nil` dla tablic 0.33 i starszych); nie wpływa na sortowanie rankingu |
+| Results.swift | `Score.currentVersions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.34", "0.35"}`, zestaw wersji bieżącego rankingu z pełnym parytetem modelu 0.34 |
 | Results.swift | `Score.v033Versions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.33"}`, zestaw wersji rankingu 0.33 z wykupem najmu Medium (bez spłaty kredytu) |
 | Results.swift | `Score.v032Versions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.32"}`, zestaw wersji rankingu 0.32 z dynamiczną wyceną pojazdu (bez przejścia najem→własność) |
 | Results.swift | `Score.v031Versions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.31"}`, zestaw wersji rankingu 0.31 ze stałą wyceną odsprzedaży 80% |
@@ -330,7 +330,7 @@ Zakresy są fikcyjne. Wspólny algorytm SplitMix64 korzysta z osobnego stanu dla
 | Results.swift | `Score.v029Versions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.29"}`, zestaw wersji rankingu 0.29 z przebiegiem, zużyciem i obowiązkowym serwisem bez reputacji |
 | Results.swift | `Score.v028Versions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.28"}`, zestaw wersji rankingu 0.28 z ubezpieczeniem i 12% podatkiem bez serwisu i reputacji |
 | Results.swift | `Score.legacyVersions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.25", "0.26"}`, zestaw wersji archiwalnego rankingu bez ubezpieczenia, serwisu, podatku i reputacji |
-| Results.swift | `Score.init(_:)` | POCHODNA | `Score?` | wpis | Pełny rok `0.34` (chronologiczny replay salda kredytu, nadpłat, rat z limitem `min(saldo, rata)`, przejścia `.loan→.owned` i `.rental→.owned`, rynku aut per `activeFinancing`, wartości auta netto, odometrów, serwisów, oceny, podatków i salda), `0.33`, `0.32`, `0.31`, `0.30`, `0.29`, `0.28` albo archiwalny `0.25`/`0.26`. Inaczej nil |
+| Results.swift | `Score.init(_:)` | POCHODNA | `Score?` | wpis | Pełny rok `0.34`/`0.35` (chronologiczny replay salda kredytu, nadpłat, rat z limitem `min(saldo, rata)`, przejścia `.loan→.owned` i `.rental→.owned`, rynku aut per `activeFinancing`, wartości auta netto, odometrów, serwisów, oceny, podatków i salda), `0.33`, `0.32`, `0.31`, `0.30`, `0.29`, `0.28` albo archiwalny `0.25`/`0.26`. Inaczej nil |
 | Results.swift | `Score.load(in:board:)` | POCHODNA | `[Score]` | wpisy | Po zapisie odczyt lokalnych JSON wg nazwy pliku (opcjonalny filtr tablicy), pierwszy poprawny wpis UUID, saldo malejąco, remis wg id |
 | Results.swift | `Score.top(_:for:board:)` | PARAMETR | `[Score]` | wpisy | Pierwsze 10 wyników wybranej klasy i tablicy (`current` domyślnie, `v033`, `v032`, `v031`, `v030`, `v029`, `v028` lub `legacy`) po sortowaniu |
 
@@ -614,10 +614,86 @@ Fikcyjne parametry wersji próbnej 0.34 PREVIEW do odbioru L0. Poziom trudności
 | Results.swift | `Result.netCarValueGrosz` | STAN | `Int?` | gr | końcowa wartość auta netto (`carMarketValueGrosz − loanBalanceGrosz`, może być ujemna) w zapisie od 0.34; `nil` przed 0.34 i w kontroli 0.24 |
 | Results.swift | `Result.loanTransactions` | STAN | `[LoanTransaction]?` | ledger | pełny chronologiczny rejestr dobrowolnych nadpłat kredytu w zapisie od 0.34; `nil` przed 0.34 i w kontroli 0.24 |
 
+## Autozapis i wznawianie gry
+
+Realizacja odłożonego v0.27 w wersji **0.35 PREVIEW** przy zachowaniu 100% parytetu modelu ekonomii z 0.34. Jedna aktywna rozgrywka zapisywana jest trwale i atomowo (plik tymczasowy + `F_FULLFSYNC`/`fsync` + weryfikacja bajt-po-bajcie + promocja kopii zapasowej + atomowy `rename` + `fsync` katalogu) po każdej faktycznej mutacji stanu w katalogu osobnym od ukończonych raportów i rankingu. Opóźnienie prezentacji `WeekSimulation` (15 s / Skip) pozostaje odłączone od zapisywanego stanu silnika. Schemat jest wersjonowany i walidowany przed wczytaniem (bez cichego resetu i bez utraty ostatniego poprawnego zapisu); zakończony rok nie jest aktywną grą, a finał zapisuje wynik w rankingu dokładnie raz.
+
+| Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
+|---|---|---|---|---|---|
+| Model.swift | `Game.shiftStartEnergy` | POCHODNA | `Double` | pkt | odczyt prywatnego `startEnergy` do bezstratnego zapisu aktywnej gry i walidacji stanu w trakcie zmiany |
+| Model.swift | `Game.init(restoringId:...)` | SYSTEMOWE | `Game` | konstruktor | bezstratne odtworzenie wszystkich 38 pól stanu `Game` po walidacji zapisu bez poboru RNG i ponownego losowania ofert |
+| Results.swift | `AtomicFileIO.syncDescriptor(_:fullSync:)` | SYSTEMOWE | `Void` | I/O | trwała synchronizacja deskryptora pliku (`F_FULLFSYNC` gdy `fullSync == true`, z fallbackiem `fsync`) |
+| Results.swift | `AtomicFileIO.syncDirectory(_:)` | SYSTEMOWE | `Void` | I/O | synchronizacja `fsync` katalogu nadrzędnego po publikacji/usunięciu pliku |
+| Results.swift | `AtomicFileIO.writeDurableTempFile(_:in:prefix:fullSync:)` | SYSTEMOWE | `URL` | I/O | zapis pełnego bufora do unikalnego ukrytego pliku tymczasowego z `O_EXCL` (tryb `0600`) i synchronizacją |
+| Results.swift | `AtomicFileIO.writeNewFileAtomically(_:to:)` | SYSTEMOWE | `Void` | I/O | atomowa publikacja nowego pliku bez nadpisywania istniejącego (`link` + `unlink` pliku tymczasowego) — używana przez `Result.save(in:)` |
+| Results.swift | `AtomicFileIO.atomicReplace(_:destination:syncDir:)` | SYSTEMOWE | `Void` | I/O | atomowa podmiana docelowego pliku przez POSIX `rename` i opcjonalny `fsync` katalogu |
+| Results.swift | `AtomicFileIO.copyFileAtomically(from:to:)` | SYSTEMOWE | `Void` | I/O | atomowa kopia pliku przez trwały plik tymczasowy i `rename` (używana m.in. przez `restoreBackup()`) |
+| Results.swift | `AtomicFileIO.linkBackupAtomically(from:to:)` | SYSTEMOWE | `Void` | I/O | atomowa promocja poprzedniego poprawnego zapisu na kopię zapasową (`link` + `rename`, fallback do `copyFileAtomically`) |
+| Results.swift | `ActiveGameLoadError` | SYSTEMOWE | `enum` | błąd | klasyfikacja błędów wczytania/walidacji aktywnego zapisu: `unreadableFile`, `corruptJSON`, `incompatibleSchemaVersion`, `incompatibleAppVersion`, `incompleteData`, `completedGameNotActive`, `invalidState`, `missingPrimaryWithBackup`, `missingPrimaryWithCorruptBackup`, `cleanupFailedAfterCompletion` |
+| Results.swift | `GameSnapshot` | STAN | `struct` | zrzut | pełny bezstratny zrzut `Codable` wszystkich 38 pól aktywnej rozgrywki (ekonomia, kalendarz, auta, finansowanie, kredyt, serwisy, oceny, pogoda, prognoza, popyt, log, oferty, RNG) |
+| Results.swift | `GameSnapshot.activeShift` | STAN | `Choice?` | zmiana | identyfikator otwartej zmiany (`Morning` / `Evening` / `nil`), walidowany względem `plan[day]` |
+| Results.swift | `GameSnapshot.seed` | ROZKŁAD / RNG | `String` | ziarno | dokładny zapis dziesiętny ASCII 64-bitowego `Game.seed: UInt64` bez ryzyka utraty precyzji liczb > 2⁵³ w JSON |
+| Results.swift | `ActiveGameSave.currentSchemaVersion` | PARAMETR | `Int` | wersja | `1` → bieżąca obsługiwana wersja schematu aktywnego zapisu |
+| Results.swift | `ActiveGameSave.currentAppVersion` | SYSTEMOWE | `String` | wersja | `"0.35"` → znacznik wersji aplikacji zapisującej aktywną rozgrywkę |
+| Results.swift | `ActiveGameSave.supportedAppVersions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.35"}` → zbiór akceptowanych wersji aplikacji w aktywnym zapisie |
+| Results.swift | `ActiveGameSave.schemaVersion` | STAN | `Int` | wersja | zapisany numer wersji schematu aktywnego zapisu |
+| Results.swift | `ActiveGameSave.appVersion` | STAN | `String` | wersja | zapisany numer wersji aplikacji aktywnego zapisu |
+| Results.swift | `ActiveGameSave.savedAt` | STAN | `Date` | czas | lokalny znacznik czasu ostatniego atomowego autozapisu |
+| Results.swift | `ActiveGameSave.game` | STAN | `GameSnapshot` | zrzut | osadzony pełny zrzut aktywnego stanu gry |
+| Results.swift | `ActiveGameSave.decodeAndValidate(from:)` | POCHODNA | `(ActiveGameSave, Game)` | walidacja | dekoduje JSON, rozróżnia błędy uszkodzonego JSON / niezgodnej wersji / brakujących pól i wywołuje pełną walidację `validatedGame()` |
+| Results.swift | `ActiveGameSave.validatedGame()` | POCHODNA | `Game` | walidacja | pełny chronologiczny replay przed wczytaniem (odrzuca `weeks.count == 52`, sprawdza kalendarz, pogodę/popyt, 64-bitowy seed, oferty i energię otwartej zmiany, log kursów, ślady zmian, reputację, serwisy, transakcje aut/kredytu i zamknięte tygodnie) |
+| Results.swift | `ActiveGameSaveOutcome` | SYSTEMOWE | `struct` | wynik | wynik publikacji aktywnego zapisu (`save: ActiveGameSave`, `cleanupError: String?`) rozdzielający błędy przed punktem zatwierdzenia (`throw`) od post-commit cleanup |
+| Results.swift | `ActiveGameInspection` | SYSTEMOWE | `enum` | status | wynik inspekcji przy starcie: `none`, `alreadyCompleted(Result)`, `valid(ActiveGameSave, Game)`, `invalid(ActiveGameLoadError, hasValidBackup:)` |
+| Results.swift | `ActiveGameStore.primaryFilename` | SYSTEMOWE | `String` | plik | `"active-game.json"` → nazwa pliku głównego aktywnego zapisu |
+| Results.swift | `ActiveGameStore.backupFilename` | SYSTEMOWE | `String` | plik | `"active-game.backup.json"` → nazwa pliku ostatniej poprzedniej poprawnej kopii zapasowej |
+| Results.swift | `ActiveGameStore.defaultDirectory` | SYSTEMOWE | `URL` | ścieżka | katalog zapisu aktywnej gry: `TAXI_ACTIVE_SAVE_DIR`, inaczej `<TAXI_RESULTS_DIR>/.active-save/`, inaczej `~/Library/Application Support/Economy Simulator 1/ActiveGame/` (osobno od `Results/`) |
+| Results.swift | `ActiveGameStore.directory` | STAN | `URL` | ścieżka | aktywny katalog magazynu zapisu |
+| Results.swift | `ActiveGameStore.fullSync` | PARAMETR | `Bool` | I/O | domyślnie `true` (`F_FULLFSYNC` + `fsync` katalogu); opcjonalnie `false` w hurtowym teście Monte Carlo (nadal z `fsync` pliku i atomowym `rename`) |
+| Results.swift | `ActiveGameStore.fileURL` | POCHODNA | `URL` | ścieżka | pełna ścieżka do `active-game.json` |
+| Results.swift | `ActiveGameStore.backupURL` | POCHODNA | `URL` | ścieżka | pełna ścieżka do `active-game.backup.json` |
+| Results.swift | `ActiveGameStore.exists` | POCHODNA | `Bool` | stan | czy istnieje główny plik `active-game.json` |
+| Results.swift | `ActiveGameStore.backupExists` | POCHODNA | `Bool` | stan | czy istnieje plik kopii zapasowej `active-game.backup.json` |
+| Results.swift | `ActiveGameStore.hasAnySaveFile` | POCHODNA | `Bool` | stan | `exists || backupExists` → obecność dowolnego pliku aktywnego zapisu (głównego lub kopii) |
+| Results.swift | `ActiveGameStore.existingCompletedResult(for:in:)` | POCHODNA | `Result?` | finał | sprawdza, czy `resultsFolder` zawiera już zweryfikowany raport roczny `Result` dla podanego `UUID` |
+| Results.swift | `ActiveGameStore.loadBackupStrict()` | POCHODNA | `(ActiveGameSave, Game)` | odczyt | odczytuje i ściśle waliduje `active-game.backup.json`, propagując dokładny `ActiveGameLoadError` |
+| Results.swift | `ActiveGameStore.extractPrimaryGameIdIfReadable()` | POCHODNA | `UUID?` | generacja | odczytuje `game.id` z częściowo czytelnego pliku głównego, aby nie dopuścić do przywrócenia backupu z innej, porzuconej gry |
+| Results.swift | `ActiveGameStore.loadValidBackup(resultsFolder:expectedGameId:)` | POCHODNA | `(ActiveGameSave, Game)?` | odczyt | odczytuje i waliduje `active-game.backup.json` z wykluczeniem lat już ukończonych w `resultsFolder` oraz backupów o innym `UUID` niż `expectedGameId` |
+| Results.swift | `ActiveGameStore.load()` | POCHODNA | `(ActiveGameSave, Game)` | odczyt | odczytuje i waliduje `active-game.json` bez modyfikacji pliku |
+| Results.swift | `ActiveGameStore.inspect(resultsFolder:)` | POCHODNA | `ActiveGameInspection` | start | klasyfikuje stan dysku przy uruchomieniu: brak obu plików → `.none`; brak głównego przy istniejącym backupie (poprawnym lub uszkodzonym) → nie jest świeżym startem (chyba że backup dotyczy już ukończonego roku w `resultsFolder`, wtedy sprząta backup i zwraca `.alreadyCompleted`); nie ukrywa błędów I/O czyszczenia (`cleanupFailedAfterCompletion`) ani nie proponuje backupu z innej gry |
+| Results.swift | `ActiveGameStore.saveWithOutcome(_:at:clearBackup:)` | POCHODNA | `ActiveGameSaveOutcome` | zapis | odrzuca ukończoną/nieroczną grę, weryfikuje plik tymczasowy bajt-po-bajcie, przed punktem commit odwracalnie przenosi istniejący backup (`rename`, co wychwytuje m.in. `UF_IMMUTABLE` przed dotknięciem primary), wykonuje jednoznaczny punkt commit `atomicReplace` (z pełnym rollbackiem przy błędzie przed commit) i sprząta stary backup już po commit bez rzucania fałszywego rollbacku |
+| Results.swift | `ActiveGameStore.save(_:at:clearBackup:)` | POCHODNA | `ActiveGameSave` | zapis | skrót nad `saveWithOutcome(_:at:clearBackup:)` zwracający utrwalony `ActiveGameSave` |
+| Results.swift | `ActiveGameStore.restoreBackup(resultsFolder:)` | POCHODNA | `(ActiveGameSave, Game)` | odzysk | jawnie przywraca zwalidowaną kopię `active-game.backup.json` jako aktywny zapis, odrzucając odtwarzanie ukończonego roku (`completedGameNotActive`) lub backupu należącego do innej porzuconej gry |
+| Results.swift | `ActiveGameStore.clear()` | SYSTEMOWE | `Void` | czyszczenie | usuwa najpierw `active-game.backup.json`, potem `active-game.json` i synchronizuje katalog (propaguje błędy I/O) |
+| Results.swift | `ActiveGameSession.StartupState` | SYSTEMOWE | `enum` | start | bramka startowa: `ready`, `resumePrompt(ActiveGameSave)`, `corruptSave(ActiveGameLoadError, hasValidBackup:)` |
+| Results.swift | `ActiveGameSession.store` | STAN | `ActiveGameStore` | magazyn | magazyn aktywnego zapisu przypisany do sesji |
+| Results.swift | `ActiveGameSession.resultsFolder` | STAN | `URL` | ścieżka | katalog ukończonych raportów rocznych przypisany do sesji |
+| Results.swift | `ActiveGameSession.game` | STAN | `Game` | stan | jedyne źródło prawdy aktywnej gry w sesji (zmieniane wyłącznie transakcyjnie po trwałym zapisie) |
+| Results.swift | `ActiveGameSession.startupState` | STAN | `ActiveGameSession.StartupState` | bramka | blokuje mutacje do czasu jawnego `resume()`, odzysku kopii lub potwierdzonego `startNewGame(confirmed: true)` |
+| Results.swift | `ActiveGameSession.finalResult` | STAN | `Result?` | finał | zweryfikowany i opublikowany raport roczny (po sukcesie zapisu w `resultsFolder`) |
+| Results.swift | `ActiveGameSession.finalResultSaved` | STAN | `Bool` | finał | czy raport roczny został atomowo zapisany i zweryfikowany w `resultsFolder` |
+| Results.swift | `ActiveGameSession.finalResultSaveError` | STAN | `String?` | błąd | komunikat błędu publikacji raportu rocznego (stan w pamięci i oba pliki aktywnego zapisu pozostają nienaruszone) |
+| Results.swift | `ActiveGameSession.pendingFinalGame` | STAN | `Game?` | finał | buforowany stan ukończonej gry przy nieudanej publikacji raportu, używany wyłącznie do ponowienia `retrySaveFinalResult()` bez mutowania `game` |
+| Results.swift | `ActiveGameSession.pendingFinalResult` | STAN | `Result?` | finał | buforowany raport roczny przy nieudanej publikacji w `resultsFolder` do deterministycznego ponowienia |
+| Results.swift | `ActiveGameSession.activeSaveError` | STAN | `String?` | błąd | komunikat błędu trwałego autozapisu lub czyszczenia po finale (nigdy nie ukrywany; poprzedni stan i pliki pozostają nietknięte) |
+| Results.swift | `ActiveGameSession.lastSavedAt` | STAN | `Date?` | czas | czas ostatniego poprawnego autozapisu aktywnej gry |
+| Results.swift | `ActiveGameSession.saveCount` | STAN | `Int` | licznik | liczba faktycznie utrwalonych autozapisów w sesji (operacje zablokowane/no-op i odrzucone przez błąd I/O nie zwiększają licznika) |
+| Results.swift | `ActiveGameSession.recoveredCompletedResult` | STAN | `Result?` | finał | raport wykryty przy starcie po przerwaniu między zapisem raportu a usunięciem starego zapisu/backupu |
+| Results.swift | `ActiveGameSession.isBlockedByStartup` | POCHODNA | `Bool` | blokada | `startupState != .ready` → blokuje akcje gry do czasu decyzji gracza |
+| Results.swift | `ActiveGameSession.hasPendingFinalRetry` | POCHODNA | `Bool` | finał | `pendingFinalResult != nil && !finalResultSaved` → dostępna akcja ponowienia nieudanej publikacji raportu rocznego |
+| Results.swift | `ActiveGameSession.requiresConfirmationForNewGame` | POCHODNA | `Bool` | ochrona | `true` dopóki istnieje dowolny aktywny/zapasowy lub nieczytelny plik zapisu (a rok nie został ukończony i zapisany) |
+| Results.swift | `ActiveGameSession.resume()` | POCHODNA | `Bool` | akcja | wznawia zapisaną grę z `.resumePrompt` bez jakichkolwiek mutacji i dodatkowych losowań |
+| Results.swift | `ActiveGameSession.retryLoad(now:)` | POCHODNA | `Bool` | akcja | ponawia walidację plików w stanie `.corruptSave` bez ich nadpisywania; po naprawie I/O sprząta przeterminowany zapis ukończonego roku |
+| Results.swift | `ActiveGameSession.restoreBackup()` | POCHODNA | `Bool` | akcja | jawnie przywraca poprawną kopię zapasową ze stanu `.corruptSave` (z ochroną przed odtworzeniem ukończonego roku) |
+| Results.swift | `ActiveGameSession.startNewGame(confirmed:newGame:now:)` | POCHODNA | `Bool` | akcja | transakcyjne rozpoczęcie nowej gry wyłącznie przy `confirmed == true` (lub po ukończonym i zapisanym roku): zapisuje nową grę przed zmianą stanu w pamięci i przed usunięciem starego backupu; przy błędzie I/O zwraca `false` z zachowaniem poprzedniego stanu i obu plików |
+| Results.swift | `ActiveGameSession.apply(now:_:)` | POCHODNA | `Bool` | bramka | transakcyjna bramka mutacji `Game` na kopii roboczej: zatwierdza zmianę w pamięci dopiero po trwałym zapisie na dysk (lub po zweryfikowanej publikacji raportu finałowego); przy błędzie I/O cofa zmianę w pamięci, zwraca `false` i nie pozwala na kumulowanie niezapisanych zmian |
+| Results.swift | `ActiveGameSession.retrySaveFinalResult()` | POCHODNA | `Bool` | akcja | idempotentnie ponawia publikację buforowanego raportu finałowego (zatwierdzając `game` i czyszcząc oba pliki po sukcesie) albo ponawia czyszczenie starych plików po wcześniejszym błędzie I/O |
+| Taxi.swift | `Dashboard.session` | STAN | `ActiveGameSession` | UI | stan sesji w UI (udostępnia `g` wyłącznie do odczytu, wymuszając na etapie kompilacji pełny autozapis wszystkich mutacji) |
+| Taxi.swift | `Dashboard.showNewGameConfirm` | STAN | `Bool` | UI | stan okna jawnego potwierdzenia nadpisania aktywnej rozgrywki przed rozpoczęciem nowej gry |
+
 ## Podsumowanie
 
-Liczba unikalnych pozycji — 479. Liczba kategorii — 18.
+Liczba unikalnych pozycji — 548. Liczba kategorii — 19.
 
-Ekonomia — 11, Koszty życia — 21, Czas i kalendarz — 13, Pogoda i prognoza — 16, Losowość i RNG — 6, Gracz i regeneracja — 9, Plan pracy — 15, Kursy i księgowość — 27, Wyniki i zapis — 64, Popyt i dopłata — 13, Rok gry i rozliczenia — 23, Ranking lokalny — 23, Podsumowanie dzienne — 13, Symulacja tygodnia (UI) — 17, Przebieg, zużycie i serwis — 34, Jakość i reputacja — 18, Rynek samochodów — 111, Kredyt i wcześniejsza spłata — 45.
+Ekonomia — 11, Koszty życia — 21, Czas i kalendarz — 13, Pogoda i prognoza — 16, Losowość i RNG — 6, Gracz i regeneracja — 9, Plan pracy — 15, Kursy i księgowość — 27, Wyniki i zapis — 64, Popyt i dopłata — 13, Rok gry i rozliczenia — 23, Ranking lokalny — 23, Podsumowanie dzienne — 13, Symulacja tygodnia (UI) — 17, Przebieg, zużycie i serwis — 34, Jakość i reputacja — 18, Rynek samochodów — 111, Kredyt i wcześniejsza spłata — 45, Autozapis i wznawianie gry — 69.
 
-PARAMETR — 77, POCHODNA — 182, STAN — 164, SYSTEMOWE — 42, DANE ZEWNĘTRZNE — 1, ROZKŁAD / RNG — 13.
+PARAMETR — 79, POCHODNA — 208, STAN — 186, SYSTEMOWE — 60, DANE ZEWNĘTRZNE — 1, ROZKŁAD / RNG — 14.

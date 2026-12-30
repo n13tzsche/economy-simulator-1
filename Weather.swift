@@ -96,7 +96,7 @@ enum Forecast {
 }
 
 // Synthetic market conditions. A separate generator instance never consumes weather draws.
-struct Demand: Equatable {
+struct Demand: Codable, Equatable {
     static let ranges = [60...100, 70...110, 70...110, 70...110, 85...125, 85...125, 70...110]
     let days: [Int]
     let surgeEnabled: Bool

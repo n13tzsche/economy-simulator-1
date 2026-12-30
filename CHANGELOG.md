@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.35 PREVIEW — Durable atomic active-game autosave and resume
+
+- Deliver deferred save/resume support with durable, atomic autosave of one active game after every actual state mutation (starting a new game, selecting starting level/vehicle, monthly housing, weekly lifestyle, weekly work plan, starting a shift, choosing a ride and recording its outcome, ending a shift or day/week/month, day/week simulations, completing mandatory service, buying/upgrading a vehicle, and voluntary loan prepayment), while skipping redundant writes on blocked or no-op actions.
+- Resume directly at the exact point of interruption — including mid-shift — preserving full economic state, active car and financing mode, vehicle/loan/service/period histories, calendar position, energy, shift start energy, long-term fatigue, driver rating, weather, forecast, daily demand, current ride offers, exact RNG state, future draw sequence, and all player choices without repeating any ride/settlement or consuming extra random draws.
+- Keep the weekly simulation presentation wait decoupled from engine state so interrupting during the wait or using Skip never duplicates rides, settlements, or random draws and never leaves a stuck simulation state after restart.
+- Store the active game save in its own dedicated directory separate from completed annual reports and local leaderboards, using a versioned schema validated strictly before loading; treat missing primary saves alongside any remaining backup (valid or corrupt) as a recovery state rather than a fresh start, and commit active mutations and New Game strictly transactionally only after durable disk writes succeed so I/O failures preserve previous state and both valid files without hiding errors or accumulating unsaved changes.
+- Add minimal Resume / New Game controls with explicit overwrite confirmation before replacing an existing active game, and guarantee exactly-once ranking persistence at year completion (rolling back cleanly if report publication fails, removing backup/primary only after verified publication, detecting and cleaning stale primary or backup files after interruption without ever resurrecting a completed year, and surfacing any cleanup I/O error).
+- Preserve full economic, difficulty, and validation parity with the previous release on a shared current leaderboard board alongside untouched historical boards and earlier app bundles, packaged in a separate `0.35 PREVIEW` app bundle with isolated environment overrides for automated testing.
+
 ## 0.34 PREVIEW — Vehicle loan principal tracking and voluntary early repayment
 
 - Unify post-start gameplay rules across all difficulty levels so that starting difficulty determines only the initial vehicle, initial financing mode, and immutable leaderboard category, while all subsequent mechanics depend exclusively on active financing, active vehicle model, and loan balance.

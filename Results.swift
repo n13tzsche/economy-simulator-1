@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 struct ShiftTrace: Codable, Equatable {
     enum Reason: String, Codable { case limit, exhausted }
@@ -292,7 +293,7 @@ struct Result: Codable, Equatable {
 
     init?(_ game: Game, date:Date = Date()) {
         guard game.done else { return nil }
-        version = game.annual ? "0.34" : "0.24"
+        version = game.annual ? "0.35" : "0.24"
         completedAt = game.annual ? date : nil
         monthlyHousing = game.annual ? game.housingHistory : nil
         months = game.annual ? game.months : nil
@@ -347,12 +348,11 @@ struct Result: Codable, Equatable {
     func save(in folder: URL) throws {
         let url = file(in: folder)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        do {
-            try encoder.encode(self).write(to: url, options: .withoutOverwriting)
-        } catch CocoaError.fileWriteFileExists {
-            // Reopening the report is safe only if the existing record matches.
+        if !FileManager.default.fileExists(atPath: url.path) {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let data = try encoder.encode(self)
+            try AtomicFileIO.writeNewFileAtomically(data, to: url)
         }
         let stored = try JSONDecoder().decode(Result.self, from: Data(contentsOf: url))
         guard stored == self else { throw CocoaError(.fileReadCorruptFile) }
@@ -360,7 +360,7 @@ struct Result: Codable, Equatable {
 }
 
 enum ScoreBoard: String, CaseIterable, Equatable {
-    case current = "0.34"
+    case current = "0.34–0.35"
     case v033 = "0.33"
     case v032 = "0.32"
     case v031 = "0.31"
@@ -371,7 +371,7 @@ enum ScoreBoard: String, CaseIterable, Equatable {
 
     var versions: Set<String> {
         switch self {
-        case .current: return ["0.34"]
+        case .current: return ["0.34", "0.35"]
         case .v033: return ["0.33"]
         case .v032: return ["0.32"]
         case .v031: return ["0.31"]
@@ -1459,5 +1459,1675 @@ struct Score: Identifiable, Equatable {
 
     static func top(_ scores:[Score], for level:Vehicle, board:ScoreBoard = .current) -> [Score] {
         Array(scores.filter{$0.level==level && $0.board==board}.prefix(10))
+    }
+}
+
+// MARK: - Durable Atomic File I/O & Active Game Autosave (v0.35 PREVIEW)
+
+enum AtomicFileIO {
+    static func syncDescriptor(_ fd: Int32, fullSync: Bool = true) throws {
+        if fullSync && fcntl(fd, F_FULLFSYNC) == 0 { return }
+        if fsync(fd) == 0 { return }
+        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    }
+
+    static func syncDirectory(_ directory: URL) {
+        let dirFd = open(directory.path, O_RDONLY)
+        guard dirFd >= 0 else { return }
+        defer { close(dirFd) }
+        _ = fsync(dirFd)
+    }
+
+    static func writeDurableTempFile(_ data: Data, in directory: URL, prefix: String, fullSync: Bool = true) throws -> URL {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let tmpURL = directory.appendingPathComponent(".\(prefix).tmp.\(UUID().uuidString)")
+        let fd = open(tmpURL.path, O_WRONLY | O_CREAT | O_EXCL, S_IRUSR | S_IWUSR)
+        guard fd >= 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        var closed = false
+        var keepFile = false
+        defer {
+            if !closed { close(fd) }
+            if !keepFile { _ = unlink(tmpURL.path) }
+        }
+        try data.withUnsafeBytes { rawBuffer in
+            guard let base = rawBuffer.baseAddress else { return }
+            var written = 0
+            while written < rawBuffer.count {
+                let n = Darwin.write(fd, base.advanced(by: written), rawBuffer.count - written)
+                if n < 0 {
+                    if errno == EINTR { continue }
+                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                }
+                if n == 0 {
+                    throw POSIXError(.EIO)
+                }
+                written += n
+            }
+        }
+        try syncDescriptor(fd, fullSync: fullSync)
+        if close(fd) != 0 {
+            closed = true
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        closed = true
+        keepFile = true
+        return tmpURL
+    }
+
+    // Atomically publishes a brand-new file without overwriting an existing destination.
+    static func writeNewFileAtomically(_ data: Data, to destination: URL) throws {
+        let directory = destination.deletingLastPathComponent()
+        let tmpURL = try writeDurableTempFile(data, in: directory, prefix: destination.deletingPathExtension().lastPathComponent)
+        defer { _ = unlink(tmpURL.path) }
+        if link(tmpURL.path, destination.path) == 0 {
+            syncDirectory(directory)
+            return
+        }
+        let err = errno
+        if err == EEXIST {
+            // Existing destination left untouched; caller verifies contents.
+            return
+        }
+        // Fallback for filesystems without hardlink support.
+        do {
+            try data.write(to: destination, options: .withoutOverwriting)
+            syncDirectory(directory)
+        } catch CocoaError.fileWriteFileExists {
+            return
+        }
+    }
+
+    static func atomicReplace(_ sourceTempURL: URL, destination: URL, syncDir: Bool = true) throws {
+        if rename(sourceTempURL.path, destination.path) != 0 {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        if syncDir {
+            syncDirectory(destination.deletingLastPathComponent())
+        }
+    }
+
+    static func copyFileAtomically(from source: URL, to destination: URL) throws {
+        let data = try Data(contentsOf: source)
+        let directory = destination.deletingLastPathComponent()
+        let tmpURL = try writeDurableTempFile(data, in: directory, prefix: destination.deletingPathExtension().lastPathComponent)
+        do {
+            try atomicReplace(tmpURL, destination: destination)
+        } catch {
+            _ = unlink(tmpURL.path)
+            throw error
+        }
+    }
+
+    static func linkBackupAtomically(from source: URL, to destination: URL) throws {
+        let directory = destination.deletingLastPathComponent()
+        let bakTmp = directory.appendingPathComponent(".\(destination.deletingPathExtension().lastPathComponent).tmp.\(UUID().uuidString)")
+        if link(source.path, bakTmp.path) == 0 {
+            if rename(bakTmp.path, destination.path) == 0 {
+                return
+            }
+            _ = unlink(bakTmp.path)
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        try copyFileAtomically(from: source, to: destination)
+    }
+}
+
+enum ActiveGameLoadError: Error, LocalizedError, Equatable {
+    case unreadableFile(String)
+    case corruptJSON(String)
+    case incompatibleSchemaVersion(found: Int, supported: Int)
+    case incompatibleAppVersion(found: String, supported: Set<String>)
+    case incompleteData(String)
+    case completedGameNotActive
+    case invalidState(String)
+    case missingPrimaryWithBackup
+    case missingPrimaryWithCorruptBackup(String)
+    case cleanupFailedAfterCompletion(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .unreadableFile(let detail):
+            return "Could not read active save file: \(detail)"
+        case .corruptJSON(let detail):
+            return "Active save file is corrupted or truncated JSON: \(detail)"
+        case .incompatibleSchemaVersion(let found, let supported):
+            return "Incompatible active save schema version \(found) (supported: \(supported))."
+        case .incompatibleAppVersion(let found, let supported):
+            let list = supported.sorted().joined(separator: ", ")
+            return "Incompatible active save version '\(found)' (supported: \(list))."
+        case .incompleteData(let detail):
+            return "Active save file is incomplete: \(detail)"
+        case .completedGameNotActive:
+            return "Saved state represents a completed year and cannot be loaded as an active game."
+        case .invalidState(let reason):
+            return "Active save failed integrity validation: \(reason)"
+        case .missingPrimaryWithBackup:
+            return "Primary active save file is missing, while a valid backup save exists. Restore the backup or explicitly confirm a new game."
+        case .missingPrimaryWithCorruptBackup(let detail):
+            return "Primary active save file is missing and the backup save could not be loaded: \(detail)"
+        case .cleanupFailedAfterCompletion(let detail):
+            return "Completed year is already saved in results, but stale active save files could not be removed: \(detail)"
+        }
+    }
+}
+
+struct GameSnapshot: Codable, Equatable {
+    let id: UUID
+    let annual: Bool
+    let vehicle: Vehicle
+    let activeFinancing: VehicleFinancing
+    let activeCar: CarModel
+    let startingLoanPrincipalGrosz: Int
+    let monthlyCars: [CarModel]
+    let monthlyFinancing: [VehicleFinancing]
+    let monthlyLoanInstallmentCapGrosz: [Int]
+    let carTransactions: [CarTransaction]
+    let loanTransactions: [LoanTransaction]
+    let carHistory: [CarHistoryEntry]
+    let odometerTenthsKm: Int
+    let activeCarOdometerTenthsKm: Int
+    let distanceSinceServiceTenthsKm: Int
+    let servicePending: Bool
+    let serviceRecords: [ServiceRecord]
+    let plan: [Choice]
+    let completed: [Choice]
+    let housingHistory: [Tier]
+    let lifestyles: [Lifestyle]
+    let forecast: [Weather]
+    let weeks: [Summary]
+    let traces: [ShiftTrace]
+    let fatigue: Double
+    let rating: Double
+    let startEnergy: Double
+    let worked: Int
+    let off: Int
+    let serviced: Int
+    let elapsed: Int
+    let idle: Int
+    let energy: Double
+    let activeShift: Choice?
+    let offers: [Ride]
+    let log: [Entry]
+    let seed: String
+    let demand: Demand
+    let season: Season
+
+    init(_ game: Game) {
+        self.id = game.id
+        self.annual = game.annual
+        self.vehicle = game.vehicle
+        self.activeFinancing = game.activeFinancing
+        self.activeCar = game.activeCar
+        self.startingLoanPrincipalGrosz = game.startingLoanPrincipalGrosz
+        self.monthlyCars = game.monthlyCars
+        self.monthlyFinancing = game.monthlyFinancing
+        self.monthlyLoanInstallmentCapGrosz = game.monthlyLoanInstallmentCapGrosz
+        self.carTransactions = game.carTransactions
+        self.loanTransactions = game.loanTransactions
+        self.carHistory = game.carHistory
+        self.odometerTenthsKm = game.odometerTenthsKm
+        self.activeCarOdometerTenthsKm = game.activeCarOdometerTenthsKm
+        self.distanceSinceServiceTenthsKm = game.distanceSinceServiceTenthsKm
+        self.servicePending = game.servicePending
+        self.serviceRecords = game.serviceRecords
+        self.plan = game.plan
+        self.completed = game.completed
+        self.housingHistory = game.housingHistory
+        self.lifestyles = game.lifestyles
+        self.forecast = game.forecast
+        self.weeks = game.weeks
+        self.traces = game.traces
+        self.fatigue = game.fatigue
+        self.rating = game.rating
+        self.startEnergy = game.shiftStartEnergy
+        self.worked = game.worked
+        self.off = game.off
+        self.serviced = game.serviced
+        self.elapsed = game.elapsed
+        self.idle = game.idle
+        self.energy = game.energy
+        if let s = game.shift {
+            self.activeShift = (s == .morning) ? .morning : .evening
+        } else {
+            self.activeShift = nil
+        }
+        self.offers = game.offers
+        self.log = game.log
+        self.seed = String(game.seed)
+        self.demand = game.demand
+        self.season = game.season
+    }
+}
+
+struct ActiveGameSave: Codable, Equatable {
+    static let currentSchemaVersion = 1
+    static let currentAppVersion = "0.35"
+    static let supportedAppVersions: Set<String> = ["0.35"]
+
+    let schemaVersion: Int
+    let appVersion: String
+    let savedAt: Date
+    let game: GameSnapshot
+
+    init(game: Game, savedAt: Date = Date()) {
+        self.schemaVersion = Self.currentSchemaVersion
+        self.appVersion = Self.currentAppVersion
+        self.savedAt = savedAt
+        self.game = GameSnapshot(game)
+    }
+
+    static func decodeAndValidate(from data: Data) throws -> (ActiveGameSave, Game) {
+        let save: ActiveGameSave
+        do {
+            save = try JSONDecoder().decode(ActiveGameSave.self, from: data)
+        } catch let decodeError {
+            // Diagnose corrupt JSON vs incompatible schema/app version vs incomplete fields on the error path.
+            let rawObj: Any
+            do {
+                rawObj = try JSONSerialization.jsonObject(with: data)
+            } catch {
+                throw ActiveGameLoadError.corruptJSON(error.localizedDescription)
+            }
+            guard let dict = rawObj as? [String: Any] else {
+                throw ActiveGameLoadError.corruptJSON("Top-level JSON value must be an object.")
+            }
+            guard let rawSchema = dict["schemaVersion"] else {
+                throw ActiveGameLoadError.incompleteData("Missing schemaVersion.")
+            }
+            guard let schemaNum = rawSchema as? NSNumber, CFGetTypeID(schemaNum) != CFBooleanGetTypeID(),
+                  schemaNum.doubleValue == Double(schemaNum.intValue) else {
+                throw ActiveGameLoadError.incompleteData("Invalid schemaVersion type.")
+            }
+            let foundSchema = schemaNum.intValue
+            guard foundSchema == Self.currentSchemaVersion else {
+                throw ActiveGameLoadError.incompatibleSchemaVersion(found: foundSchema, supported: Self.currentSchemaVersion)
+            }
+            guard let foundApp = dict["appVersion"] as? String, !foundApp.isEmpty else {
+                throw ActiveGameLoadError.incompleteData("Missing appVersion.")
+            }
+            guard Self.supportedAppVersions.contains(foundApp) else {
+                throw ActiveGameLoadError.incompatibleAppVersion(found: foundApp, supported: Self.supportedAppVersions)
+            }
+            if let err = decodeError as? DecodingError {
+                switch err {
+                case .keyNotFound(let key, _):
+                    throw ActiveGameLoadError.incompleteData("Missing field '\(key.stringValue)'.")
+                case .valueNotFound(_, let ctx):
+                    throw ActiveGameLoadError.incompleteData(ctx.debugDescription)
+                case .typeMismatch(_, let ctx), .dataCorrupted(let ctx):
+                    throw ActiveGameLoadError.corruptJSON(ctx.debugDescription)
+                @unknown default:
+                    throw ActiveGameLoadError.corruptJSON(err.localizedDescription)
+                }
+            }
+            throw ActiveGameLoadError.corruptJSON(decodeError.localizedDescription)
+        }
+
+        let validated = try save.validatedGame()
+        return (save, validated)
+    }
+
+    func validatedGame() throws -> Game {
+        guard schemaVersion == Self.currentSchemaVersion else {
+            throw ActiveGameLoadError.incompatibleSchemaVersion(found: schemaVersion, supported: Self.currentSchemaVersion)
+        }
+        guard Self.supportedAppVersions.contains(appVersion) else {
+            throw ActiveGameLoadError.incompatibleAppVersion(found: appVersion, supported: Self.supportedAppVersions)
+        }
+
+        let g = game
+        func fail(_ reason: String) throws -> Never {
+            throw ActiveGameLoadError.invalidState(reason)
+        }
+
+        // 1. Annual active game structure & non-completion check.
+        guard g.annual else { try fail("Active save must be an annual game.") }
+        guard g.season.monthNumber == 1, g.season.days.count == GameCalendar.days else {
+            try fail("Season calendar length or starting month is invalid.")
+        }
+        guard g.forecast.count == GameCalendar.days else {
+            try fail("Forecast length must be \(GameCalendar.days).")
+        }
+        guard g.demand.days.count == GameCalendar.days, g.demand.surgeEnabled else {
+            try fail("Demand schedule length or surge flag is invalid.")
+        }
+        guard g.lifestyles.count == 52, g.housingHistory.count == 12 else {
+            try fail("Lifestyle or housing history length is invalid.")
+        }
+        guard g.monthlyCars.count == 12, g.monthlyFinancing.count == 12, g.monthlyLoanInstallmentCapGrosz.count == 12 else {
+            try fail("Monthly vehicle/financing/loan arrays must have 12 entries.")
+        }
+        guard g.weeks.count <= 52 else {
+            try fail("Closed weeks count exceeds 52.")
+        }
+        if g.weeks.count == 52 {
+            throw ActiveGameLoadError.completedGameNotActive
+        }
+
+        // Validate daily weather & demand ranges.
+        for i in 0..<GameCalendar.days {
+            let cond = g.season.days[i]
+            switch cond.weather {
+            case .dry:
+                guard cond.farePercent == 100 else { try fail("Invalid dry farePercent at day \(i).") }
+            case .rain:
+                guard (105...115).contains(cond.farePercent) else { try fail("Invalid rain farePercent at day \(i).") }
+            case .snow:
+                guard (115...130).contains(cond.farePercent) else { try fail("Invalid snow farePercent at day \(i).") }
+            }
+            guard Demand.ranges[i % 7].contains(g.demand.days[i]) else {
+                try fail("Demand value out of range at day \(i).")
+            }
+        }
+
+        // 2. Strict 64-bit RNG seed parsing (exact ASCII decimal, no precision loss).
+        guard !g.seed.isEmpty, g.seed.allSatisfy({ $0.isASCII && $0.isNumber }),
+              let parsedSeed = UInt64(g.seed), String(parsedSeed) == g.seed else {
+            try fail("Invalid RNG seed representation.")
+        }
+
+        // 3. Calendar day, week, plan & completed consistency.
+        guard g.plan.count == 7 else { try fail("Weekly plan must contain 7 days.") }
+        guard g.worked >= 0, g.worked <= 5, g.off >= 0, g.serviced >= 0 else {
+            try fail("Day counters out of range.")
+        }
+        let currentDay = g.worked + g.off + g.serviced
+        guard (0...6).contains(currentDay) else {
+            try fail("Current day index \(currentDay) out of range 0...6.")
+        }
+        let currentWeek = g.weeks.count + 1
+        let expectedCompletedCount = g.weeks.count * 7 + currentDay
+        guard g.completed.count == expectedCompletedCount, g.completed.count < GameCalendar.days else {
+            try fail("Completed schedule length \(g.completed.count) does not match calendar position \(expectedCompletedCount).")
+        }
+        let weekOffset = g.weeks.count * 7
+        var cwWorked = 0, cwOff = 0, cwServiced = 0
+        for d in 0..<currentDay {
+            let c = g.completed[weekOffset + d]
+            guard g.plan[d] == c else {
+                try fail("Current week plan[\(d)] disagrees with completed schedule.")
+            }
+            switch c {
+            case .morning, .evening: cwWorked += 1
+            case .off: cwOff += 1
+            case .service: cwServiced += 1
+            }
+        }
+        guard cwWorked == g.worked, cwOff == g.off, cwServiced == g.serviced else {
+            try fail("Current week day counters do not match completed days.")
+        }
+        guard g.plan.filter({ $0.shift != nil }).count <= 5 else {
+            try fail("Weekly plan exceeds 5 shifts.")
+        }
+
+        // 4. Scalar bounds (energy, fatigue, rating, elapsed, idle, odometers).
+        guard g.energy.isFinite, (0.0...100.0).contains(g.energy),
+              g.startEnergy.isFinite, (0.0...100.0).contains(g.startEnergy),
+              g.fatigue.isFinite, (0.0...100.0).contains(g.fatigue),
+              g.rating.isFinite, (Rules.minRating...Rules.maxAchievableRating).contains(g.rating) else {
+            try fail("Energy, fatigue, or rating value is non-finite or out of range.")
+        }
+        guard g.elapsed >= 0, g.elapsed <= Rules.limit, g.idle >= 0 else {
+            try fail("Elapsed or idle minutes out of range.")
+        }
+        guard g.odometerTenthsKm >= 0, g.activeCarOdometerTenthsKm >= 0,
+              g.distanceSinceServiceTenthsKm >= 0,
+              g.activeCarOdometerTenthsKm <= g.odometerTenthsKm,
+              g.distanceSinceServiceTenthsKm <= g.activeCarOdometerTenthsKm else {
+            try fail("Odometer or service distance counters are inconsistent.")
+        }
+        guard g.servicePending == Rules.isServiceDue(distanceTenthsKm: g.distanceSinceServiceTenthsKm) else {
+            try fail("servicePending flag disagrees with distanceSinceServiceTenthsKm.")
+        }
+        guard g.startingLoanPrincipalGrosz == g.vehicle.startingLoanPrincipalGrosz else {
+            try fail("startingLoanPrincipalGrosz disagrees with starting vehicle.")
+        }
+
+        // 5. Active shift, offers, and Service Day placement in plan.
+        let resolvedShift: Shift?
+        if let activeShiftChoice = g.activeShift {
+            guard activeShiftChoice == .morning || activeShiftChoice == .evening,
+                  let s = activeShiftChoice.shift else {
+                try fail("activeShift must be Morning, Evening, or nil.")
+            }
+            guard g.plan[currentDay] == activeShiftChoice else {
+                try fail("activeShift disagrees with plan[day].")
+            }
+            guard g.worked < 5 else {
+                try fail("Cannot have an active shift when 5 shifts are already completed.")
+            }
+            guard g.energy > 0, g.startEnergy > 0 else {
+                try fail("Active shift requires positive energy and startEnergy.")
+            }
+            let shiftLimit = s.availableMinutes(energy: g.startEnergy)
+            guard g.elapsed <= shiftLimit else {
+                try fail("Active shift elapsed minutes exceed shiftLimit.")
+            }
+            let expectedEnergy = max(0, g.startEnergy - s.fatigue * Double(g.elapsed) / Double(Rules.limit))
+            guard abs(g.energy - expectedEnergy) <= 1e-9 else {
+                try fail("Active shift energy disagrees with startEnergy and elapsed minutes.")
+            }
+            guard g.offers.count == 3 else {
+                try fail("Active shift must hold exactly 3 offers.")
+            }
+            let todayCond = g.season.days[expectedCompletedCount]
+            let todaySurge = g.demand.surge(on: expectedCompletedCount)
+            let expectedFarePct = s.farePercent(day: currentDay)
+            var hasDrivable = false
+            for offer in g.offers {
+                guard offer.minutes > 0, offer.wait >= 1, offer.tenths > 0,
+                      offer.farePercent == expectedFarePct,
+                      offer.conditions == todayCond,
+                      offer.vehicle == g.vehicle,
+                      offer.carModel == g.activeCar,
+                      offer.surgePercent == todaySurge else {
+                    try fail("Active offer metadata does not match active shift/day/car conditions.")
+                }
+                let end = g.elapsed + offer.time
+                if end <= Rules.limit && Double(end) * s.fatigue <= g.startEnergy * Double(Rules.limit) {
+                    hasDrivable = true
+                }
+            }
+            guard hasDrivable else {
+                try fail("Active shift has no drivable offer remaining.")
+            }
+            if g.servicePending && currentDay + 1 < 7 {
+                guard g.plan[currentDay + 1] == .service else {
+                    try fail("Pending service must be scheduled on tomorrow's plan slot.")
+                }
+                for d in (currentDay + 2)..<7 {
+                    guard g.plan[d] != .service else { try fail("Unexpected duplicate Service Day in plan.") }
+                }
+            } else {
+                for d in (currentDay + 1)..<7 {
+                    guard g.plan[d] != .service else { try fail("Unexpected Service Day in future plan.") }
+                }
+            }
+            resolvedShift = s
+        } else {
+            guard g.offers.isEmpty else {
+                try fail("Offers must be empty when no shift is active.")
+            }
+            guard g.elapsed == 0 else {
+                try fail("Elapsed minutes must be 0 when no shift is active.")
+            }
+            if g.servicePending {
+                guard g.plan[currentDay] == .service else {
+                    try fail("Pending service must be scheduled for today when no shift is active.")
+                }
+            } else {
+                guard g.plan[currentDay] != .service else {
+                    try fail("Service Day scheduled today while servicePending is false.")
+                }
+            }
+            for d in (currentDay + 1)..<7 {
+                guard g.plan[d] != .service else {
+                    try fail("Unexpected future Service Day in plan.")
+                }
+            }
+            resolvedShift = nil
+        }
+
+        // 6. Validate ride log chronology, IDs, odometer sum, and active-shift ride match.
+        var logByDay = [Int: [Entry]]()
+        var totalLogTenths = 0
+        var prevDayKey = -1
+        var prevEndInDay = 0
+        for (idx, entry) in g.log.enumerated() {
+            guard entry.id == idx + 1 else { try fail("Ride log entry IDs must be strictly sequential 1...N.") }
+            guard (1...currentWeek).contains(entry.week), (0...6).contains(entry.day) else {
+                try fail("Ride log entry calendar coordinate out of range.")
+            }
+            let dayKey = (entry.week - 1) * 7 + entry.day
+            if dayKey > expectedCompletedCount {
+                try fail("Ride log contains entry in a future day.")
+            }
+            if dayKey == expectedCompletedCount && resolvedShift == nil {
+                try fail("Ride log contains entry for current day while no shift is active.")
+            }
+            guard dayKey >= prevDayKey else { try fail("Ride log entries are not chronological.") }
+            if dayKey == prevDayKey {
+                guard entry.end >= prevEndInDay else { try fail("Ride log end times within a shift are not monotonic.") }
+            }
+            guard entry.ride.minutes > 0, entry.ride.wait >= 1, entry.ride.tenths > 0,
+                  entry.ride.vehicle == g.vehicle,
+                  entry.ride.conditions == g.season.days[dayKey],
+                  entry.ride.surgePercent == g.demand.surge(on: dayKey) else {
+                try fail("Ride log entry ride metadata is inconsistent with calendar/vehicle.")
+            }
+            prevDayKey = dayKey
+            prevEndInDay = entry.end
+            totalLogTenths += entry.ride.tenths
+            logByDay[dayKey, default: []].append(entry)
+        }
+        guard totalLogTenths == g.odometerTenthsKm else {
+            try fail("Career odometer disagrees with sum of ride log distances.")
+        }
+        if let s = resolvedShift {
+            let todayEntries = logByDay[expectedCompletedCount] ?? []
+            let todayRideMinutes = todayEntries.reduce(0) { $0 + $1.ride.time }
+            guard todayRideMinutes == g.elapsed else {
+                try fail("Active shift elapsed minutes disagree with today's completed rides.")
+            }
+            var runningClock = s.start * 60
+            for e in todayEntries {
+                runningClock += e.ride.time
+                guard e.end == runningClock else {
+                    try fail("Active shift ride end clock timestamp is inconsistent.")
+                }
+            }
+        }
+
+        // 7. Replay completed days: traces, energy, fatigue, rating, and idle minutes.
+        var traceByDay = [Int: ShiftTrace]()
+        var prevTraceDay = -1
+        for trace in g.traces {
+            guard (1...currentWeek).contains(trace.week), (0...6).contains(trace.day),
+                  trace.shift.shift != nil else {
+                try fail("Shift trace coordinate or shift type is invalid.")
+            }
+            let dayKey = (trace.week - 1) * 7 + trace.day
+            guard dayKey > prevTraceDay, dayKey < expectedCompletedCount else {
+                try fail("Shift traces are out of order or extend past completed days.")
+            }
+            guard g.completed[dayKey] == trace.shift else {
+                try fail("Shift trace disagrees with completed schedule.")
+            }
+            prevTraceDay = dayKey
+            traceByDay[dayKey] = trace
+        }
+        let completedWorkedCount = g.completed.filter { $0.shift != nil }.count
+        guard g.traces.count == completedWorkedCount else {
+            try fail("Shift trace count disagrees with worked days in completed schedule.")
+        }
+
+        var runningEnergy = 100.0
+        var runningFatigue = 0.0
+        var runningRating = Rules.initialRating
+        var expectedIdle = 0
+        var weekEndEnergy = [Double]()
+        var weekEndFatigue = [Double]()
+        var weekEndRating = [Double]()
+
+        for dayKey in 0..<expectedCompletedCount {
+            let wIdx = dayKey / 7
+            let mIdx = GameCalendar.monthsByWeek[wIdx]
+            let choice = g.completed[dayKey]
+            let dayEntries = logByDay[dayKey] ?? []
+            switch choice {
+            case .off, .service:
+                guard dayEntries.isEmpty, traceByDay[dayKey] == nil else {
+                    try fail("Non-working day \(dayKey) cannot have rides or shift trace.")
+                }
+                runningEnergy = 100.0
+                runningFatigue = max(0, runningFatigue - 10 * g.lifestyles[wIdx].entertainment.entertainmentPlan.relief)
+            case .morning, .evening:
+                guard let trace = traceByDay[dayKey], let s = choice.shift else {
+                    try fail("Missing shift trace for worked day \(dayKey).")
+                }
+                guard trace.rides == dayEntries.count else {
+                    try fail("Shift trace ride count disagrees with ride log at day \(dayKey).")
+                }
+                guard trace.startEnergy.isFinite, trace.endEnergy.isFinite, trace.energyAfterSleep.isFinite,
+                      trace.startFatigue.isFinite, trace.fatigueBeforeSleep.isFinite, trace.fatigueAfterSleep.isFinite else {
+                    try fail("Non-finite energy/fatigue value in shift trace at day \(dayKey).")
+                }
+                guard abs(trace.startEnergy - runningEnergy) <= 1e-9,
+                      abs(trace.startFatigue - runningFatigue) <= 1e-9 else {
+                    try fail("Shift trace start energy/fatigue disagrees with replayed state at day \(dayKey).")
+                }
+                let expectedMinutes = s.availableMinutes(energy: trace.startEnergy)
+                guard trace.minutes == expectedMinutes else {
+                    try fail("Shift trace minutes disagree with availableMinutes at day \(dayKey).")
+                }
+                let rideTimeSum = dayEntries.reduce(0) { $0 + $1.ride.time }
+                guard rideTimeSum <= trace.minutes else {
+                    try fail("Shift rides exceed trace minutes at day \(dayKey).")
+                }
+                expectedIdle += (trace.minutes - rideTimeSum)
+                let expectedEndE = max(0, trace.startEnergy - s.fatigue * Double(trace.minutes) / Double(Rules.limit))
+                let expectedBeforeSleep = Rules.beforeSleep(fatigue: trace.startFatigue, spent: trace.startEnergy - expectedEndE)
+                let expectedAfterFatigue = max(0, expectedBeforeSleep - Rules.nightRelief(expectedEndE, entertainment: g.lifestyles[wIdx].entertainment, housing: g.housingHistory[mIdx]))
+                let expectedAfterEnergy = min(100, expectedEndE + Rules.sleepRecovery(expectedBeforeSleep, food: g.lifestyles[wIdx].food, housing: g.housingHistory[mIdx]))
+                let expectedReason: ShiftTrace.Reason = expectedEndE == 0 ? .exhausted : .limit
+                guard abs(trace.endEnergy - expectedEndE) <= 1e-9,
+                      abs(trace.fatigueBeforeSleep - expectedBeforeSleep) <= 1e-9,
+                      abs(trace.fatigueAfterSleep - expectedAfterFatigue) <= 1e-9,
+                      abs(trace.energyAfterSleep - expectedAfterEnergy) <= 1e-9,
+                      trace.reason == expectedReason else {
+                    try fail("Shift trace recovery or exhaustion disagrees with rules at day \(dayKey).")
+                }
+                guard let rBefore = trace.ratingBefore, rBefore.isFinite,
+                      let rAfter = trace.ratingAfter, rAfter.isFinite,
+                      abs(rBefore - runningRating) <= 1e-12 else {
+                    try fail("Shift trace ratingBefore disagrees with replayed rating at day \(dayKey).")
+                }
+                if trace.rides > 0 {
+                    let expectedQ = Rules.shiftQuality(fatigueBeforeSleep: trace.fatigueBeforeSleep)
+                    let expectedAfterR = Rules.nextRating(current: runningRating, fatigueBeforeSleep: trace.fatigueBeforeSleep, completedRides: trace.rides)
+                    guard let q = trace.shiftQuality, q.isFinite,
+                          abs(q - expectedQ) <= 1e-12,
+                          abs(rAfter - expectedAfterR) <= 1e-12 else {
+                        try fail("Shift trace rating update disagrees with rules at day \(dayKey).")
+                    }
+                    runningRating = expectedAfterR
+                } else {
+                    guard trace.shiftQuality == nil, abs(rAfter - runningRating) <= 1e-12 else {
+                        try fail("Zero-ride shift trace must not alter rating at day \(dayKey).")
+                    }
+                }
+                runningEnergy = trace.energyAfterSleep
+                runningFatigue = trace.fatigueAfterSleep
+            }
+            if dayKey % 7 == 6 {
+                weekEndEnergy.append(runningEnergy)
+                weekEndFatigue.append(runningFatigue)
+                weekEndRating.append(runningRating)
+            }
+        }
+        guard g.idle == expectedIdle else {
+            try fail("Idle minutes counter disagrees with shift traces.")
+        }
+        guard abs(g.rating - runningRating) <= 1e-12,
+              abs(g.fatigue - runningFatigue) <= 1e-9 else {
+            try fail("Current rating or fatigue disagrees with replayed shift history.")
+        }
+        if resolvedShift != nil {
+            guard abs(g.startEnergy - runningEnergy) <= 1e-9 else {
+                try fail("Active shift startEnergy disagrees with replayed energy.")
+            }
+        } else {
+            guard abs(g.energy - runningEnergy) <= 1e-9 else {
+                try fail("Current energy disagrees with replayed energy.")
+            }
+            let expectedLastStartEnergy = g.traces.last?.startEnergy ?? 100.0
+            guard abs(g.startEnergy - expectedLastStartEnergy) <= 1e-9 else {
+                try fail("Stored startEnergy disagrees with last shift startEnergy.")
+            }
+        }
+
+        // 8. Chronological accounting replay across closed weeks and current open month (identical to 0.34/0.35 rules).
+        guard g.carTransactions.count % 2 == 0 else {
+            try fail("Car transactions ledger must contain paired entries.")
+        }
+        let txPairCount = g.carTransactions.count / 2
+        guard g.carHistory.count == txPairCount + 1 else {
+            try fail("Car history count disagrees with car transactions.")
+        }
+
+        var cumDistBeforeWeek = [Int](repeating: 0, count: g.weeks.count + 1)
+        var cumCashBeforeWeek = [Int](repeating: 0, count: g.weeks.count + 1)
+        for wIdx in 0..<g.weeks.count {
+            cumDistBeforeWeek[wIdx + 1] = cumDistBeforeWeek[wIdx] + g.weeks[wIdx].distanceTenthsKm
+            guard let wLiving = g.weeks[wIdx].living, wLiving.closedDays == 7 else {
+                try fail("Closed week \(wIdx + 1) missing 7-day living costs.")
+            }
+            cumCashBeforeWeek[wIdx + 1] = cumCashBeforeWeek[wIdx] + wLiving.disposableBalanceGrosz
+        }
+
+        var monthStartWeeks = [Int]()
+        do {
+            var wAcc = 1
+            for len in GameCalendar.lengths {
+                monthStartWeeks.append(wAcc)
+                wAcc += len
+            }
+        }
+        let currentMonthIdx = GameCalendar.monthsByWeek[currentWeek - 1]
+        let currentMonthStartWeek = monthStartWeeks[currentMonthIdx]
+
+        var logByWeek = [Int: [Entry]]()
+        for entry in g.log { logByWeek[entry.week, default: []].append(entry) }
+        var tracesByWeek = [Int: [ShiftTrace]]()
+        for trace in g.traces { tracesByWeek[trace.week, default: []].append(trace) }
+        var svcByWeek = [Int: [ServiceRecord]]()
+        for rec in g.serviceRecords { svcByWeek[rec.week, default: []].append(rec) }
+
+        var runningCar = g.vehicle.startingCar
+        var runningFin = g.vehicle.startingFinancing
+        var runningLoanBal = g.startingLoanPrincipalGrosz
+        var prevCarStartTotalOdo = 0
+        var carStartTotalOdos = [0]
+        var carFinancings = [g.vehicle.startingFinancing]
+        var loanPaidOffWeek: Int? = nil
+        var loanPaidOffMonth: Int? = nil
+        var lTxIdx = 0
+        var cPairIdx = 0
+        var weekStartIdx = 0
+
+        for mIndex in 0...currentMonthIdx {
+            let length = GameCalendar.lengths[mIndex]
+            let monthNum = mIndex + 1
+            let monthStartWeek = monthStartWeeks[mIndex]
+            let isCurrentOpenMonth = (mIndex == currentMonthIdx)
+            var runningCash = cumCashBeforeWeek[monthStartWeek - 1]
+            var monthLoanPrepay = 0
+            var monthSale = 0
+            var monthBuy = 0
+
+            func isMonthDay1Service() -> Bool {
+                let idx = (monthStartWeek - 1) * 7
+                if idx < g.completed.count {
+                    return g.completed[idx] == .service
+                }
+                if monthStartWeek == currentWeek && currentDay == 0 {
+                    return g.plan[0] == .service
+                }
+                return false
+            }
+
+            // 8a. Voluntary loan prepayments on month day 1.
+            while lTxIdx < g.loanTransactions.count && g.loanTransactions[lTxIdx].month == monthNum {
+                let tx = g.loanTransactions[lTxIdx]
+                guard tx.transactionId == lTxIdx + 1,
+                      tx.week == monthStartWeek,
+                      tx.day == 0,
+                      !isMonthDay1Service(),
+                      runningFin == .loan,
+                      runningLoanBal > 0,
+                      tx.carModel == runningCar,
+                      tx.amountGrosz > 0,
+                      tx.signedCashFlowGrosz == -tx.amountGrosz,
+                      tx.loanBalanceBeforeGrosz == runningLoanBal,
+                      tx.amountGrosz <= runningLoanBal,
+                      tx.loanBalanceAfterGrosz == runningLoanBal - tx.amountGrosz,
+                      tx.cashBeforeTransactionGrosz == runningCash,
+                      tx.amountGrosz <= runningCash,
+                      tx.cashAfterTransactionGrosz == runningCash - tx.amountGrosz,
+                      tx.paidOffLoan == (tx.loanBalanceAfterGrosz == 0) else {
+                    try fail("Invalid loan prepayment transaction #\(tx.transactionId).")
+                }
+                runningLoanBal = tx.loanBalanceAfterGrosz
+                runningCash = tx.cashAfterTransactionGrosz
+                monthLoanPrepay += tx.amountGrosz
+                if runningLoanBal == 0 {
+                    runningFin = .owned
+                    loanPaidOffWeek = monthStartWeek
+                    loanPaidOffMonth = monthNum
+                }
+                lTxIdx += 1
+            }
+
+            // 8b. Paired atomic car market transactions on month day 1.
+            while cPairIdx < txPairCount && g.carTransactions[cPairIdx * 2].month == monthNum {
+                let first = g.carTransactions[cPairIdx * 2]
+                let buy = g.carTransactions[cPairIdx * 2 + 1]
+                let expectedTxId = cPairIdx + 1
+                guard first.transactionId == expectedTxId, buy.transactionId == expectedTxId,
+                      first.sequence == cPairIdx * 2 + 1, buy.sequence == cPairIdx * 2 + 2,
+                      buy.kind == .purchase,
+                      first.month == monthNum, buy.month == monthNum,
+                      first.week == monthStartWeek, buy.week == monthStartWeek,
+                      first.day == 0, buy.day == 0,
+                      !isMonthDay1Service(),
+                      first.carModel == runningCar,
+                      buy.carOdometerTenthsKm == 0 else {
+                    try fail("Invalid car transaction pair #\(expectedTxId).")
+                }
+                let expectedTotalOdo = cumDistBeforeWeek[first.week - 1]
+                let expectedCarOdo = expectedTotalOdo - prevCarStartTotalOdo
+                guard first.totalOdometerTenthsKm == expectedTotalOdo,
+                      buy.totalOdometerTenthsKm == expectedTotalOdo,
+                      first.carOdometerTenthsKm == expectedCarOdo,
+                      expectedCarOdo >= 0,
+                      buy.amountGrosz == buy.carModel.catalogPriceGrosz,
+                      buy.signedCashFlowGrosz == -buy.amountGrosz,
+                      first.cashBeforeTransactionGrosz == runningCash,
+                      buy.cashBeforeTransactionGrosz == runningCash else {
+                    try fail("Car transaction #\(expectedTxId) odometer or cash-before mismatch.")
+                }
+                switch runningFin {
+                case .rental:
+                    guard first.kind == .rentalReturn,
+                          first.amountGrosz == 0,
+                          first.signedCashFlowGrosz == 0,
+                          first.cashAfterEntryGrosz == runningCash else {
+                        try fail("Rental return transaction #\(expectedTxId) has invalid fields.")
+                    }
+                    let expectedCashAfterBuy = runningCash - buy.amountGrosz
+                    guard buy.cashAfterEntryGrosz == expectedCashAfterBuy, expectedCashAfterBuy >= 0 else {
+                        try fail("Rental buyout #\(expectedTxId) exceeds available cash.")
+                    }
+                    runningCash = expectedCashAfterBuy
+                    monthBuy += buy.amountGrosz
+                    runningFin = .owned
+                    runningCar = buy.carModel
+                case .owned:
+                    guard first.kind == .sale, buy.carModel.tierRank > first.carModel.tierRank else {
+                        try fail("Owned trade-in #\(expectedTxId) must sell and upgrade to a higher class.")
+                    }
+                    let expectedSale = first.carModel.resaleValueGrosz(atOdometerTenthsKm: expectedCarOdo)
+                    let expectedCashAfterSale = runningCash + expectedSale
+                    let expectedCashAfterBuy = expectedCashAfterSale - buy.amountGrosz
+                    guard first.amountGrosz == expectedSale,
+                          first.signedCashFlowGrosz == expectedSale,
+                          first.cashAfterEntryGrosz == expectedCashAfterSale,
+                          buy.cashAfterEntryGrosz == expectedCashAfterBuy,
+                          expectedCashAfterBuy >= 0 else {
+                        try fail("Owned trade-in #\(expectedTxId) valuation or affordability mismatch.")
+                    }
+                    runningCash = expectedCashAfterBuy
+                    monthSale += expectedSale
+                    monthBuy += buy.amountGrosz
+                    runningCar = buy.carModel
+                case .loan:
+                    try fail("Car transaction not permitted while loan is active.")
+                }
+                prevCarStartTotalOdo = expectedTotalOdo
+                carStartTotalOdos.append(expectedTotalOdo)
+                carFinancings.append(runningFin)
+                cPairIdx += 1
+            }
+
+            let monthCar = runningCar
+            let monthFin = runningFin
+            let expectedCap = (monthFin == .loan) ? min(runningLoanBal, Vehicle.installmentGrosz) : 0
+            guard g.monthlyCars[mIndex] == monthCar,
+                  g.monthlyFinancing[mIndex] == monthFin,
+                  g.monthlyLoanInstallmentCapGrosz[mIndex] == expectedCap else {
+                try fail("Monthly car/financing/installment cap mismatch at month \(monthNum).")
+            }
+
+            let closedWeeksInMonth = isCurrentOpenMonth ? (g.weeks.count - weekStartIdx) : length
+            guard closedWeeksInMonth >= 0, closedWeeksInMonth <= length else {
+                try fail("Invalid closed weeks count for month \(monthNum).")
+            }
+
+            var monthNetBeforeTax = 0
+            var monthCarCost = 0
+            var monthInsCost = 0
+            var monthSvcCost = 0
+
+            for offset in 0..<closedWeeksInMonth {
+                let wIdx = weekStartIdx + offset
+                let weekNumber = wIdx + 1
+                let w = g.weeks[wIdx]
+                let weekEntries = logByWeek[weekNumber] ?? []
+                let weekTraces = tracesByWeek[weekNumber] ?? []
+                let weekSvcRecs = svcByWeek[weekNumber] ?? []
+                let weekSched = g.completed[(wIdx * 7)..<((wIdx + 1) * 7)]
+                let weekWorked = weekSched.filter { $0.shift != nil }.count
+                guard weekWorked <= 5, weekWorked == weekTraces.count else {
+                    try fail("Closed week \(weekNumber) shift count mismatch.")
+                }
+                let expectedWeekCar = monthFin.cost(days: 7, shifts: weekWorked, period: length * 7, offset: offset * 7, monthlyInstallmentGrosz: expectedCap)
+                let expectedWeekIns = monthFin.insuranceCost(for: monthCar, days: 7, period: length * 7, offset: offset * 7)
+                let expectedWSale = (offset == 0) ? monthSale : 0
+                let expectedWBuy = (offset == 0) ? monthBuy : 0
+                let expectedWLoanPrepay = (offset == 0) ? monthLoanPrepay : 0
+                if monthFin == .loan {
+                    runningLoanBal -= expectedWeekCar
+                    guard runningLoanBal >= 0 else { try fail("Negative loan balance in week \(weekNumber).") }
+                }
+
+                let weekNet = weekEntries.reduce(0) { $0 + $1.ride.fare - $1.ride.fuel - $1.ride.fee }
+                let weekSvc = weekSvcRecs.reduce(0) { $0 + $1.costGrosz }
+                monthNetBeforeTax += weekNet
+                monthCarCost += expectedWeekCar
+                monthInsCost += expectedWeekIns
+                monthSvcCost += weekSvc
+
+                let isMonthClosingWeek = (!isCurrentOpenMonth && offset == length - 1)
+                let expectedWeekTax = isMonthClosingWeek
+                    ? Rules.incomeTax(base: monthNetBeforeTax - monthCarCost - monthInsCost - monthSvcCost)
+                    : 0
+
+                guard abs(w.endEnergyPercent - weekEndEnergy[wIdx]) <= 1e-9,
+                      abs(w.endFatigue - weekEndFatigue[wIdx]) <= 1e-9,
+                      let wEndR = w.endRating, abs(wEndR - weekEndRating[wIdx]) <= 1e-12 else {
+                    try fail("Closed week \(weekNumber) energy/fatigue/rating disagrees with replay.")
+                }
+
+                let expectedSummary = Summary(
+                    weekEntries,
+                    minutes: weekTraces.reduce(0) { $0 + $1.minutes },
+                    energy: w.endEnergyPercent,
+                    fatigue: w.endFatigue,
+                    traces: weekTraces,
+                    closedDays: 7,
+                    plans: [g.lifestyles[wIdx]],
+                    housing: g.housingHistory[mIndex],
+                    vehicle: g.vehicle,
+                    carModel: monthCar,
+                    financing: monthFin,
+                    period: length * 7,
+                    offset: offset * 7,
+                    includeInsurance: true,
+                    taxGrosz: expectedWeekTax,
+                    serviceRecords: weekSvcRecs,
+                    endRating: wEndR,
+                    carSaleRevenueGrosz: expectedWSale,
+                    carPurchaseExpenseGrosz: expectedWBuy,
+                    loanPrepaymentGrosz: expectedWLoanPrepay,
+                    endLoanBalanceGrosz: runningLoanBal,
+                    monthlyInstallmentGrosz: expectedCap
+                )
+                guard w == expectedSummary else {
+                    try fail("Closed week \(weekNumber) summary disagrees with replayed ledger.")
+                }
+            }
+
+            if !isCurrentOpenMonth && monthFin == .loan && runningLoanBal == 0 {
+                runningFin = .owned
+                loanPaidOffWeek = weekStartIdx + length
+                loanPaidOffMonth = monthNum
+            }
+            weekStartIdx += closedWeeksInMonth
+        }
+
+        // All transactions must have been consumed, and future monthly projections must match current car/financing.
+        guard lTxIdx == g.loanTransactions.count, cPairIdx == txPairCount else {
+            try fail("Unconsumed or out-of-order car/loan transactions.")
+        }
+        guard runningCar == g.activeCar, runningFin == g.activeFinancing else {
+            try fail("Active car or financing disagrees with replayed transactions.")
+        }
+        for m in (currentMonthIdx + 1)..<12 {
+            guard g.monthlyCars[m] == runningCar, g.monthlyFinancing[m] == runningFin else {
+                try fail("Future monthly car/financing projection mismatch at month \(m + 1).")
+            }
+            if runningFin == .loan {
+                guard (0...Vehicle.installmentGrosz).contains(g.monthlyLoanInstallmentCapGrosz[m]) else {
+                    try fail("Future loan installment cap out of range at month \(m + 1).")
+                }
+            } else {
+                guard g.monthlyLoanInstallmentCapGrosz[m] == 0 else {
+                    try fail("Non-zero future loan installment cap without active loan at month \(m + 1).")
+                }
+            }
+        }
+        guard g.activeCarOdometerTenthsKm == g.odometerTenthsKm - prevCarStartTotalOdo else {
+            try fail("Active car odometer disagrees with career odometer minus previous cars.")
+        }
+
+        // 9. Validate service records and car history entries.
+        var carServiceCounts = Array(repeating: 0, count: g.carHistory.count)
+        var carServiceCosts = Array(repeating: 0, count: g.carHistory.count)
+        func historyIdx(forWeek w: Int) -> Int {
+            var idx = 0
+            for i in 1..<g.carHistory.count where g.carHistory[i].startWeek <= w { idx = i }
+            return idx
+        }
+        var prevSvcDayIdx = -1
+        var prevActiveOdoByCar = Array(repeating: 0, count: g.carHistory.count)
+        var recordDays = Set<Int>()
+        for rec in g.serviceRecords {
+            guard (1...currentWeek).contains(rec.week), (0...6).contains(rec.day) else {
+                try fail("Service record calendar coordinate out of range.")
+            }
+            let idx = (rec.week - 1) * 7 + rec.day
+            guard idx > prevSvcDayIdx, idx > 0, idx < expectedCompletedCount else {
+                try fail("Service record chronology is invalid.")
+            }
+            let recMonthIdx = GameCalendar.monthsByWeek[rec.week - 1]
+            let expectedCar = g.monthlyCars[recMonthIdx]
+            let expectedFin = g.monthlyFinancing[recMonthIdx]
+            let hIdx = historyIdx(forWeek: rec.week)
+            guard let recCar = rec.carModel, recCar == expectedCar,
+                  let recActiveOdo = rec.activeCarOdometerTenthsKm,
+                  rec.costGrosz == expectedFin.serviceCostGrosz(for: expectedCar),
+                  rec.distanceSincePreviousServiceTenthsKm >= Rules.serviceIntervalTenthsKm,
+                  recActiveOdo == prevActiveOdoByCar[hIdx] + rec.distanceSincePreviousServiceTenthsKm,
+                  rec.odometerTenthsKm == carStartTotalOdos[hIdx] + recActiveOdo,
+                  g.completed[idx] == .service,
+                  g.completed[idx - 1].shift != nil else {
+                try fail("Service record at week \(rec.week) day \(rec.day) failed integrity check.")
+            }
+            recordDays.insert(idx)
+            prevSvcDayIdx = idx
+            prevActiveOdoByCar[hIdx] = recActiveOdo
+            carServiceCounts[hIdx] += 1
+            carServiceCosts[hIdx] += rec.costGrosz
+        }
+        guard g.activeCarOdometerTenthsKm == prevActiveOdoByCar[g.carHistory.count - 1] + g.distanceSinceServiceTenthsKm else {
+            try fail("Active car odometer disagrees with service records + distanceSinceServiceTenthsKm.")
+        }
+        let completedServiceDays = Set(g.completed.enumerated().compactMap { $0.element == .service ? $0.offset : nil })
+        guard completedServiceDays == recordDays else {
+            try fail("Completed service days disagree with service records.")
+        }
+
+        // Validate every carHistory entry.
+        var totalHistoryOdo = 0
+        for idx in 0..<g.carHistory.count {
+            let h = g.carHistory[idx]
+            guard h.index == idx + 1,
+                  h.tariff == h.carModel.tariff,
+                  h.farePercent == h.carModel.farePercent,
+                  h.financing == carFinancings[idx],
+                  h.serviceCount == carServiceCounts[idx],
+                  h.serviceCostGrosz == carServiceCosts[idx] else {
+                try fail("Car history entry #\(idx + 1) metadata mismatch.")
+            }
+            if idx == 0 {
+                guard h.acquisitionKind == .starting,
+                      h.carModel == g.vehicle.startingCar,
+                      h.startWeek == 1, h.startMonth == 1,
+                      h.purchasePriceGrosz == nil, h.purchaseTransactionId == nil,
+                      h.loanPaidOffAtWeek == loanPaidOffWeek,
+                      h.loanPaidOffAtMonth == loanPaidOffMonth else {
+                    try fail("Starting car history entry mismatch.")
+                }
+            } else {
+                let buy = g.carTransactions[(idx - 1) * 2 + 1]
+                guard h.acquisitionKind == .cashPurchase,
+                      h.financing == .owned,
+                      h.carModel == buy.carModel,
+                      h.startWeek == buy.week, h.startMonth == buy.month,
+                      h.purchasePriceGrosz == buy.amountGrosz,
+                      h.purchaseTransactionId == buy.transactionId,
+                      h.loanPaidOffAtWeek == nil, h.loanPaidOffAtMonth == nil else {
+                    try fail("Purchased car history entry #\(idx + 1) mismatch.")
+                }
+            }
+            if idx < g.carHistory.count - 1 {
+                let first = g.carTransactions[idx * 2]
+                if first.kind == .rentalReturn {
+                    guard h.carModel == first.carModel,
+                          h.soldAtWeek == nil, h.soldAtMonth == nil,
+                          h.salePriceGrosz == nil, h.saleTransactionId == nil,
+                          h.returnedAtWeek == first.week, h.returnedAtMonth == first.month,
+                          h.returnTransactionId == first.transactionId,
+                          h.odometerTenthsKm == first.carOdometerTenthsKm,
+                          h.odometerTenthsKm - prevActiveOdoByCar[idx] < Rules.serviceIntervalTenthsKm else {
+                        try fail("Returned rental car history entry #\(idx + 1) mismatch.")
+                    }
+                } else {
+                    guard h.carModel == first.carModel,
+                          h.soldAtWeek == first.week, h.soldAtMonth == first.month,
+                          h.salePriceGrosz == first.amountGrosz,
+                          h.saleTransactionId == first.transactionId,
+                          h.returnedAtWeek == nil, h.returnedAtMonth == nil,
+                          h.returnTransactionId == nil,
+                          h.odometerTenthsKm == first.carOdometerTenthsKm,
+                          h.odometerTenthsKm - prevActiveOdoByCar[idx] < Rules.serviceIntervalTenthsKm else {
+                        try fail("Sold car history entry #\(idx + 1) mismatch.")
+                    }
+                }
+            } else {
+                guard h.carModel == g.activeCar,
+                      h.soldAtWeek == nil, h.soldAtMonth == nil,
+                      h.salePriceGrosz == nil, h.saleTransactionId == nil,
+                      h.returnedAtWeek == nil, h.returnedAtMonth == nil,
+                      h.returnTransactionId == nil,
+                      h.odometerTenthsKm == g.activeCarOdometerTenthsKm else {
+                    try fail("Active car history entry mismatch.")
+                }
+            }
+            totalHistoryOdo += h.odometerTenthsKm
+        }
+        guard totalHistoryOdo == g.odometerTenthsKm else {
+            try fail("Sum of car history odometers disagrees with career odometer.")
+        }
+
+        // Verify current-month ride carModel parity for completed rides in current open week and past weeks.
+        for entry in g.log {
+            let mIdx = GameCalendar.monthsByWeek[entry.week - 1]
+            guard entry.ride.carModel == g.monthlyCars[mIdx] else {
+                try fail("Ride log entry #\(entry.id) carModel disagrees with monthlyCars.")
+            }
+        }
+        _ = currentMonthStartWeek
+
+        return Game(
+            restoringId: g.id,
+            vehicle: g.vehicle,
+            activeFinancing: g.activeFinancing,
+            activeCar: g.activeCar,
+            startingLoanPrincipalGrosz: g.startingLoanPrincipalGrosz,
+            monthlyCars: g.monthlyCars,
+            monthlyFinancing: g.monthlyFinancing,
+            monthlyLoanInstallmentCapGrosz: g.monthlyLoanInstallmentCapGrosz,
+            carTransactions: g.carTransactions,
+            loanTransactions: g.loanTransactions,
+            carHistory: g.carHistory,
+            odometerTenthsKm: g.odometerTenthsKm,
+            activeCarOdometerTenthsKm: g.activeCarOdometerTenthsKm,
+            distanceSinceServiceTenthsKm: g.distanceSinceServiceTenthsKm,
+            servicePending: g.servicePending,
+            serviceRecords: g.serviceRecords,
+            plan: g.plan,
+            completed: g.completed,
+            housingHistory: g.housingHistory,
+            lifestyles: g.lifestyles,
+            forecast: g.forecast,
+            weeks: g.weeks,
+            traces: g.traces,
+            fatigue: g.fatigue,
+            rating: g.rating,
+            startEnergy: g.startEnergy,
+            worked: g.worked,
+            off: g.off,
+            serviced: g.serviced,
+            elapsed: g.elapsed,
+            idle: g.idle,
+            energy: g.energy,
+            shift: resolvedShift,
+            offers: g.offers,
+            log: g.log,
+            seed: parsedSeed,
+            demand: g.demand,
+            season: g.season
+        )
+    }
+}
+
+struct ActiveGameSaveOutcome: Equatable {
+    let save: ActiveGameSave
+    let cleanupError: String?
+}
+
+enum ActiveGameInspection: Equatable {
+    case none
+    case alreadyCompleted(Result)
+    case valid(ActiveGameSave, Game)
+    case invalid(ActiveGameLoadError, hasValidBackup: Bool)
+}
+
+struct ActiveGameStore: Equatable {
+    static let primaryFilename = "active-game.json"
+    static let backupFilename = "active-game.backup.json"
+
+    let directory: URL
+    let fullSync: Bool
+    var fileURL: URL { directory.appendingPathComponent(Self.primaryFilename) }
+    var backupURL: URL { directory.appendingPathComponent(Self.backupFilename) }
+
+    static var defaultDirectory: URL {
+        if let raw = getenv("TAXI_ACTIVE_SAVE_DIR"), let custom = String(validatingCString: raw), !custom.isEmpty {
+            return URL(fileURLWithPath: custom, isDirectory: true)
+        }
+        if let raw = getenv("TAXI_RESULTS_DIR"), let custom = String(validatingCString: raw), !custom.isEmpty {
+            return URL(fileURLWithPath: custom, isDirectory: true).appendingPathComponent(".active-save", isDirectory: true)
+        }
+        return URL.applicationSupportDirectory.appending(path: "Economy Simulator 1/ActiveGame", directoryHint: .isDirectory)
+    }
+
+    init(directory: URL = ActiveGameStore.defaultDirectory, fullSync: Bool = true) {
+        self.directory = directory
+        self.fullSync = fullSync
+    }
+
+    var exists: Bool {
+        FileManager.default.fileExists(atPath: fileURL.path)
+    }
+
+    var backupExists: Bool {
+        FileManager.default.fileExists(atPath: backupURL.path)
+    }
+
+    var hasAnySaveFile: Bool {
+        exists || backupExists
+    }
+
+    private func existingCompletedResult(for gameId: UUID, in resultsFolder: URL) -> Result? {
+        let finalURL = resultsFolder.appendingPathComponent(gameId.uuidString + ".json")
+        guard FileManager.default.fileExists(atPath: finalURL.path),
+              let rData = try? Data(contentsOf: finalURL),
+              let existingResult = try? JSONDecoder().decode(Result.self, from: rData),
+              existingResult.id == gameId,
+              Score(existingResult) != nil else {
+            return nil
+        }
+        return existingResult
+    }
+
+    private func loadBackupStrict() throws -> (ActiveGameSave, Game) {
+        let data: Data
+        do {
+            data = try Data(contentsOf: backupURL)
+        } catch {
+            throw ActiveGameLoadError.unreadableFile(error.localizedDescription)
+        }
+        return try ActiveGameSave.decodeAndValidate(from: data)
+    }
+
+    private func extractPrimaryGameIdIfReadable() -> UUID? {
+        guard exists,
+              let data = try? Data(contentsOf: fileURL),
+              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let gameDict = dict["game"] as? [String: Any],
+              let idStr = gameDict["id"] as? String else {
+            return nil
+        }
+        return UUID(uuidString: idStr)
+    }
+
+    func loadValidBackup(resultsFolder: URL = Result.folder, expectedGameId: UUID? = nil) -> (ActiveGameSave, Game)? {
+        guard backupExists,
+              let decoded = try? loadBackupStrict(),
+              existingCompletedResult(for: decoded.1.id, in: resultsFolder) == nil else {
+            return nil
+        }
+        if let expected = expectedGameId, decoded.1.id != expected {
+            return nil
+        }
+        return decoded
+    }
+
+    func load() throws -> (ActiveGameSave, Game) {
+        let data: Data
+        do {
+            data = try Data(contentsOf: fileURL)
+        } catch {
+            throw ActiveGameLoadError.unreadableFile(error.localizedDescription)
+        }
+        return try ActiveGameSave.decodeAndValidate(from: data)
+    }
+
+    func inspect(resultsFolder: URL = Result.folder) -> ActiveGameInspection {
+        let hasPrimary = exists
+        let hasBackup = backupExists
+        if !hasPrimary && !hasBackup {
+            return .none
+        }
+        if !hasPrimary && hasBackup {
+            // Primary is missing while backup exists: NEVER treat as a fresh start and NEVER delete backup silently.
+            do {
+                let (_, bakGame) = try loadBackupStrict()
+                if let existing = existingCompletedResult(for: bakGame.id, in: resultsFolder) {
+                    // Crash happened after publishing Result and removing primary, before removing backup.
+                    do {
+                        try clear()
+                        return .alreadyCompleted(existing)
+                    } catch {
+                        return .invalid(.cleanupFailedAfterCompletion(error.localizedDescription), hasValidBackup: false)
+                    }
+                }
+                return .invalid(.missingPrimaryWithBackup, hasValidBackup: true)
+            } catch let err as ActiveGameLoadError {
+                return .invalid(.missingPrimaryWithCorruptBackup(err.localizedDescription), hasValidBackup: false)
+            } catch {
+                return .invalid(.missingPrimaryWithCorruptBackup(error.localizedDescription), hasValidBackup: false)
+            }
+        }
+        do {
+            let (save, game) = try load()
+            // Guard against crash between saving final Result and clearing active save.
+            if let existing = existingCompletedResult(for: game.id, in: resultsFolder) {
+                do {
+                    try clear()
+                    return .alreadyCompleted(existing)
+                } catch {
+                    return .invalid(.cleanupFailedAfterCompletion(error.localizedDescription), hasValidBackup: false)
+                }
+            }
+            return .valid(save, game)
+        } catch let err as ActiveGameLoadError {
+            let expectedId = extractPrimaryGameIdIfReadable()
+            return .invalid(err, hasValidBackup: loadValidBackup(resultsFolder: resultsFolder, expectedGameId: expectedId) != nil)
+        } catch {
+            let expectedId = extractPrimaryGameIdIfReadable()
+            return .invalid(.unreadableFile(error.localizedDescription), hasValidBackup: loadValidBackup(resultsFolder: resultsFolder, expectedGameId: expectedId) != nil)
+        }
+    }
+
+    func saveWithOutcome(_ game: Game, at date: Date = Date(), clearBackup: Bool = false) throws -> ActiveGameSaveOutcome {
+        guard !game.done else {
+            throw ActiveGameLoadError.completedGameNotActive
+        }
+        guard game.annual else {
+            throw ActiveGameLoadError.invalidState("Active save supports annual games only.")
+        }
+        let payload = ActiveGameSave(game: game, savedAt: date)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let data = try encoder.encode(payload)
+
+        // Step 1: Write durably to temp file and verify byte-for-byte read-back BEFORE touching primary or backup.
+        let tmpURL = try AtomicFileIO.writeDurableTempFile(data, in: directory, prefix: "active-game", fullSync: fullSync)
+        var movedPrimary = false
+        defer {
+            if !movedPrimary { _ = unlink(tmpURL.path) }
+        }
+        let readBackData = try Data(contentsOf: tmpURL)
+        guard readBackData == data else {
+            throw ActiveGameLoadError.invalidState("Post-write temp file read-back mismatch.")
+        }
+
+        // Step 2 (Reversible staging BEFORE commit point):
+        // Stage existing backup out of the way via POSIX rename so any immutability/permission block (e.g. UF_IMMUTABLE)
+        // fails cleanly BEFORE primary is touched, and so abandoned old-game backups can never remain at backupURL after commit.
+        var stagedOldBackupURL: URL? = nil
+        if FileManager.default.fileExists(atPath: backupURL.path) {
+            let staged = directory.appendingPathComponent(".active-game.oldbak.\(UUID().uuidString)")
+            guard rename(backupURL.path, staged.path) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            stagedOldBackupURL = staged
+        }
+
+        var createdNewBackup = false
+        if !clearBackup && FileManager.default.fileExists(atPath: fileURL.path) {
+            do {
+                try AtomicFileIO.linkBackupAtomically(from: fileURL, to: backupURL)
+                createdNewBackup = true
+            } catch {
+                if let staged = stagedOldBackupURL {
+                    _ = rename(staged.path, backupURL.path)
+                }
+                throw error
+            }
+        }
+
+        // Step 3 (SINGLE UNAMBIGUOUS COMMIT POINT): atomically publish new primary file.
+        do {
+            try AtomicFileIO.atomicReplace(tmpURL, destination: fileURL, syncDir: fullSync)
+            movedPrimary = true
+        } catch {
+            // Roll back reversible staging so both primary and backup remain exactly as before the call.
+            if createdNewBackup {
+                _ = unlink(backupURL.path)
+            }
+            if let staged = stagedOldBackupURL {
+                _ = rename(staged.path, backupURL.path)
+            }
+            throw error
+        }
+
+        // Step 4 (POST-COMMIT): primary is already durably published. NEVER throw rollback after commit!
+        var cleanupErr: String? = nil
+        if let staged = stagedOldBackupURL {
+            if unlink(staged.path) != 0 {
+                cleanupErr = POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO).localizedDescription
+            } else if fullSync {
+                AtomicFileIO.syncDirectory(directory)
+            }
+        }
+        return ActiveGameSaveOutcome(save: payload, cleanupError: cleanupErr)
+    }
+
+    @discardableResult
+    func save(_ game: Game, at date: Date = Date(), clearBackup: Bool = false) throws -> ActiveGameSave {
+        try saveWithOutcome(game, at: date, clearBackup: clearBackup).save
+    }
+
+    func restoreBackup(resultsFolder: URL = Result.folder) throws -> (ActiveGameSave, Game) {
+        let (save, game) = try loadBackupStrict()
+        guard existingCompletedResult(for: game.id, in: resultsFolder) == nil else {
+            throw ActiveGameLoadError.completedGameNotActive
+        }
+        if let expectedId = extractPrimaryGameIdIfReadable(), game.id != expectedId {
+            throw ActiveGameLoadError.invalidState("Backup belongs to a different abandoned game and cannot replace the current active game.")
+        }
+        try AtomicFileIO.copyFileAtomically(from: backupURL, to: fileURL)
+        let reloaded = try load()
+        guard reloaded.1 == game else {
+            throw ActiveGameLoadError.invalidState("Backup restoration verification failed.")
+        }
+        return (save, game)
+    }
+
+    func clear() throws {
+        let fm = FileManager.default
+        // Remove backup first, then primary, so any interruption before completion still sees primary (or backup checked against resultsFolder).
+        if fm.fileExists(atPath: backupURL.path) {
+            try fm.removeItem(at: backupURL)
+        }
+        if fm.fileExists(atPath: fileURL.path) {
+            try fm.removeItem(at: fileURL)
+        }
+        AtomicFileIO.syncDirectory(directory)
+    }
+}
+
+struct ActiveGameSession {
+    enum StartupState: Equatable {
+        case ready
+        case resumePrompt(ActiveGameSave)
+        case corruptSave(ActiveGameLoadError, hasValidBackup: Bool)
+    }
+
+    let store: ActiveGameStore
+    let resultsFolder: URL
+    private(set) var game: Game
+    private(set) var startupState: StartupState
+    private(set) var finalResult: Result?
+    private(set) var finalResultSaved: Bool = false
+    private(set) var finalResultSaveError: String?
+    private(set) var pendingFinalGame: Game?
+    private(set) var pendingFinalResult: Result?
+    private(set) var activeSaveError: String?
+    private(set) var lastSavedAt: Date?
+    private(set) var saveCount: Int = 0
+    private(set) var recoveredCompletedResult: Result?
+
+    var isBlockedByStartup: Bool { startupState != .ready }
+    var hasPendingFinalRetry: Bool { pendingFinalResult != nil && !finalResultSaved }
+    var requiresConfirmationForNewGame: Bool {
+        if game.done && finalResultSaved { return false }
+        if startupState != .ready { return true }
+        return store.hasAnySaveFile || !game.done
+    }
+
+    init(
+        store: ActiveGameStore = ActiveGameStore(),
+        resultsFolder: URL = Result.folder,
+        newGame: @autoclosure () -> Game = Game(),
+        now: Date = Date()
+    ) {
+        self.store = store
+        self.resultsFolder = resultsFolder
+        switch store.inspect(resultsFolder: resultsFolder) {
+        case .none:
+            let fresh = newGame()
+            self.game = fresh
+            self.startupState = .ready
+            self.persistInitialGame(at: now)
+        case .alreadyCompleted(let existing):
+            let fresh = newGame()
+            self.game = fresh
+            self.startupState = .ready
+            self.recoveredCompletedResult = existing
+            self.persistInitialGame(at: now)
+        case .valid(let save, let restored):
+            self.game = restored
+            self.lastSavedAt = save.savedAt
+            self.startupState = .resumePrompt(save)
+        case .invalid(let err, let hasBackup):
+            self.game = newGame()
+            self.startupState = .corruptSave(err, hasValidBackup: hasBackup)
+        }
+    }
+
+    @discardableResult
+    mutating func resume() -> Bool {
+        guard case .resumePrompt = startupState else { return false }
+        startupState = .ready
+        return true
+    }
+
+    @discardableResult
+    mutating func retryLoad(now: Date = Date()) -> Bool {
+        guard case .corruptSave = startupState else { return false }
+        switch store.inspect(resultsFolder: resultsFolder) {
+        case .valid(let save, let restored):
+            game = restored
+            lastSavedAt = save.savedAt
+            activeSaveError = nil
+            startupState = .resumePrompt(save)
+            return true
+        case .invalid(let err, let hasBackup):
+            startupState = .corruptSave(err, hasValidBackup: hasBackup)
+            return false
+        case .none:
+            let fresh = game
+            do {
+                let outcome = try store.saveWithOutcome(fresh, at: now, clearBackup: true)
+                lastSavedAt = outcome.save.savedAt
+                saveCount += 1
+                activeSaveError = outcome.cleanupError
+                startupState = .ready
+                return true
+            } catch {
+                activeSaveError = error.localizedDescription
+                return false
+            }
+        case .alreadyCompleted(let existing):
+            let fresh = game
+            do {
+                let outcome = try store.saveWithOutcome(fresh, at: now, clearBackup: true)
+                recoveredCompletedResult = existing
+                lastSavedAt = outcome.save.savedAt
+                saveCount += 1
+                activeSaveError = outcome.cleanupError
+                startupState = .ready
+                return true
+            } catch {
+                activeSaveError = error.localizedDescription
+                return false
+            }
+        }
+    }
+
+    @discardableResult
+    mutating func restoreBackup() -> Bool {
+        guard case .corruptSave(_, true) = startupState else { return false }
+        do {
+            let (save, restored) = try store.restoreBackup(resultsFolder: resultsFolder)
+            game = restored
+            lastSavedAt = save.savedAt
+            activeSaveError = nil
+            startupState = .ready
+            return true
+        } catch {
+            activeSaveError = error.localizedDescription
+            return false
+        }
+    }
+
+    @discardableResult
+    mutating func startNewGame(confirmed: Bool, newGame: Game = Game(), now: Date = Date()) -> Bool {
+        if requiresConfirmationForNewGame && !confirmed {
+            return false
+        }
+        // Transactional around the single primary-publish commit point:
+        // - Failure before commit throws -> rollback (memory, primary, and backup unchanged).
+        // - Success at commit returns outcome -> memory commits (never fakes rollback after commit).
+        do {
+            let outcome = try store.saveWithOutcome(newGame, at: now, clearBackup: true)
+            game = newGame
+            finalResult = nil
+            finalResultSaved = false
+            finalResultSaveError = nil
+            pendingFinalGame = nil
+            pendingFinalResult = nil
+            activeSaveError = outcome.cleanupError
+            recoveredCompletedResult = nil
+            startupState = .ready
+            lastSavedAt = outcome.save.savedAt
+            saveCount += 1
+            return true
+        } catch {
+            activeSaveError = error.localizedDescription
+            return false
+        }
+    }
+
+    @discardableResult
+    mutating func apply(now: Date = Date(), _ mutation: (inout Game) -> Void) -> Bool {
+        guard startupState == .ready else { return false }
+        var candidate = game
+        mutation(&candidate)
+        guard candidate != game else { return false }
+
+        if candidate.done {
+            return finalizeCompletedCandidate(candidate, at: now)
+        }
+
+        // Transactional around the single primary-publish commit point.
+        do {
+            let outcome = try store.saveWithOutcome(candidate, at: now, clearBackup: false)
+            game = candidate
+            lastSavedAt = outcome.save.savedAt
+            saveCount += 1
+            activeSaveError = outcome.cleanupError
+            finalResultSaveError = nil
+            pendingFinalGame = nil
+            pendingFinalResult = nil
+            return true
+        } catch {
+            activeSaveError = error.localizedDescription
+            return false
+        }
+    }
+
+    @discardableResult
+    mutating func retrySaveFinalResult() -> Bool {
+        if finalResultSaved {
+            if store.hasAnySaveFile {
+                do {
+                    try store.clear()
+                    activeSaveError = nil
+                    return true
+                } catch {
+                    activeSaveError = error.localizedDescription
+                    return false
+                }
+            }
+            return true
+        }
+        guard let candidate = pendingFinalGame, let result = pendingFinalResult else {
+            return false
+        }
+        do {
+            try result.save(in: resultsFolder)
+            game = candidate
+            finalResult = result
+            finalResultSaved = true
+            finalResultSaveError = nil
+            pendingFinalGame = nil
+            pendingFinalResult = nil
+            do {
+                try store.clear()
+                activeSaveError = nil
+            } catch {
+                activeSaveError = error.localizedDescription
+            }
+            return true
+        } catch {
+            finalResultSaveError = error.localizedDescription
+            return false
+        }
+    }
+
+    private mutating func persistInitialGame(at date: Date) {
+        do {
+            let outcome = try store.saveWithOutcome(game, at: date, clearBackup: true)
+            lastSavedAt = outcome.save.savedAt
+            saveCount += 1
+            activeSaveError = outcome.cleanupError
+        } catch {
+            activeSaveError = error.localizedDescription
+        }
+    }
+
+    private mutating func finalizeCompletedCandidate(_ candidate: Game, at date: Date) -> Bool {
+        guard let result = Result(candidate, date: date) else { return false }
+        do {
+            try result.save(in: resultsFolder)
+            game = candidate
+            finalResult = result
+            finalResultSaved = true
+            finalResultSaveError = nil
+            pendingFinalGame = nil
+            pendingFinalResult = nil
+            do {
+                try store.clear()
+                activeSaveError = nil
+            } catch {
+                activeSaveError = error.localizedDescription
+            }
+            return true
+        } catch {
+            // Roll back in-memory game so no unsaved finale diverges from disk, and keep both primary & backup untouched!
+            pendingFinalGame = candidate
+            pendingFinalResult = result
+            finalResultSaved = false
+            finalResultSaveError = error.localizedDescription
+            return false
+        }
     }
 }

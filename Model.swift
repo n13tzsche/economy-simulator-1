@@ -144,7 +144,7 @@ enum Rules {
     }
     static let price=6.50, consumption=8.0, base=7.0, rate=2.60
 }
-struct Ride:Equatable {
+struct Ride:Codable, Equatable {
     let minutes:Int, wait:Int, tenths:Int, farePercent:Int
     var conditions:Conditions = .dry
     private(set) var vehicle: Vehicle = .easy
@@ -173,7 +173,7 @@ struct Ride:Equatable {
     var fuel:Int { Int((km*Rules.consumption*Rules.price).rounded()) }
     var time:Int { minutes+wait }
 }
-struct Entry:Identifiable, Equatable {
+struct Entry:Identifiable, Codable, Equatable {
     let id:Int, week:Int, day:Int, end:Int, ride:Ride
 }
 enum Choice:String, Codable, CaseIterable {
@@ -839,7 +839,7 @@ struct Game:Equatable {
         guard canPlan(choice,on:index) else { return }
         plan[index]=choice
     }
-    let id=UUID()
+    let id:UUID
     var weeks=[Summary]()
     var week:Int { min(weeks.count+1,lifestyles.count) }
     var finishedShifts:Int { completed.filter{$0.shift != nil}.count }
@@ -847,6 +847,7 @@ struct Game:Equatable {
     private(set) var fatigue=0.0
     private(set) var rating=Rules.initialRating
     private var startEnergy=100.0
+    var shiftStartEnergy:Double { startEnergy }
     var month:Summary {
         Summary(parts:Array(weeks.dropFirst(monthStart)) + (done ? [] : [current]))
     }
@@ -930,8 +931,88 @@ struct Game:Equatable {
         carHistory=[CarHistoryEntry.starting(vehicle:.easy)]
         self.demand=demand
         forecast=Forecast.generate(for:season,seed:forecastSeed)
+        self.id=UUID()
         self.seed=seed
         self.season=season
+    }
+    init(
+        restoringId id: UUID,
+        vehicle: Vehicle,
+        activeFinancing: VehicleFinancing,
+        activeCar: CarModel,
+        startingLoanPrincipalGrosz: Int,
+        monthlyCars: [CarModel],
+        monthlyFinancing: [VehicleFinancing],
+        monthlyLoanInstallmentCapGrosz: [Int],
+        carTransactions: [CarTransaction],
+        loanTransactions: [LoanTransaction],
+        carHistory: [CarHistoryEntry],
+        odometerTenthsKm: Int,
+        activeCarOdometerTenthsKm: Int,
+        distanceSinceServiceTenthsKm: Int,
+        servicePending: Bool,
+        serviceRecords: [ServiceRecord],
+        plan: [Choice],
+        completed: [Choice],
+        housingHistory: [Tier],
+        lifestyles: [Lifestyle],
+        forecast: [Weather],
+        weeks: [Summary],
+        traces: [ShiftTrace],
+        fatigue: Double,
+        rating: Double,
+        startEnergy: Double,
+        worked: Int,
+        off: Int,
+        serviced: Int,
+        elapsed: Int,
+        idle: Int,
+        energy: Double,
+        shift: Shift?,
+        offers: [Ride],
+        log: [Entry],
+        seed: UInt64,
+        demand: Demand,
+        season: Season
+    ) {
+        self.id = id
+        self.vehicle = vehicle
+        self.activeFinancing = activeFinancing
+        self.activeCar = activeCar
+        self.startingLoanPrincipalGrosz = startingLoanPrincipalGrosz
+        self.monthlyCars = monthlyCars
+        self.monthlyFinancing = monthlyFinancing
+        self.monthlyLoanInstallmentCapGrosz = monthlyLoanInstallmentCapGrosz
+        self.carTransactions = carTransactions
+        self.loanTransactions = loanTransactions
+        self.carHistory = carHistory
+        self.odometerTenthsKm = odometerTenthsKm
+        self.activeCarOdometerTenthsKm = activeCarOdometerTenthsKm
+        self.distanceSinceServiceTenthsKm = distanceSinceServiceTenthsKm
+        self.servicePending = servicePending
+        self.serviceRecords = serviceRecords
+        self.plan = plan
+        self.completed = completed
+        self.housingHistory = housingHistory
+        self.lifestyles = lifestyles
+        self.forecast = forecast
+        self.weeks = weeks
+        self.traces = traces
+        self.fatigue = fatigue
+        self.rating = rating
+        self.startEnergy = startEnergy
+        self.worked = worked
+        self.off = off
+        self.serviced = serviced
+        self.elapsed = elapsed
+        self.idle = idle
+        self.energy = energy
+        self.shift = shift
+        self.offers = offers
+        self.log = log
+        self.seed = seed
+        self.demand = demand
+        self.season = season
     }
     var today:Conditions { season.days[done ? season.days.count-1 : weeks.count*7+day] }
     var day:Int { worked+off+serviced }
