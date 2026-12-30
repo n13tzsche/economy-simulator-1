@@ -6,6 +6,7 @@ import Darwin
         try runV035Worker()
         return
     }
+    try v038Tests()
     try v037Tests()
     try v036Tests()
     try v035Tests()
@@ -1167,7 +1168,7 @@ extension Tests {
             g.simulateDay();g.simulateWeek();g.finish();g.startToday()
             precondition(g==closed)
             let result=Result(g,date:date)!
-            precondition(result.version=="0.37" && result.year==g.year && result.monthlyHousing==g.housingHistory && result.finalRating==g.rating && Score(result)?.date==date)
+            precondition(result.version=="0.38" && result.year==g.year && result.monthlyHousing==g.housingHistory && result.finalRating==g.rating && Score(result)?.date==date)
             try result.save(in:folder)
             try result.save(in:folder)
             g.reset()
@@ -1460,7 +1461,7 @@ extension Tests {
         precondition(sNormal.begin(canSimulate:!gNormal.done,now:tN+10) == .ignored)
         precondition(sSkip.begin(canSimulate:!gSkip.done,now:tS+10) == .ignored)
         precondition(sTest.begin(canSimulate:!gTest.done,now:0) == .ignored)
-        precondition(rNormal!.version=="0.37" && rSkip!.version=="0.37" && rTest!.version=="0.37")
+        precondition(rNormal!.version=="0.38" && rSkip!.version=="0.38" && rTest!.version=="0.38")
         precondition(rNormal!.year==rSkip!.year && rSkip!.year==rTest!.year)
         let savedFiles=try FileManager.default.contentsOfDirectory(atPath:folder.path)
         precondition(savedFiles.count==3)
@@ -1597,12 +1598,12 @@ extension Tests {
                 g.simulateWeek()
             }
             let r34 = Result(g, date:date)!
-            precondition(r34.version == "0.37" && r34.activeFinancing == option.startingFinancing && r34.serviceRecords!.isEmpty && r34.odometerTenthsKm! < Rules.serviceIntervalTenthsKm)
+            precondition(r34.version == "0.38" && r34.activeFinancing == option.startingFinancing && r34.serviceRecords!.isEmpty && r34.odometerTenthsKm! < Rules.serviceIntervalTenthsKm)
             try r34.save(in:folder)
             let s34 = Score(r34)!
             precondition(s34.board == .current && s34.balance == g.year.living!.disposableBalanceGrosz && s34.activeFinancing == option.startingFinancing)
-            // Also write matching 0.36, 0.35 and 0.34 reports to verify 0.34, 0.35, 0.36 and 0.37 coexist on ScoreBoard.current ("0.34–0.37").
-            for compatVer in ["0.36", "0.35", "0.34"] {
+            // Also write matching 0.37, 0.36, 0.35 and 0.34 reports to verify 0.34–0.38 coexist on ScoreBoard.current ("0.34–0.38").
+            for compatVer in ["0.37", "0.36", "0.35", "0.34"] {
                 let idCompat = UUID()
                 var dictCompat = try JSONSerialization.jsonObject(with:JSONEncoder().encode(r34)) as! [String:Any]
                 dictCompat["version"] = compatVer
@@ -1864,7 +1865,7 @@ extension Tests {
         }
 
         let allScores = try Score.load(in:folder)
-        precondition(allScores.count == 36) // 3 levels × (0.37 + 0.36 + 0.35 + 0.34 + 0.33 + 0.32 + 0.31 + 0.30 + 0.29 + 0.28 + 0.25 + 0.26)
+        precondition(allScores.count == 39) // 3 levels × (0.38 + 0.37 + 0.36 + 0.35 + 0.34 + 0.33 + 0.32 + 0.31 + 0.30 + 0.29 + 0.28 + 0.25 + 0.26)
         for option in Vehicle.allCases {
             let cur = Score.top(allScores, for:option, board:.current)
             let b33 = Score.top(allScores, for:option, board:.v033)
@@ -1874,7 +1875,7 @@ extension Tests {
             let b29 = Score.top(allScores, for:option, board:.v029)
             let b28 = Score.top(allScores, for:option, board:.v028)
             let leg = Score.top(allScores, for:option, board:.legacy)
-            precondition(cur.count == 4 && cur.allSatisfy { $0.board == .current })
+            precondition(cur.count == 5 && cur.allSatisfy { $0.board == .current })
             precondition(b33.count == 1 && b33.allSatisfy { $0.board == .v033 })
             precondition(b32.count == 1 && b32.allSatisfy { $0.board == .v032 })
             precondition(b31.count == 1 && b31.allSatisfy { $0.board == .v031 })
@@ -2596,7 +2597,7 @@ extension Tests {
             precondition(manual == byDay && byDay == byWeek)
             precondition(manual.done && manual.year.endRating == manual.rating)
             let res = Result(manual)!
-            precondition(res.version == "0.37" && res.finalRating == manual.rating && Score(res)?.board == .current)
+            precondition(res.version == "0.38" && res.finalRating == manual.rating && Score(res)?.board == .current)
         }
 
         // 7. 28-day 0.24 control MUST NOT apply reputation mechanic.
@@ -2631,7 +2632,7 @@ extension Tests {
             precondition(g.traces.count == 1 && g.traces[0].rides == 0 && g.traces[0].shiftQuality == nil && g.rating == 4.2)
             while !g.done { g.simulateWeek() }
             let res = Result(g)!
-            precondition(res.version == "0.37" && res.finalRating == g.rating && Score(res)?.board == .current)
+            precondition(res.version == "0.38" && res.finalRating == g.rating && Score(res)?.board == .current)
             let baseData = try JSONEncoder().encode(res)
             func tampered(_ mutate: (inout [String:Any]) -> Void) throws -> Result {
                 var d = try JSONSerialization.jsonObject(with: baseData) as! [String:Any]
@@ -2751,7 +2752,7 @@ extension Tests {
                 precondition(h.done && h.carTransactions.isEmpty && h.carHistory.count == 1 && h.ownedCarValueGrosz == 0)
                 precondition(h.carMarketBlock == .gameDone)
                 let res = Result(h)!
-                precondition(res.version == "0.37" && res.activeFinancing == .loan && res.ownedCarValueGrosz == 0 && res.carTransactions!.isEmpty)
+                precondition(res.version == "0.38" && res.activeFinancing == .loan && res.ownedCarValueGrosz == 0 && res.carTransactions!.isEmpty)
                 let sc = Score(res)!
                 precondition(sc.board == .current && sc.level == .hard && sc.ownedCarValueGrosz == 0 && sc.activeFinancing == .loan)
             }
@@ -2773,7 +2774,7 @@ extension Tests {
                 precondition(m.done && m.activeFinancing == .rental && m.carTransactions.isEmpty && m.carHistory.count == 1 && m.ownedCarValueGrosz == 0)
                 precondition(m.carMarketBlock == .gameDone)
                 let res = Result(m)!
-                precondition(res.version == "0.37" && res.activeFinancing == .rental && res.ownedCarValueGrosz == 0 && res.carTransactions!.isEmpty)
+                precondition(res.version == "0.38" && res.activeFinancing == .rental && res.ownedCarValueGrosz == 0 && res.carTransactions!.isEmpty)
                 let sc = Score(res)!
                 precondition(sc.board == .current && sc.level == .medium && sc.ownedCarValueGrosz == 0 && sc.activeFinancing == .rental)
             }
@@ -2972,7 +2973,7 @@ extension Tests {
             // Verify Result JSON 0.33 save/load + Score validation + tamper rejections!
             let res = Result(g)!
             let expectedClosingOwnedVal = CarModel.corolla.resaleValueGrosz(atOdometerTenthsKm: g.activeCarOdometerTenthsKm)
-            precondition(res.version == "0.37" && res.vehicle == .easy && res.activeFinancing == .owned && res.startingVehicleModel == "Toyota Yaris" && res.startingTariff == "Basic")
+            precondition(res.version == "0.38" && res.vehicle == .easy && res.activeFinancing == .owned && res.startingVehicleModel == "Toyota Yaris" && res.startingTariff == "Basic")
             precondition(res.activeCarModel == .corolla && res.vehicleModel == "Toyota Corolla" && res.tariff == "Comfort")
             precondition(res.ownedCarValueGrosz == expectedClosingOwnedVal && expectedClosingOwnedVal < 5_200_000 && res.activeCarOdometerTenthsKm == g.activeCarOdometerTenthsKm && res.odometerTenthsKm == g.odometerTenthsKm)
             let sc = Score(res)!
@@ -3388,7 +3389,7 @@ extension Tests {
 
             // Validate full 0.33 Result JSON (live dynamic trade + dynamic closing valuation) + tamper rejections!
             let res32 = Result(g)!
-            precondition(res32.version == "0.37")
+            precondition(res32.version == "0.38")
             let sc32 = Score(res32)!
             precondition(sc32.board == .current && sc32.balance == g.disposableBalanceGrosz && sc32.ownedCarValueGrosz == g.ownedCarValueGrosz && sc32.activeCarModel == .corolla)
 
@@ -3599,8 +3600,8 @@ extension Tests {
             precondition(sc31.board == .v031 && sc31.level == .easy && sc31.ownedCarValueGrosz == 5_200_000 && sc31.activeCarModel == .corolla)
             precondition(sc31.balance == g.disposableBalanceGrosz + deltaSale)
 
-            // Relabeling that authentic 0.31 fixture to 0.32, 0.33, 0.34, 0.35, 0.36 or 0.37 MUST be rejected!
-            for ver in ["0.32", "0.33", "0.34", "0.35", "0.36", "0.37"] {
+            // Relabeling that authentic 0.31 fixture to 0.32..0.38 MUST be rejected!
+            for ver in ["0.32", "0.33", "0.34", "0.35", "0.36", "0.37", "0.38"] {
                 var spoof = d31
                 spoof["version"] = ver
                 spoof["id"] = UUID().uuidString
@@ -3870,9 +3871,9 @@ extension Tests {
             let wrongCareerVal = CarModel.yaris.resaleValueGrosz(atOdometerTenthsKm: g.odometerTenthsKm)
             precondition(g.ownedCarValueGrosz == expectedVal && expectedVal > wrongCareerVal)
 
-            // Valid 0.37 JSON & Score under Medium!
+            // Valid 0.38 JSON & Score under Medium!
             let res = Result(g)!
-            precondition(res.version == "0.37" && res.vehicle == .medium && res.activeFinancing == .owned && res.activeCarModel == .yaris)
+            precondition(res.version == "0.38" && res.vehicle == .medium && res.activeFinancing == .owned && res.activeCarModel == .yaris)
             precondition(res.ownedCarValueGrosz == expectedVal)
             let sc = Score(res)!
             precondition(sc.board == .current && sc.level == .medium && sc.balance == g.disposableBalanceGrosz && sc.ownedCarValueGrosz == expectedVal && sc.activeCarModel == .yaris && sc.activeFinancing == .owned)
@@ -4469,7 +4470,7 @@ extension Tests {
             precondition(g.netCarValueGrosz == g.carMarketValueGrosz - g.loanBalanceGrosz)
             let res = Result(g)!
             let sc = Score(res)!
-            precondition(res.version == "0.37" && sc.board == .current && sc.level == .hard && sc.balance == g.disposableBalanceGrosz && sc.loanBalanceGrosz == g.loanBalanceGrosz && sc.netCarValueGrosz == g.netCarValueGrosz)
+            precondition(res.version == "0.38" && sc.board == .current && sc.level == .hard && sc.balance == g.disposableBalanceGrosz && sc.loanBalanceGrosz == g.loanBalanceGrosz && sc.netCarValueGrosz == g.netCarValueGrosz)
         }
 
         // 5. Synthetic FULL PAYOFF tests:
@@ -5529,7 +5530,7 @@ extension Tests {
             let dChild = try JSONSerialization.data(withJSONObject: childObj, options: [.sortedKeys])
             let dTwin = try JSONSerialization.data(withJSONObject: twinObj, options: [.sortedKeys])
             precondition(dChild == dTwin)
-            precondition(childRes.version == "0.37" && Score(childRes)?.board == .current)
+            precondition(childRes.version == "0.38" && Score(childRes)?.board == .current)
         }
 
         // 6. Edge cases across all 12 monthly settlements, all 3 modes & financings, Service Day mid-shift crossing,
@@ -5681,7 +5682,7 @@ extension Tests {
                 }
                 precondition(monthCheckpoints == 12 && didSpecial && g == twin)
                 let r = Result(g)!
-                precondition(r.version == "0.37" && Score(r)?.board == .current)
+                precondition(r.version == "0.38" && Score(r)?.board == .current)
             }
             _ = resultsDir
         }
@@ -5903,7 +5904,7 @@ extension Tests {
             let rawData = try encoder.encode(save36)
             var dict = try JSONSerialization.jsonObject(with: rawData) as! [String: Any]
             precondition((dict["schemaVersion"] as? Int) == 1)
-            precondition((dict["appVersion"] as? String) == "0.37")
+            precondition((dict["appVersion"] as? String) == "0.38")
             dict["appVersion"] = "0.35"
             let data35 = try JSONSerialization.data(withJSONObject: dict, options: [.prettyPrinted, .sortedKeys])
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -5913,8 +5914,8 @@ extension Tests {
         // 1. v0.35 active save compatibility across all critical gameplay phases (zero reset, zero RNG/offer loss, backup restore)!
         do {
             precondition(ActiveGameSave.currentSchemaVersion == 1)
-            precondition(ActiveGameSave.currentAppVersion == "0.37")
-            precondition(ActiveGameSave.supportedAppVersions == ["0.35", "0.36", "0.37"])
+            precondition(ActiveGameSave.currentAppVersion == "0.38")
+            precondition(ActiveGameSave.supportedAppVersions == ["0.35", "0.36", "0.37", "0.38"])
 
             // (1a) Mid-shift v0.35 save with high-bit 64-bit RNG seed & active offers -> resume 1:1 -> next 5 rides match twin -> next save writes "0.36" & promotes v0.35 backup!
             let (store, resultsDir) = try makeIsolatedDirs("v035-midshift-compat")
@@ -5948,7 +5949,7 @@ extension Tests {
             // Primary is now "0.36", backup is authentic "0.35" (and both validate cleanly)!
             let (primSave, primGame) = try store.load()
             let (bakSave, bakGame) = try ActiveGameSave.decodeAndValidate(from: Data(contentsOf: store.backupURL))
-            precondition(primSave.appVersion == "0.37" && primGame == twin)
+            precondition(primSave.appVersion == "0.38" && primGame == twin)
             precondition(bakSave.appVersion == "0.35" && bakGame == gMid)
 
             // Corrupt primary -> v0.36 MUST cleanly offer & restore the v0.35 backup!
@@ -6014,11 +6015,11 @@ extension Tests {
                 precondition(pSess.resume())
             }
 
-            // (1c) Incompatible appVersion ("0.34", "0.33", "0.38") & schemaVersion (2) MUST be rejected without silent reset!
+            // (1c) Incompatible appVersion ("0.34", "0.33", "0.39") & schemaVersion (2) MUST be rejected without silent reset!
             let (badStore, badRes) = try makeIsolatedDirs("v036-version-reject")
             let baseG = Game(yearSeed: 3620, weatherSeed: 3621, forecastSeed: 3622, demandSeed: 3623)
             let baseData = try JSONEncoder().encode(ActiveGameSave(game: baseG))
-            for badApp in ["0.34", "0.33", "0.38"] {
+            for badApp in ["0.34", "0.33", "0.39"] {
                 var d = try JSONSerialization.jsonObject(with: baseData) as! [String: Any]
                 d["appVersion"] = badApp
                 try JSONSerialization.data(withJSONObject: d).write(to: badStore.fileURL)
@@ -6026,7 +6027,7 @@ extension Tests {
                 guard case .corruptSave(.incompatibleAppVersion(let found, let supported), false) = s.startupState else {
                     preconditionFailure("Expected incompatibleAppVersion for '\(badApp)', got \(s.startupState)")
                 }
-                precondition(found == badApp && supported == ["0.35", "0.36", "0.37"])
+                precondition(found == badApp && supported == ["0.35", "0.36", "0.37", "0.38"])
             }
             var badSchema = try JSONSerialization.jsonObject(with: baseData) as! [String: Any]
             badSchema["schemaVersion"] = 2
@@ -6037,25 +6038,25 @@ extension Tests {
             }
         }
 
-        // 2. Shared 0.34–0.37 leaderboard & report compatibility (all 4 versions rank together, historical boards untouched)!
+        // 2. Shared 0.34–0.38 leaderboard & report compatibility (all 5 versions rank together, historical boards untouched)!
         do {
-            precondition(ScoreBoard.current.rawValue == "0.34–0.37")
-            precondition(ScoreBoard.current.versions == ["0.34", "0.35", "0.36", "0.37"])
-            let (_, resDir) = try makeIsolatedDirs("v036-leaderboard-034-037")
+            precondition(ScoreBoard.current.rawValue == "0.34–0.38")
+            precondition(ScoreBoard.current.versions == ["0.34", "0.35", "0.36", "0.37", "0.38"])
+            let (_, resDir) = try makeIsolatedDirs("v036-leaderboard-034-038")
             let fixedDate = Date(timeIntervalSinceReferenceDate: 827_000_000)
 
             for level in Vehicle.allCases {
                 var g = Game(yearSeed: 3630, weatherSeed: 3631, forecastSeed: 3632, demandSeed: 3633)
                 g.setVehicle(level)
                 while !g.done { g.simulateWeek() }
-                let r37 = Result(g, date: fixedDate)!
-                precondition(r37.version == "0.37" && Score(r37)?.board == .current)
-                try r37.save(in: resDir)
+                let r38 = Result(g, date: fixedDate)!
+                precondition(r38.version == "0.38" && Score(r38)?.board == .current)
+                try r38.save(in: resDir)
 
-                // Write matching 0.36, 0.35 and 0.34 reports with distinct UUIDs
-                for v in ["0.36", "0.35", "0.34"] {
+                // Write matching 0.37, 0.36, 0.35 and 0.34 reports with distinct UUIDs
+                for v in ["0.37", "0.36", "0.35", "0.34"] {
                     let uid = UUID()
-                    var d = try JSONSerialization.jsonObject(with: JSONEncoder().encode(r37)) as! [String: Any]
+                    var d = try JSONSerialization.jsonObject(with: JSONEncoder().encode(r38)) as! [String: Any]
                     d["version"] = v
                     d["id"] = uid.uuidString
                     try JSONSerialization.data(withJSONObject: d).write(to: resDir.appendingPathComponent(uid.uuidString + ".json"))
@@ -6063,10 +6064,10 @@ extension Tests {
             }
 
             let loadedCurrent = try Score.load(in: resDir, board: .current)
-            precondition(loadedCurrent.count == 12) // 3 levels × (0.34, 0.35, 0.36, 0.37)
+            precondition(loadedCurrent.count == 15) // 3 levels × (0.34, 0.35, 0.36, 0.37, 0.38)
             for level in Vehicle.allCases {
                 let top = Score.top(loadedCurrent, for: level, board: .current)
-                precondition(top.count == 4 && top[0].balance == top[1].balance && top[1].balance == top[2].balance && top[2].balance == top[3].balance)
+                precondition(top.count == 5 && top.allSatisfy { $0.balance == top[0].balance })
                 precondition(Score.top(loadedCurrent, for: level, board: .v033).isEmpty)
             }
         }
@@ -6576,16 +6577,16 @@ extension Tests {
             precondition(sim.begin(canSimulate: !gTest.done, now: 100) == .ignored)
         }
 
-        // 7. Authentic v0.35 and v0.36 active saves load seamlessly in v0.37 (schemaVersion 1, zero migration),
-        //    plus shared 0.34–0.37 leaderboard & untouched historical boards!
+        // 7. Authentic v0.35, v0.36 and v0.37 active saves load seamlessly in v0.38 (schemaVersion 1, zero migration),
+        //    plus shared 0.34–0.38 leaderboard & untouched historical boards!
         do {
             precondition(ActiveGameSave.currentSchemaVersion == 1)
-            precondition(ActiveGameSave.currentAppVersion == "0.37")
-            precondition(ActiveGameSave.supportedAppVersions == ["0.35", "0.36", "0.37"])
-            precondition(ScoreBoard.current.rawValue == "0.34–0.37")
-            precondition(ScoreBoard.current.versions == ["0.34", "0.35", "0.36", "0.37"])
+            precondition(ActiveGameSave.currentAppVersion == "0.38")
+            precondition(ActiveGameSave.supportedAppVersions == ["0.35", "0.36", "0.37", "0.38"])
+            precondition(ScoreBoard.current.rawValue == "0.34–0.38")
+            precondition(ScoreBoard.current.versions == ["0.34", "0.35", "0.36", "0.37", "0.38"])
 
-            for legacyActiveVer in ["0.35", "0.36"] {
+            for legacyActiveVer in ["0.35", "0.36", "0.37"] {
                 let (store, resDir) = try makeIsolatedDirs("v037-load-active-\(legacyActiveVer)")
                 var g = Game(yearSeed: 0xABCD_0000_0000_0037, weatherSeed: 3721, forecastSeed: 3722, demandSeed: 3723)
                 g.setVehicle(.hard)
@@ -6615,10 +6616,300 @@ extension Tests {
                 precondition(sess.game == twin && sess.game.seed == twin.seed)
                 let (prim, _) = try store.load()
                 let (bak, bakGame) = try ActiveGameSave.decodeAndValidate(from: Data(contentsOf: store.backupURL))
-                precondition(prim.appVersion == "0.37" && bak.appVersion == legacyActiveVer && bakGame == g)
+                precondition(prim.appVersion == "0.38" && bak.appVersion == legacyActiveVer && bakGame == g)
             }
         }
 
-        print("OK: v0.37 stylized 2D map animation projection (extreme sizes, boundaries, loop continuity, no NaN/OOB, Reduce Motion, zero-tick mutation/RNG/save, Skip/timer/cancel/cooldown/test bypass exactly-once, 0.35/0.36/0.37 save compat & 0.34-0.37 shared leaderboard)")
+        print("OK: v0.37 stylized 2D map animation projection (extreme sizes, boundaries, loop continuity, no NaN/OOB, Reduce Motion, zero-tick mutation/RNG/save, Skip/timer/cancel/cooldown/test bypass exactly-once, 0.35/0.36/0.37/0.38 save compat & 0.34-0.38 shared leaderboard)")
+    }
+
+    static func v038Tests() throws {
+        let baseTmp = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent(".build/v038-tests-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: baseTmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: baseTmp) }
+
+        func makeIsolatedDirs(_ label: String) throws -> (store: ActiveGameStore, results: URL) {
+            let root = baseTmp.appendingPathComponent(label + "-" + UUID().uuidString)
+            let activeDir = root.appendingPathComponent("ActiveGame")
+            let resultsDir = root.appendingPathComponent("Results")
+            try FileManager.default.createDirectory(at: activeDir, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: resultsDir, withIntermediateDirectories: true)
+            return (ActiveGameStore(directory: activeDir), resultsDir)
+        }
+
+        // 1. Deterministic UIMotionPolicy timing bounds (0.15–0.30s), Reduce Motion & test-mode suppression,
+        //    zero-idle pulse envelope, and safe meter normalization.
+        do {
+            let normal = UIMotionPolicy(reduceMotion: false, testMode: false)
+            let reduced = UIMotionPolicy(reduceMotion: true, testMode: false)
+            let testOnly = UIMotionPolicy(reduceMotion: false, testMode: true)
+            let bothOff = UIMotionPolicy(reduceMotion: true, testMode: true)
+
+            precondition(normal.allowsMotion)
+            precondition(!reduced.allowsMotion && !testOnly.allowsMotion && !bothOff.allowsMotion)
+
+            let durations = [
+                normal.effectivePressDuration,
+                normal.effectiveSelectionDuration,
+                normal.effectiveDisclosureDuration,
+                normal.effectiveStateTransitionDuration,
+                normal.effectiveMeterDuration,
+                normal.effectiveHighlightDuration
+            ]
+            for d in durations {
+                precondition(d >= 0.15 && d <= 0.30, "Duration \(d) outside calm 0.15–0.30 s range")
+            }
+            precondition(normal.effectivePressScale(isPressed: false) == 1.0)
+            precondition(normal.effectivePressScale(isPressed: true) == UIMotionPolicy.pressScaleDown)
+            precondition(UIMotionPolicy.pressScaleDown > 0.95 && UIMotionPolicy.pressScaleDown < 1.0)
+
+            for silent in [reduced, testOnly, bothOff] {
+                precondition(silent.effectivePressDuration == 0)
+                precondition(silent.effectiveSelectionDuration == 0)
+                precondition(silent.effectiveDisclosureDuration == 0)
+                precondition(silent.effectiveStateTransitionDuration == 0)
+                precondition(silent.effectiveMeterDuration == 0)
+                precondition(silent.effectiveHighlightDuration == 0)
+                precondition(silent.effectivePressScale(isPressed: false) == 1.0)
+                precondition(silent.effectivePressScale(isPressed: true) == 1.0)
+            }
+
+            // Timer-free pulse envelope: exact 0.0 at every integer (idle), peaks at 1.0 mid-step, safe on NaN/±Inf.
+            for k in -10...100 {
+                precondition(UIMotionPolicy.pulseEnvelope(at: Double(k)) == 0.0)
+                let mid = UIMotionPolicy.pulseEnvelope(at: Double(k) + 0.5)
+                precondition(abs(mid - 1.0) < 1e-9)
+                let q1 = UIMotionPolicy.pulseEnvelope(at: Double(k) + 0.25)
+                let q3 = UIMotionPolicy.pulseEnvelope(at: Double(k) + 0.75)
+                precondition(abs(q1 - q3) < 1e-9 && q1 > 0.65 && q1 < 0.75)
+            }
+            for bad in [Double.nan, .infinity, -.infinity] {
+                precondition(UIMotionPolicy.pulseEnvelope(at: bad) == 0.0)
+                precondition(UIMotionPolicy.normalizedMeterFraction(for: bad) == 0.0)
+            }
+            precondition(UIMotionPolicy.normalizedMeterFraction(for: -12) == 0.0)
+            precondition(UIMotionPolicy.normalizedMeterFraction(for: 0) == 0.0)
+            precondition(UIMotionPolicy.normalizedMeterFraction(for: 42.5) == 0.425)
+            precondition(UIMotionPolicy.normalizedMeterFraction(for: 100) == 1.0)
+            precondition(UIMotionPolicy.normalizedMeterFraction(for: 180) == 1.0)
+        }
+
+        // 2. Committed-change feedback fires strictly on real committed mutations (Cash, Rating, Daily Summary),
+        //    never on blocked/no-op/pure-UI actions, never under Reduce Motion / test mode, and never reverses on reset.
+        do {
+            let (store, resultsDir) = try makeIsolatedDirs("v038-feedback-committed-only")
+            let seedG = Game(yearSeed: 3801, weatherSeed: 3802, forecastSeed: 3803, demandSeed: 3804)
+            var sess = ActiveGameSession(store: store, resultsFolder: resultsDir, newGame: seedG)
+            var ui = DashboardPresentation()
+
+            @discardableResult
+            func applyTracked(_ allowsMotion: Bool = true, _ action: (inout Game) -> Void) -> Bool {
+                let before = DashboardActionSnapshot(game: sess.game)
+                let ok = sess.apply(action)
+                if ok {
+                    let after = DashboardActionSnapshot(game: sess.game)
+                    ui.feedback.recordCommittedChange(from: before, to: after, allowsMotion: allowsMotion)
+                }
+                return ok
+            }
+
+            // (2a) Starting a shift changes Rides visual phase, but does NOT change Cash/Rating/Daily Summary!
+            precondition(DashboardProjection.ridesVisualPhase(for: sess.game) == "ready-Morning-1-0")
+            precondition(applyTracked { $0.startToday() })
+            precondition(DashboardProjection.ridesVisualPhase(for: sess.game) == "shift-Morning-1-0")
+            precondition(ui.feedback.cashPulseCount == 0 && ui.feedback.cashDirection == .none)
+            precondition(ui.feedback.ratingPulseCount == 0 && ui.feedback.ratingDirection == .none)
+            precondition(ui.feedback.dailySummaryPulseCount == 0 && !ui.feedback.dailySummaryActive)
+
+            // (2b) Driving a ride commits Cash increase & Daily Summary update, while Rating stays fixed mid-shift!
+            let firstIdx = sess.game.firstAvailable!
+            let validBatch = sess.game.seed
+            precondition(applyTracked { $0.drive(firstIdx, batch: validBatch) })
+            precondition(ui.feedback.cashPulseCount == 1 && ui.feedback.cashDirection == .positive)
+            precondition(ui.feedback.dailySummaryPulseCount == 1 && ui.feedback.dailySummaryActive)
+            precondition(ui.feedback.ratingPulseCount == 0 && ui.feedback.ratingDirection == .none)
+
+            // (2c) Rapid stale click with old batch MUST NOT mutate Game, RNG, active save, or pulse counters!
+            let beforeStaleGame = sess.game
+            let beforeStaleSeed = sess.game.seed
+            let beforeStaleSaves = sess.saveCount
+            let beforeStaleFeedback = ui.feedback
+            precondition(!applyTracked { $0.drive(firstIdx, batch: validBatch) })
+            precondition(sess.game == beforeStaleGame && sess.game.seed == beforeStaleSeed)
+            precondition(sess.saveCount == beforeStaleSaves && ui.feedback == beforeStaleFeedback)
+
+            // (2d) Finishing the worked shift updates Rating (fresh -> positive) & Cash (living/ins accrual -> negative)!
+            precondition(applyTracked { $0.finish() })
+            precondition(ui.feedback.ratingPulseCount == 1 && ui.feedback.ratingDirection == .positive)
+            precondition(ui.feedback.cashPulseCount == 2 && ui.feedback.cashDirection == .negative)
+            precondition(DashboardProjection.ridesVisualPhase(for: sess.game) == "ready-Morning-1-1")
+
+            // (2e) Zero-ride shift MUST NOT pulse Rating or Daily Summary!
+            let prevRatingPulses = ui.feedback.ratingPulseCount
+            let prevDailyPulses = ui.feedback.dailySummaryPulseCount
+            precondition(applyTracked { $0.startToday() })
+            precondition(applyTracked { $0.finish() })
+            precondition(ui.feedback.ratingPulseCount == prevRatingPulses)
+            precondition(ui.feedback.dailySummaryPulseCount == prevDailyPulses)
+
+            // (2f) Reduce Motion / test mode (allowsMotion == false) suppresses all feedback pulses cleanly!
+            let pulsesBeforeSilent = (ui.feedback.cashPulseCount, ui.feedback.ratingPulseCount, ui.feedback.dailySummaryPulseCount)
+            precondition(applyTracked(false) { $0.simulateDay() })
+            precondition(ui.feedback.cashPulseCount == pulsesBeforeSilent.0)
+            precondition(ui.feedback.ratingPulseCount == pulsesBeforeSilent.1)
+            precondition(ui.feedback.dailySummaryPulseCount == pulsesBeforeSilent.2)
+            precondition(ui.feedback.cashDirection == .none && ui.feedback.ratingDirection == .none && !ui.feedback.dailySummaryActive)
+
+            // (2g) resetForNewGame() clears directions without decrementing pulse counts (zero reverse-pulse flash)!
+            precondition(applyTracked(true) { $0.simulateDay() })
+            let savedCounts = (ui.feedback.cashPulseCount, ui.feedback.ratingPulseCount, ui.feedback.dailySummaryPulseCount)
+            precondition(savedCounts.0 > 0 && savedCounts.1 > 0 && savedCounts.2 > 0)
+            ui.resetForNewGame()
+            precondition(ui.feedback.cashPulseCount == savedCounts.0 && ui.feedback.cashDirection == .none)
+            precondition(ui.feedback.ratingPulseCount == savedCounts.1 && ui.feedback.ratingDirection == .none)
+            precondition(ui.feedback.dailySummaryPulseCount == savedCounts.2 && !ui.feedback.dailySummaryActive)
+        }
+
+        // 3. Rapid calendar selection, rapid Living expand/collapse, sheet/tab switching:
+        //    pure UI toggles produce 0 mutations, 0 RNG draws, 0 saves; valid plan edits execute exactly once with 0 RNG draws.
+        do {
+            let (store, resultsDir) = try makeIsolatedDirs("v038-rapid-ui-calendar")
+            let seedG = Game(yearSeed: 3811, weatherSeed: 3812, forecastSeed: 3813, demandSeed: 3814)
+            var sess = ActiveGameSession(store: store, resultsFolder: resultsDir, newGame: seedG)
+            var ui = DashboardPresentation()
+
+            let initialSeed = sess.game.seed
+            let initialOffers = sess.game.offers
+            let initialBytes = try Data(contentsOf: store.fileURL)
+            let initialSaves = sess.saveCount
+
+            // Rapid Living expand/collapse + sheet/tab switching (50 cycles): strictly zero Game/RNG/disk side effects!
+            for cycle in 0..<50 {
+                ui.toggleLivingControls()
+                precondition(ui.showLivingControls == (cycle % 2 == 0))
+                ui.openFinances(tab: FinanceTab.allCases[cycle % FinanceTab.allCases.count])
+                ui.openVehicle()
+                ui.openCarMarket(for: sess.game)
+                ui.closeSheet()
+                _ = DashboardProjection.ridesVisualPhase(for: sess.game)
+                _ = DashboardProjection.mainAlerts(for: sess.game)
+                _ = DashboardActionSnapshot(game: sess.game)
+            }
+            precondition(!ui.showLivingControls && ui.activeSheet == nil)
+            precondition(sess.game == seedG && sess.game.seed == initialSeed && sess.game.offers == initialOffers)
+            let afterBytes = try Data(contentsOf: store.fileURL)
+            precondition(sess.saveCount == initialSaves && afterBytes == initialBytes)
+
+            // Rapid calendar plan switches: valid edits commit exactly once (0 RNG), duplicate/blocked edits save 0 times!
+            let planEdits: [(Int, Choice, Bool, String)] = [
+                (0, .evening, true, "ready-Evening-1-0"),
+                (0, .evening, false, "ready-Evening-1-0"), // no-op duplicate
+                (0, .off, true, "off-1-0"),
+                (5, .morning, true, "off-1-0"),            // now 5 shifts planned (days 1..5)
+                (6, .morning, false, "off-1-0"),           // 6th shift blocked by 5-shift cap!
+                (0, .morning, false, "off-1-0"),           // still blocked while 5 shifts planned!
+                (5, .off, true, "off-1-0"),                // free Saturday -> 4 planned
+                (0, .morning, true, "ready-Morning-1-0")   // now allowed -> 5 planned
+            ]
+            var expectedSaves = sess.saveCount
+            for (dayIdx, choice, shouldCommit, expectedPhase) in planEdits {
+                let before = DashboardActionSnapshot(game: sess.game)
+                let committed = sess.apply { $0.setPlan(choice, on: dayIdx) }
+                precondition(committed == shouldCommit, "Unexpected commit result for day \(dayIdx) -> \(choice)")
+                if committed {
+                    expectedSaves += 1
+                    ui.feedback.recordCommittedChange(from: before, to: DashboardActionSnapshot(game: sess.game), allowsMotion: true)
+                }
+                precondition(sess.saveCount == expectedSaves)
+                precondition(sess.game.seed == initialSeed) // calendar selection NEVER consumes RNG!
+                precondition(DashboardProjection.ridesVisualPhase(for: sess.game) == expectedPhase)
+            }
+            // Calendar edits never touch Cash/Rating/Daily Summary -> zero spurious metric pulses!
+            precondition(ui.feedback.cashPulseCount == 0 && ui.feedback.ratingPulseCount == 0 && ui.feedback.dailySummaryPulseCount == 0)
+        }
+
+        // 4. Rapid multi-ride sequence during active shift: exactly-once execution & stale-click guard + 15s/Skip/0s map regression.
+        do {
+            let (store, resultsDir) = try makeIsolatedDirs("v038-rapid-offers-exact")
+            let seedG = Game(yearSeed: 3821, weatherSeed: 3822, forecastSeed: 3823, demandSeed: 3824)
+            var sess = ActiveGameSession(store: store, resultsFolder: resultsDir, newGame: seedG)
+            var twin = seedG
+            var ui = DashboardPresentation()
+
+            precondition(sess.apply { $0.startToday() })
+            twin.startToday()
+
+            var completedRides = 0
+            while let idx = sess.game.firstAvailable {
+                let batch = sess.game.seed
+                let before = DashboardActionSnapshot(game: sess.game)
+                precondition(sess.apply { $0.drive(idx, batch: batch) })
+                twin.drive(idx, batch: batch)
+                completedRides += 1
+                ui.feedback.recordCommittedChange(from: before, to: DashboardActionSnapshot(game: sess.game), allowsMotion: true)
+
+                // Immediately attempt double-click / stale click on all 3 offers with the already-consumed batch!
+                let savesBeforeStale = sess.saveCount
+                for offerIdx in 0..<3 {
+                    precondition(!sess.apply { $0.drive(offerIdx, batch: batch) })
+                }
+                precondition(sess.saveCount == savesBeforeStale)
+                precondition(sess.game == twin && sess.game.seed == twin.seed)
+            }
+            precondition(completedRides > 0 && ui.feedback.cashPulseCount >= completedRides)
+            precondition(ui.feedback.dailySummaryPulseCount >= completedRides)
+
+            // Verify v0.37 Map & WeekSimulation invariants remain completely untouched.
+            let normalSim = WeekSimulation(testMode: false)
+            let testSim = WeekSimulation(testMode: true)
+            precondition(normalSim.durationSeconds == 15 && abs(normalSim.cooldownSeconds - 0.6) < 1e-9)
+            precondition(testSim.durationSeconds == 0 && testSim.cooldownSeconds == 0)
+            let idleMap = MapAnimationProjection.project(elapsedSeconds: 0, durationSeconds: 15, remainingSeconds: 0, isSimulating: false, reduceMotion: false, canvasSize: MapSize(width: 640, height: 240))
+            let midMap = MapAnimationProjection.project(elapsedSeconds: 7.5, durationSeconds: 15, remainingSeconds: 8, isSimulating: true, reduceMotion: false, canvasSize: MapSize(width: 640, height: 240))
+            let rmMap = MapAnimationProjection.project(elapsedSeconds: 7.5, durationSeconds: 15, remainingSeconds: 8, isSimulating: true, reduceMotion: true, canvasSize: MapSize(width: 640, height: 240))
+            precondition(idleMap.mode == .idle && midMap.mode == .animating && rmMap.mode == .reducedMotion)
+            precondition(rmMap.car.position == idleMap.car.position && midMap.car.position != idleMap.car.position)
+        }
+
+        // 5. Authentic v0.35, v0.36, v0.37 active saves & 0.34–0.38 shared leaderboard parity.
+        do {
+            precondition(ActiveGameSave.currentSchemaVersion == 1)
+            precondition(ActiveGameSave.currentAppVersion == "0.38")
+            precondition(ActiveGameSave.supportedAppVersions == ["0.35", "0.36", "0.37", "0.38"])
+            precondition(ScoreBoard.current.rawValue == "0.34–0.38")
+            precondition(ScoreBoard.current.versions == ["0.34", "0.35", "0.36", "0.37", "0.38"])
+
+            for legacyVer in ["0.35", "0.36", "0.37"] {
+                let (store, resDir) = try makeIsolatedDirs("v038-compat-" + legacyVer)
+                var g = Game(yearSeed: 0xDEAD_BEEF_0000_0038, weatherSeed: 3831, forecastSeed: 3832, demandSeed: 3833)
+                g.setVehicle(.medium)
+                g.setHousing(.basic)
+                g.setPlan(.evening, on: 0)
+                g.startToday()
+                let idx = g.firstAvailable!
+                g.drive(idx, batch: g.seed)
+
+                let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+                var obj = try JSONSerialization.jsonObject(with: enc.encode(ActiveGameSave(game: g))) as! [String: Any]
+                obj["appVersion"] = legacyVer
+                try JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys]).write(to: store.fileURL)
+
+                var sess = ActiveGameSession(store: store, resultsFolder: resDir)
+                guard case .resumePrompt(let loaded) = sess.startupState else {
+                    preconditionFailure("Expected resumePrompt for v\(legacyVer)")
+                }
+                precondition(loaded.schemaVersion == 1 && loaded.appVersion == legacyVer && sess.game == g)
+                precondition(sess.resume() && sess.startupState == .ready)
+                let nextIdx = sess.game.firstAvailable!
+                let nextBatch = sess.game.seed
+                precondition(sess.apply { $0.drive(nextIdx, batch: nextBatch) })
+                let (prim, _) = try store.load()
+                let (bak, bakGame) = try ActiveGameSave.decodeAndValidate(from: Data(contentsOf: store.backupURL))
+                precondition(prim.appVersion == "0.38" && bak.appVersion == legacyVer && bakGame == g)
+            }
+        }
+
+        print("OK: v0.38 UI micro-animation policy (0.15-0.28s, Reduce Motion & test-mode suppression, zero-idle pulse envelope, committed-only Cash/Rating/Daily feedback, rapid Living/calendar/offer purity & stale-click guard, v0.37 map/Skip regression, 0.35-0.38 save compat & 0.34-0.38 leaderboard)")
     }
 }

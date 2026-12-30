@@ -293,7 +293,7 @@ struct Result: Codable, Equatable {
 
     init?(_ game: Game, date:Date = Date()) {
         guard game.done else { return nil }
-        version = game.annual ? "0.37" : "0.24"
+        version = game.annual ? "0.38" : "0.24"
         completedAt = game.annual ? date : nil
         monthlyHousing = game.annual ? game.housingHistory : nil
         months = game.annual ? game.months : nil
@@ -360,7 +360,7 @@ struct Result: Codable, Equatable {
 }
 
 enum ScoreBoard: String, CaseIterable, Equatable {
-    case current = "0.34–0.37"
+    case current = "0.34–0.38"
     case v033 = "0.33"
     case v032 = "0.32"
     case v031 = "0.31"
@@ -371,7 +371,7 @@ enum ScoreBoard: String, CaseIterable, Equatable {
 
     var versions: Set<String> {
         switch self {
-        case .current: return ["0.34", "0.35", "0.36", "0.37"]
+        case .current: return ["0.34", "0.35", "0.36", "0.37", "0.38"]
         case .v033: return ["0.33"]
         case .v032: return ["0.32"]
         case .v031: return ["0.31"]
@@ -1703,8 +1703,8 @@ struct GameSnapshot: Codable, Equatable {
 
 struct ActiveGameSave: Codable, Equatable {
     static let currentSchemaVersion = 1
-    static let currentAppVersion = "0.37"
-    static let supportedAppVersions: Set<String> = ["0.35", "0.36", "0.37"]
+    static let currentAppVersion = "0.38"
+    static let supportedAppVersions: Set<String> = ["0.35", "0.36", "0.37", "0.38"]
 
     let schemaVersion: Int
     let appVersion: String

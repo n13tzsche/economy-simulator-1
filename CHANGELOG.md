@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.38 PREVIEW — Calm, refined UI micro-animations
+
+- Add subtle, cohesive local micro-animations (`0.15–0.28 s`) across the existing dashboard without redesigning the layout, adding panels, or changing mechanics: tactile press feedback on primary actions, ride offer cards, calendar slots, and tier pills (preserving full hit-test areas and accessibility), smooth **Living** expand/collapse with chevron rotation, calm local transitions for **Rides** phase/offer availability and **Weekly Calendar** selection, smooth **Energy** / **Long-term fatigue** meter fill glides (`CalmMeterBar`), and brief, discreet border/tint highlights on **Cash**, **Rating**, and **Daily Summary** strictly after real committed state mutations.
+- Keep every numeric readout, warning, Service Day notice, button state, and status text immediately truthful with zero numeric interpolation, zero idle continuous animations, zero input blocking or click delays, zero global `withAnimation`, and zero new `Task`s or timers (driven purely by local SwiftUI value animations and a deterministic, timer-free `Animatable` envelope `UIMotionPolicy.pulseEnvelope`).
+- Disable all extra micro-animation motion and durations automatically under macOS **Reduce Motion** (`--reduce-motion` / `TAXI_REDUCE_MOTION=1`) and zero-wait **test mode** (`--test-mode` / `TAXI_TEST_MODE=1`), while keeping the `0.37` stylized 2D **Map**, 15-second **Simulate week**, **Skip**, cancellation, cooldown, and 0-second test mode completely unchanged.
+- Preserve 100% economic, balance, RNG, and persistence parity with `0.37` (`Model.swift` and `Weather.swift` untouched), seamless active-save compatibility across `0.35`, `0.36`, `0.37`, and `0.38` (`schemaVersion = 1`), the shared `0.34–0.38` current leaderboard alongside untouched historical boards, and an atomically staged signed `Taxi 0.38 PREVIEW.app` bundle (`local.tomasz.taxi.preview.v038`).
+
 ## 0.37 PREVIEW — Chill stylized 2D map animation
 
 - Replace the empty schematic placeholder inside the lower-left Map panel with a custom, repo-native stylized 2D city map rendered with SwiftUI `Canvas` and `Path` (readable streets, small building blocks, parks and greenery, coastal canal, calm dusk-meadow palette with warmer light accents, and a little taxi car following a fictional closed loop) without external map/GPS services, network calls, audio, or third-party dependencies.

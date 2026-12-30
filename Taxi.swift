@@ -22,50 +22,182 @@ enum AppConfig {
 
 @main struct Taxi: App {
     var body: some Scene {
-        Window("Taxi Simulator • 0.37 PREVIEW", id: "taxi") {
+        Window("Taxi Simulator • 0.38 PREVIEW", id: "taxi") {
             Dashboard().preferredColorScheme(.dark)
         }
         .defaultSize(width: 1180, height: 780)
     }
 }
 
+// MARK: - Local Micro-Animation SwiftUI Helpers (v0.38 PREVIEW — Pure Presentation)
+
+private extension UIMotionPolicy {
+    var pressAnimation: Animation? {
+        allowsMotion ? .easeOut(duration: Self.pressDurationSeconds) : nil
+    }
+    var selectionAnimation: Animation? {
+        allowsMotion ? .easeOut(duration: Self.selectionDurationSeconds) : nil
+    }
+    var disclosureAnimation: Animation? {
+        allowsMotion ? .easeOut(duration: Self.disclosureDurationSeconds) : nil
+    }
+    var stateTransitionAnimation: Animation? {
+        allowsMotion ? .easeOut(duration: Self.stateTransitionDurationSeconds) : nil
+    }
+    var meterAnimation: Animation? {
+        allowsMotion ? .easeInOut(duration: Self.meterDurationSeconds) : nil
+    }
+    var highlightAnimation: Animation? {
+        allowsMotion ? .easeOut(duration: Self.highlightDurationSeconds) : nil
+    }
+}
+
+private struct UIMotionPolicyKey: EnvironmentKey {
+    static let defaultValue = UIMotionPolicy(reduceMotion: false, testMode: false)
+}
+
+private extension EnvironmentValues {
+    var uiMotionPolicy: UIMotionPolicy {
+        get { self[UIMotionPolicyKey.self] }
+        set { self[UIMotionPolicyKey.self] = newValue }
+    }
+}
+
+private struct MetricPulseHighlight: ViewModifier, Animatable {
+    var progress: Double
+    let active: Bool
+    let color: Color
+    let cornerRadius: CGFloat
+    let maxFillOpacity: Double
+    let maxStrokeOpacity: Double
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let intensity = active ? UIMotionPolicy.pulseEnvelope(at: progress) : 0.0
+        content
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .fill(color.opacity(maxFillOpacity * intensity))
+                    .allowsHitTesting(false)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .stroke(color.opacity(maxStrokeOpacity * intensity), lineWidth: 1.5)
+                    .allowsHitTesting(false)
+            )
+    }
+}
+
+private struct CalmMeterBar: View {
+    @Environment(\.uiMotionPolicy) private var motionPolicy
+    let value: Double
+    let tint: Color
+
+    var body: some View {
+        let fraction = UIMotionPolicy.normalizedMeterFraction(for: value)
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.white.opacity(0.11))
+                Capsule()
+                    .fill(tint)
+                    .frame(width: fraction > 0 ? max(3, proxy.size.width * fraction) : 0)
+                    .animation(motionPolicy.meterAnimation, value: fraction)
+            }
+        }
+        .frame(height: 6)
+        .accessibilityHidden(true)
+    }
+}
+
 private struct PrimaryAction: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.uiMotionPolicy) private var motionPolicy
     func makeBody(configuration: Configuration) -> some View {
+        let pressed = isEnabled && configuration.isPressed
         configuration.label.fontWeight(.semibold).foregroundStyle(.black)
             .padding(.horizontal, 16).padding(.vertical, 8)
-            .background(gold.opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.4), in: RoundedRectangle(cornerRadius: 8))
+            .background(gold.opacity(isEnabled ? (pressed ? 0.82 : 1) : 0.4), in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .scaleEffect(motionPolicy.effectivePressScale(isPressed: pressed))
+            .animation(motionPolicy.pressAnimation, value: pressed)
     }
 }
 
 private struct EndDayAction: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.uiMotionPolicy) private var motionPolicy
     func makeBody(configuration: Configuration) -> some View {
+        let pressed = isEnabled && configuration.isPressed
         configuration.label.fontWeight(.semibold).foregroundStyle(.white.opacity(isEnabled ? 1 : 0.45))
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 12).padding(.vertical, 7)
-            .background(Color.white.opacity(isEnabled ? (configuration.isPressed ? 0.22 : 0.14) : 0.06), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(gold.opacity(isEnabled ? 0.55 : 0.2), lineWidth: 1))
+            .background(Color.white.opacity(isEnabled ? (pressed ? 0.22 : 0.14) : 0.06), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(gold.opacity(isEnabled ? (pressed ? 0.72 : 0.55) : 0.2), lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .scaleEffect(motionPolicy.effectivePressScale(isPressed: pressed))
+            .animation(motionPolicy.pressAnimation, value: pressed)
     }
 }
 
 private struct SkipAction: ButtonStyle {
+    @Environment(\.uiMotionPolicy) private var motionPolicy
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.fontWeight(.semibold).foregroundStyle(.black)
             .padding(.horizontal, 12).padding(.vertical, 4)
-            .background(gold.opacity(configuration.isPressed ? 0.8 : 1), in: RoundedRectangle(cornerRadius: 5))
+            .background(gold.opacity(configuration.isPressed ? 0.82 : 1), in: RoundedRectangle(cornerRadius: 5))
+            .contentShape(RoundedRectangle(cornerRadius: 5))
+            .scaleEffect(motionPolicy.effectivePressScale(isPressed: configuration.isPressed))
+            .animation(motionPolicy.pressAnimation, value: configuration.isPressed)
     }
 }
 
 private struct SubtleShortcut: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.uiMotionPolicy) private var motionPolicy
     func makeBody(configuration: Configuration) -> some View {
+        let pressed = isEnabled && configuration.isPressed
         configuration.label
             .font(.caption)
             .foregroundStyle(.secondary.opacity(isEnabled ? 1 : 0.45))
             .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(Color.white.opacity(isEnabled ? (configuration.isPressed ? 0.12 : 0.06) : 0.03), in: RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.white.opacity(isEnabled ? 0.12 : 0.05), lineWidth: 1))
+            .background(Color.white.opacity(isEnabled ? (pressed ? 0.14 : 0.06) : 0.03), in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.white.opacity(isEnabled ? (pressed ? 0.22 : 0.12) : 0.05), lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 6))
+            .scaleEffect(motionPolicy.effectivePressScale(isPressed: pressed))
+            .animation(motionPolicy.pressAnimation, value: pressed)
+    }
+}
+
+private struct RideOfferAction: ButtonStyle {
+    @Environment(\.uiMotionPolicy) private var motionPolicy
+    let allowed: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed = allowed && configuration.isPressed
+        configuration.label
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(allowed ? gold.opacity(pressed ? 0.23 : 0.14) : Color.gray.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(allowed ? gold.opacity(pressed ? 0.72 : 0.45) : Color.white.opacity(0.08), lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .scaleEffect(motionPolicy.effectivePressScale(isPressed: pressed))
+            .animation(motionPolicy.pressAnimation, value: pressed)
+            .animation(motionPolicy.selectionAnimation, value: allowed)
+    }
+}
+
+private struct TactilePlainAction: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.uiMotionPolicy) private var motionPolicy
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed = isEnabled && configuration.isPressed
+        configuration.label
+            .opacity(pressed ? 0.84 : 1.0)
+            .scaleEffect(motionPolicy.effectivePressScale(isPressed: pressed))
+            .animation(motionPolicy.pressAnimation, value: pressed)
     }
 }
 
@@ -108,6 +240,7 @@ struct Dashboard: View {
     var busy: Bool { weekSim.isSimulating || session.isBlockedByStartup }
     var simLocked: Bool { busy || cooldownActive }
     var reduceMotion: Bool { systemReduceMotion || AppConfig.reduceMotionOverride }
+    var motionPolicy: UIMotionPolicy { UIMotionPolicy(reduceMotion: reduceMotion, testMode: AppConfig.testMode || weekSim.durationSeconds == 0) }
     var now: Double { ProcessInfo.processInfo.systemUptime }
 
     // MARK: - Simulation & Session Lifecycle
@@ -180,14 +313,23 @@ struct Dashboard: View {
     @discardableResult
     func mutateGame(_ action: (inout Game) -> Void) -> Bool {
         guard !busy else { return false }
-        return session.apply(action)
+        let before = DashboardActionSnapshot(game: g)
+        let committed = session.apply(action)
+        if committed {
+            let after = DashboardActionSnapshot(game: g)
+            ui.feedback.recordCommittedChange(from: before, to: after, allowsMotion: motionPolicy.allowsMotion)
+        }
+        return committed
     }
 
     func run(_ action: (inout Game) -> Void) {
         guard !busy else { return }
         let wasDone = g.done
         let count = g.traces.count
+        let before = DashboardActionSnapshot(game: g)
         guard session.apply(action) else { return }
+        let after = DashboardActionSnapshot(game: g)
+        ui.feedback.recordCommittedChange(from: before, to: after, allowsMotion: motionPolicy.allowsMotion)
         let exhausted = g.traces.dropFirst(count).filter { $0.reason == .exhausted }
         notice = exhausted.isEmpty ? "" : "Energy depleted. Shift ended: " +
             exhausted.map { Game.days[$0.day] + " after " + time($0.minutes) }.joined(separator: ", ")
@@ -329,6 +471,7 @@ struct Dashboard: View {
             HStack(spacing: 6) {
                 if g.canSetVehicle {
                     ForEach(Vehicle.allCases, id: \.self) { option in
+                        let isSelected = g.vehicle == option
                         Button {
                             guard !busy else { return }
                             mutateGame { $0.setVehicle(option) }
@@ -336,12 +479,14 @@ struct Dashboard: View {
                             Text(compact ? option.rawValue : "\(option.rawValue) · \(financingTerms(option.startingFinancing))")
                                 .font(.caption.bold())
                                 .padding(.vertical, 5).padding(.horizontal, compact ? 8 : 9)
-                                .foregroundColor(g.vehicle == option ? .black : .primary)
-                                .background(g.vehicle == option ? gold : Color.white.opacity(0.11), in: RoundedRectangle(cornerRadius: 6))
+                                .foregroundColor(isSelected ? .black : .primary)
+                                .background(isSelected ? gold : Color.white.opacity(0.11), in: RoundedRectangle(cornerRadius: 6))
+                                .contentShape(RoundedRectangle(cornerRadius: 6))
+                                .animation(motionPolicy.selectionAnimation, value: isSelected)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TactilePlainAction())
                         .disabled(busy)
-                        .accessibilityValue(g.vehicle == option ? "Selected" : "")
+                        .accessibilityValue(isSelected ? "Selected" : "")
                         .help(vehicleHelp(option))
                     }
                 } else {
@@ -435,8 +580,9 @@ struct Dashboard: View {
                 Spacer(minLength: 2)
                 Text(number(value, 1) + "%").font(.caption.bold()).foregroundStyle(tint)
             }
-            ProgressView(value: value, total: 100).tint(tint)
+            CalmMeterBar(value: value, tint: tint)
         }
+        .accessibilityElement(children: .combine)
         .accessibilityLabel(label ?? name)
         .accessibilityValue(number(value) + "%")
     }
@@ -464,8 +610,9 @@ struct Dashboard: View {
                 .foregroundStyle(active ? Color.black : Color.white)
                 .background(background, in: RoundedRectangle(cornerRadius: 4))
                 .contentShape(Rectangle())
+                .animation(motionPolicy.selectionAnimation, value: active)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactilePlainAction())
         .disabled(!enabled)
         .accessibilityLabel("\(title) \(tier.rawValue) \(amount) PLN \(unit)")
         .accessibilityValue(active ? "Selected" : "")
@@ -551,6 +698,15 @@ struct Dashboard: View {
             .padding(.horizontal, 10).padding(.vertical, 8)
             .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.08), lineWidth: 1))
+            .modifier(MetricPulseHighlight(
+                progress: Double(ui.feedback.cashPulseCount),
+                active: ui.feedback.cashDirection != .none && motionPolicy.allowsMotion,
+                color: ui.feedback.cashDirection == .negative ? .orange : .mint,
+                cornerRadius: 8,
+                maxFillOpacity: UIMotionPolicy.highlightMaxFillOpacity,
+                maxStrokeOpacity: UIMotionPolicy.highlightMaxStrokeOpacity
+            ))
+            .animation(motionPolicy.highlightAnimation, value: ui.feedback.cashPulseCount)
 
             // Core Vitals: Energy & Long-term Fatigue
             HStack(spacing: 10) {
@@ -565,6 +721,16 @@ struct Dashboard: View {
                     Text("Rating").font(.caption).foregroundStyle(.secondary)
                     Text("\(number(g.rating, 2)) / 5").font(.caption.bold()).foregroundStyle(ratingColor)
                 }
+                .padding(.horizontal, 4).padding(.vertical, 2)
+                .modifier(MetricPulseHighlight(
+                    progress: Double(ui.feedback.ratingPulseCount),
+                    active: ui.feedback.ratingDirection != .none && motionPolicy.allowsMotion,
+                    color: ui.feedback.ratingDirection == .negative ? .orange : .mint,
+                    cornerRadius: 5,
+                    maxFillOpacity: UIMotionPolicy.highlightMaxFillOpacity,
+                    maxStrokeOpacity: UIMotionPolicy.highlightMaxStrokeOpacity
+                ))
+                .animation(motionPolicy.highlightAnimation, value: ui.feedback.ratingPulseCount)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Driver rating")
                 .accessibilityValue("\(number(g.rating, 2)) out of 5")
@@ -588,8 +754,10 @@ struct Dashboard: View {
                         ui.toggleLivingControls()
                     } label: {
                         HStack(spacing: 6) {
-                            Image(systemName: ui.showLivingControls ? "chevron.down" : "chevron.right")
+                            Image(systemName: "chevron.right")
                                 .font(.caption2.bold()).foregroundStyle(.secondary)
+                                .rotationEffect(.degrees(ui.showLivingControls ? 90 : 0))
+                                .animation(motionPolicy.disclosureAnimation, value: ui.showLivingControls)
                             Text("Living")
                                 .font(.caption.bold())
                             Text("\(DashboardProjection.shortTierLabel(g.housing)) · \(DashboardProjection.shortTierLabel(g.lifestyle.food)) · \(DashboardProjection.shortTierLabel(g.lifestyle.entertainment))")
@@ -608,7 +776,7 @@ struct Dashboard: View {
                         .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TactilePlainAction())
                     .accessibilityLabel("Living and sleep budget")
                     .accessibilityValue(ui.showLivingControls ? "Expanded" : "Collapsed")
                     .help("Show or hide monthly Housing and weekly Food & Entertainment choices (pure view toggle).")
@@ -622,6 +790,7 @@ struct Dashboard: View {
                             }
                         }
                         .padding(.horizontal, 4)
+                        .transition(motionPolicy.allowsMotion ? .opacity.combined(with: .move(edge: .top)) : .identity)
                     } else if g.loanBalanceGrosz > 0 {
                         Button { ui.openVehicle() } label: {
                             HStack(spacing: 6) {
@@ -634,8 +803,9 @@ struct Dashboard: View {
                             .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TactilePlainAction())
                         .disabled(session.isBlockedByStartup)
+                        .transition(motionPolicy.allowsMotion ? .opacity : .identity)
                         .help("Open Vehicle details to inspect loan terms, net car value and prepayment eligibility.")
                     } else if g.estimatedMonthTaxGrosz > 0 {
                         Button { ui.openFinances(tab: .overview) } label: {
@@ -649,11 +819,14 @@ struct Dashboard: View {
                             .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TactilePlainAction())
                         .disabled(session.isBlockedByStartup)
+                        .transition(motionPolicy.allowsMotion ? .opacity : .identity)
                         .help("Current month 12% tax preview — settled once at month end, not deducted from Cash yet.")
                     }
                 }
+                .clipped()
+                .animation(motionPolicy.disclosureAnimation, value: ui.showLivingControls)
             } else {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Year complete").font(.callout.bold())
@@ -721,7 +894,7 @@ struct Dashboard: View {
                 .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TactilePlainAction())
             .disabled(session.isBlockedByStartup)
             .help("Active car: \(g.activeCar.rawValue) (\(g.activeCar.tariff) \(g.activeCar.farePercent)%) · Odo \(number(g.activeCarOdometerKm, 1)) km · Click to inspect financing, service, valuation & market.")
 
@@ -744,7 +917,7 @@ struct Dashboard: View {
                                 .overlay(RoundedRectangle(cornerRadius: 7).stroke(gold.opacity(0.45), lineWidth: 1))
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(TactilePlainAction())
                             .disabled(busy)
                             .help(alert.detail)
 
@@ -761,7 +934,7 @@ struct Dashboard: View {
                                 .overlay(RoundedRectangle(cornerRadius: 7).stroke(gold.opacity(0.45), lineWidth: 1))
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(TactilePlainAction())
                             .disabled(busy)
                             .help(alert.detail)
 
@@ -785,92 +958,95 @@ struct Dashboard: View {
             Spacer(minLength: 0)
 
             // Central Primary Gameplay Actions
-            if let s = g.shift {
-                let batch = g.seed
-                VStack(spacing: 6) {
-                    ForEach(Array(g.offers.enumerated()), id: \.offset) { i, r in
-                        let allowed = !busy && g.canDrive(i)
-                        let directCost = DashboardProjection.rideDirectCostGrosz(ride: r)
-                        let net = DashboardProjection.rideNetGrosz(ride: r)
-                        let energyCost = DashboardProjection.rideEnergyCost(ride: r, shift: s)
+            ZStack {
+                if let s = g.shift {
+                    let batch = g.seed
+                    VStack(spacing: 6) {
+                        ForEach(Array(g.offers.enumerated()), id: \.offset) { i, r in
+                            let allowed = !busy && g.canDrive(i)
+                            let directCost = DashboardProjection.rideDirectCostGrosz(ride: r)
+                            let net = DashboardProjection.rideNetGrosz(ride: r)
+                            let energyCost = DashboardProjection.rideEnergyCost(ride: r, shift: s)
 
-                        Button { run { $0.drive(i, batch: batch) } } label: {
-                            VStack(spacing: 3) {
-                                HStack(spacing: 6) {
-                                    Text("\(r.time) min · \(number(r.km, 1)) km").font(.callout.bold())
-                                    Spacer(minLength: 4)
-                                    Text(money(r.fare)).font(.callout.bold())
-                                }
-                                HStack(spacing: 6) {
-                                    Text("Wait \(r.wait)m · Cost \(money(directCost)) · −\(number(energyCost, 1))% E")
-                                        .font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85)
-                                    Spacer(minLength: 4)
-                                    Text(g.canDrive(i) ? "Drive →" : "Won’t fit")
-                                        .font(.caption2.bold())
-                                        .foregroundColor(allowed ? gold : .secondary)
+                            Button { run { $0.drive(i, batch: batch) } } label: {
+                                VStack(spacing: 3) {
+                                    HStack(spacing: 6) {
+                                        Text("\(r.time) min · \(number(r.km, 1)) km").font(.callout.bold())
+                                        Spacer(minLength: 4)
+                                        Text(money(r.fare)).font(.callout.bold())
+                                    }
+                                    HStack(spacing: 6) {
+                                        Text("Wait \(r.wait)m · Cost \(money(directCost)) · −\(number(energyCost, 1))% E")
+                                            .font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85)
+                                        Spacer(minLength: 4)
+                                        Text(g.canDrive(i) ? "Drive →" : "Won’t fit")
+                                            .font(.caption2.bold())
+                                            .foregroundColor(allowed ? gold : .secondary)
+                                    }
                                 }
                             }
-                            .padding(.horizontal, 10).padding(.vertical, 6)
-                            .background(allowed ? gold.opacity(0.14) : Color.gray.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
-                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(allowed ? gold.opacity(0.45) : Color.white.opacity(0.08), lineWidth: 1))
-                            .contentShape(Rectangle())
+                            .buttonStyle(RideOfferAction(allowed: allowed))
+                            .disabled(!allowed)
+                            .keyboardShortcut(!busy && i == g.firstAvailable ? KeyboardShortcut(.return, modifiers: .command) : nil)
+                            .help(g.canDrive(i)
+                                  ? "Drive \(r.minutes) min + wait \(r.wait) min · Fare \(money(r.fare)) − Fuel \(money(r.fuel)) − Corp. fee \(money(r.fee)) = Net \(money(net)) · Energy −\(number(energyCost, 1))%"
+                                  : "Not enough remaining shift time or energy")
                         }
-                        .buttonStyle(.plain)
-                        .disabled(!allowed)
-                        .keyboardShortcut(!busy && i == g.firstAvailable ? KeyboardShortcut(.return, modifiers: .command) : nil)
-                        .help(g.canDrive(i)
-                              ? "Drive \(r.minutes) min + wait \(r.wait) min · Fare \(money(r.fare)) − Fuel \(money(r.fuel)) − Corp. fee \(money(r.fee)) = Net \(money(net)) · Energy −\(number(energyCost, 1))%"
-                              : "Not enough remaining shift time or energy")
-                    }
 
-                    Button("End day · Wait \(g.shiftLimit - g.elapsed) min") { run { $0.finish() } }
-                        .buttonStyle(EndDayAction())
-                        .disabled(busy)
-                        .help("End today's shift and wait remaining time")
-                }
-            } else if g.isServiceToday {
-                VStack(spacing: 8) {
-                    Label("Service Day", systemImage: "wrench.and.screwdriver.fill")
-                        .font(.title3.bold()).foregroundStyle(.orange)
-                    Text(g.activeServiceCostGrosz > 0
-                         ? "Mandatory · \(money(g.activeServiceCostGrosz)) · No driving"
-                         : "Mandatory · Included in rental (0 PLN) · No driving")
-                        .font(.callout.bold()).foregroundStyle(.orange.opacity(0.95))
-                    Text("Rests like Day off · Resets 15,000 km counter")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Button(serviceTitle) { run { $0.completeServiceDay() } }
-                        .buttonStyle(PrimaryAction())
-                        .disabled(busy)
-                        .keyboardShortcut(!busy ? KeyboardShortcut(.return, modifiers: .command) : nil)
-                        .help("Complete mandatory Service Day without driving (⌘ Return)")
-                }
-            } else if let s = g.plan[g.day].shift {
-                VStack(spacing: 8) {
-                    Text(s.name + " shift").font(.title3.bold())
-                    Text("\(time(s.start * 60)) – \(time(s.start * 60 + s.availableMinutes(energy: g.energy)))")
-                        .font(.callout).foregroundStyle(.secondary)
-                    Button("Start today's shift") { run { $0.startToday() } }
-                        .buttonStyle(PrimaryAction())
-                        .disabled(busy)
-                        .keyboardShortcut(!busy ? KeyboardShortcut(.return, modifiers: .command) : nil)
-                        .help("Start today's shift (⌘ Return)")
-                }
-            } else {
-                VStack(spacing: 8) {
-                    Text("Day off").font(.title3.bold())
-                    Button(restTitle) { run { $0.simulateDay() } }
-                        .buttonStyle(PrimaryAction())
-                        .disabled(busy)
-                        .keyboardShortcut(!busy ? KeyboardShortcut(.return, modifiers: .command) : nil)
-                    if g.day < 6 && g.plan[g.day...].allSatisfy({ $0 == .off }) {
-                        Button(g.week == 52 ? "Finish year" : "Finish week") { startWeekSimulation() }
-                            .buttonStyle(SubtleShortcut())
-                            .disabled(simLocked)
-                        Text("Rest for all remaining days this week.")
-                            .font(.caption).foregroundStyle(.secondary)
+                        Button("End day · Wait \(g.shiftLimit - g.elapsed) min") { run { $0.finish() } }
+                            .buttonStyle(EndDayAction())
+                            .disabled(busy)
+                            .help("End today's shift and wait remaining time")
                     }
+                    .transition(motionPolicy.allowsMotion ? .opacity : .identity)
+                } else if g.isServiceToday {
+                    VStack(spacing: 8) {
+                        Label("Service Day", systemImage: "wrench.and.screwdriver.fill")
+                            .font(.title3.bold()).foregroundStyle(.orange)
+                        Text(g.activeServiceCostGrosz > 0
+                             ? "Mandatory · \(money(g.activeServiceCostGrosz)) · No driving"
+                             : "Mandatory · Included in rental (0 PLN) · No driving")
+                            .font(.callout.bold()).foregroundStyle(.orange.opacity(0.95))
+                        Text("Rests like Day off · Resets 15,000 km counter")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Button(serviceTitle) { run { $0.completeServiceDay() } }
+                            .buttonStyle(PrimaryAction())
+                            .disabled(busy)
+                            .keyboardShortcut(!busy ? KeyboardShortcut(.return, modifiers: .command) : nil)
+                            .help("Complete mandatory Service Day without driving (⌘ Return)")
+                    }
+                    .transition(motionPolicy.allowsMotion ? .opacity : .identity)
+                } else if let s = g.plan[g.day].shift {
+                    VStack(spacing: 8) {
+                        Text(s.name + " shift").font(.title3.bold())
+                        Text("\(time(s.start * 60)) – \(time(s.start * 60 + s.availableMinutes(energy: g.energy)))")
+                            .font(.callout).foregroundStyle(.secondary)
+                        Button("Start today's shift") { run { $0.startToday() } }
+                            .buttonStyle(PrimaryAction())
+                            .disabled(busy)
+                            .keyboardShortcut(!busy ? KeyboardShortcut(.return, modifiers: .command) : nil)
+                            .help("Start today's shift (⌘ Return)")
+                    }
+                    .transition(motionPolicy.allowsMotion ? .opacity : .identity)
+                } else {
+                    VStack(spacing: 8) {
+                        Text("Day off").font(.title3.bold())
+                        Button(restTitle) { run { $0.simulateDay() } }
+                            .buttonStyle(PrimaryAction())
+                            .disabled(busy)
+                            .keyboardShortcut(!busy ? KeyboardShortcut(.return, modifiers: .command) : nil)
+                        if g.day < 6 && g.plan[g.day...].allSatisfy({ $0 == .off }) {
+                            Button(g.week == 52 ? "Finish year" : "Finish week") { startWeekSimulation() }
+                                .buttonStyle(SubtleShortcut())
+                                .disabled(simLocked)
+                            Text("Rest for all remaining days this week.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .transition(motionPolicy.allowsMotion ? .opacity : .identity)
                 }
             }
+            .animation(motionPolicy.stateTransitionAnimation, value: DashboardProjection.ridesVisualPhase(for: g))
 
             Spacer(minLength: 0)
         }
@@ -895,8 +1071,9 @@ struct Dashboard: View {
                 .frame(width: width, height: 22)
                 .background(selected ? gold.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 5))
                 .contentShape(Rectangle())
+                .animation(motionPolicy.selectionAnimation, value: selected)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactilePlainAction())
         .accessibilityLabel(Game.days[index] + " " + choice.rawValue)
         .accessibilityValue(selected ? "Selected" : "")
         .disabled(!enabled)
@@ -1157,6 +1334,15 @@ struct Dashboard: View {
         .padding(10)
         .frame(minWidth: width, maxWidth: width, maxHeight: .infinity, alignment: .topLeading)
         .background(panelBg, in: RoundedRectangle(cornerRadius: 12))
+        .modifier(MetricPulseHighlight(
+            progress: Double(ui.feedback.dailySummaryPulseCount),
+            active: ui.feedback.dailySummaryActive && motionPolicy.allowsMotion,
+            color: gold,
+            cornerRadius: 12,
+            maxFillOpacity: UIMotionPolicy.summaryHighlightMaxFillOpacity,
+            maxStrokeOpacity: UIMotionPolicy.summaryHighlightMaxStrokeOpacity
+        ))
+        .animation(motionPolicy.highlightAnimation, value: ui.feedback.dailySummaryPulseCount)
     }
 
     // MARK: - Main Screen: Year Complete Panel
@@ -1563,7 +1749,7 @@ struct Dashboard: View {
         ScrollViewReader { scrollProxy in
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Label("Finances & Reports · 0.37 PREVIEW", systemImage: "chart.bar.doc.horizontal").font(.headline)
+                    Label("Finances & Reports · 0.38 PREVIEW", systemImage: "chart.bar.doc.horizontal").font(.headline)
                     Spacer()
                     Text("\(g.vehicle.rawValue) (\(g.activeFinancing.rawValue)) · \(Season.monthName(g.monthIndex + 1)) W\(g.week)/52")
                         .font(.caption).foregroundStyle(.secondary)
@@ -1641,7 +1827,7 @@ struct Dashboard: View {
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("Vehicle & Service · 0.37 PREVIEW", systemImage: "car.side").font(.headline)
+                Label("Vehicle & Service · 0.38 PREVIEW", systemImage: "car.side").font(.headline)
                 Spacer()
                 Text("\(g.vehicle.rawValue) start · \(g.activeFinancing.rawValue) active")
                     .font(.caption).foregroundStyle(.secondary)
@@ -1697,8 +1883,10 @@ struct Dashboard: View {
                             Text("Service fee: \(serviceCostShort)").font(.caption).foregroundStyle(.secondary)
                         }
                         HStack(spacing: 8) {
-                            ProgressView(value: g.wearPercent, total: 100)
-                                .tint(g.wearPercent >= 90 || g.servicePending || g.isServiceToday ? .orange : gold)
+                            CalmMeterBar(
+                                value: g.wearPercent,
+                                tint: g.wearPercent >= 90 || g.servicePending || g.isServiceToday ? .orange : gold
+                            )
                             Text("\(number(g.wearPercent, 1))%")
                                 .font(.caption.bold())
                                 .foregroundStyle(g.wearPercent >= 90 || g.servicePending ? Color.orange : Color.mint)
@@ -1882,7 +2070,7 @@ struct Dashboard: View {
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Label("Loan prepayment · 0.37 PREVIEW", systemImage: "banknote.fill").font(.headline)
+                Label("Loan prepayment · 0.38 PREVIEW", systemImage: "banknote.fill").font(.headline)
                 Spacer()
                 Text("\(g.vehicle.rawValue) (\(g.activeFinancing.rawValue)) · \(Season.monthName(g.monthIndex + 1)) W\(g.week) \(Game.days[g.day].prefix(3))")
                     .font(.caption).foregroundStyle(.secondary)
@@ -2021,7 +2209,7 @@ struct Dashboard: View {
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Label(isRental ? "Car market · End rental & buy (0.37 PREVIEW)" : "Car market · Upgrade (0.37 PREVIEW)", systemImage: "car.2.fill").font(.headline)
+                Label(isRental ? "Car market · End rental & buy (0.38 PREVIEW)" : "Car market · Upgrade (0.38 PREVIEW)", systemImage: "car.2.fill").font(.headline)
                 Spacer()
                 Text("\(g.vehicle.rawValue) (\(g.activeFinancing.rawValue)) · \(Season.monthName(g.monthIndex + 1)) W\(g.week) \(Game.days[g.day].prefix(3))")
                     .font(.caption).foregroundStyle(.secondary)
@@ -2178,7 +2366,7 @@ struct Dashboard: View {
                 Color.black.opacity(0.68).ignoresSafeArea()
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Label("Active game found · 0.37 PREVIEW", systemImage: "arrow.clockwise.circle.fill")
+                        Label("Active game found · 0.38 PREVIEW", systemImage: "arrow.clockwise.circle.fill")
                             .font(.headline).foregroundStyle(gold)
                         Spacer()
                         Text(save.appVersion == ActiveGameSave.currentAppVersion
@@ -2382,14 +2570,18 @@ struct Dashboard: View {
         .monospacedDigit()
         .frame(minWidth: 940, idealWidth: 1180, minHeight: 640, idealHeight: 780)
         .background(windowBg)
+        .environment(\.uiMotionPolicy, motionPolicy)
         .sheet(isPresented: sheetPresented) {
-            switch ui.activeSheet {
-            case .finances: financesSheet
-            case .vehicle: vehicleSheet
-            case .carMarket: carMarketSheet
-            case .loanRepayment: loanRepaymentSheet
-            case .none: EmptyView()
+            Group {
+                switch ui.activeSheet {
+                case .finances: financesSheet
+                case .vehicle: vehicleSheet
+                case .carMarket: carMarketSheet
+                case .loanRepayment: loanRepaymentSheet
+                case .none: EmptyView()
+                }
             }
+            .environment(\.uiMotionPolicy, motionPolicy)
         }
         .alert("Overwrite active saved game?", isPresented: $ui.showNewGameConfirm) {
             Button("Cancel", role: .cancel) {}

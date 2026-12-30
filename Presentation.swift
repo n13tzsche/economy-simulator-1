@@ -1,9 +1,10 @@
 import Foundation
 
-// MARK: - Pure UI Presentation State & Read-Only Projections (v0.37 PREVIEW)
+// MARK: - Pure UI Presentation State & Read-Only Projections (v0.38 PREVIEW)
 // Strictly decoupled from engine state (Game), RNG, and persistence (ActiveGameSession).
-// Expanding sections, switching tabs, opening/closing detail sheets, or projecting map animation frames
-// never mutates Game, never draws RNG, and never triggers disk writes.
+// Expanding sections, switching tabs, opening/closing detail sheets, computing UI micro-animation
+// policy/feedback, or projecting map animation frames never mutates Game, never draws RNG,
+// and never triggers disk writes.
 
 enum ActiveSheet: String, CaseIterable, Equatable, Identifiable {
     case finances
@@ -51,6 +52,7 @@ struct DashboardPresentation: Equatable {
     var showNewGameConfirm: Bool = false
     var rankingLevel: Vehicle = .easy
     var rankingBoard: ScoreBoard = .current
+    var feedback: DashboardChangeFeedback = DashboardChangeFeedback()
 
     var isShowingFinances: Bool { activeSheet == .finances }
     var isShowingVehicle: Bool { activeSheet == .vehicle }
@@ -102,6 +104,7 @@ struct DashboardPresentation: Equatable {
         loanPrepayInput = ""
         showNewGameConfirm = false
         rankingBoard = .current
+        feedback.clearDirections()
     }
 
     mutating func syncForYearComplete(game: Game) {
@@ -111,6 +114,135 @@ struct DashboardPresentation: Equatable {
         rankingLevel = game.vehicle
         rankingBoard = .current
         financeTab = .months
+    }
+}
+
+// MARK: - Pure UI Micro-Animation Policy & Committed-Change Feedback (v0.38 PREVIEW — Presentation Only)
+// Strictly local, short, restrained UI transitions with zero global withAnimation, zero Task/timers,
+// zero idle animation loops, zero numeric interpolation, and zero motion under Reduce Motion or test mode.
+
+struct UIMotionPolicy: Equatable {
+    static let pressDurationSeconds: Double = 0.15
+    static let selectionDurationSeconds: Double = 0.18
+    static let disclosureDurationSeconds: Double = 0.22
+    static let stateTransitionDurationSeconds: Double = 0.22
+    static let meterDurationSeconds: Double = 0.26
+    static let highlightDurationSeconds: Double = 0.28
+    static let pressScaleDown: Double = 0.975
+    static let highlightMaxFillOpacity: Double = 0.13
+    static let highlightMaxStrokeOpacity: Double = 0.56
+    static let summaryHighlightMaxFillOpacity: Double = 0.08
+    static let summaryHighlightMaxStrokeOpacity: Double = 0.36
+    static let pulseEpsilon: Double = 0.001
+
+    let reduceMotion: Bool
+    let testMode: Bool
+
+    var allowsMotion: Bool { !reduceMotion && !testMode }
+
+    var effectivePressDuration: Double { allowsMotion ? Self.pressDurationSeconds : 0 }
+    var effectiveSelectionDuration: Double { allowsMotion ? Self.selectionDurationSeconds : 0 }
+    var effectiveDisclosureDuration: Double { allowsMotion ? Self.disclosureDurationSeconds : 0 }
+    var effectiveStateTransitionDuration: Double { allowsMotion ? Self.stateTransitionDurationSeconds : 0 }
+    var effectiveMeterDuration: Double { allowsMotion ? Self.meterDurationSeconds : 0 }
+    var effectiveHighlightDuration: Double { allowsMotion ? Self.highlightDurationSeconds : 0 }
+
+    func effectivePressScale(isPressed: Bool) -> Double {
+        (allowsMotion && isPressed) ? Self.pressScaleDown : 1.0
+    }
+
+    static func pulseEnvelope(at progress: Double) -> Double {
+        guard progress.isFinite else { return 0.0 }
+        let raw = abs(sin(Double.pi * progress))
+        return raw < pulseEpsilon ? 0.0 : min(1.0, raw)
+    }
+
+    static func normalizedMeterFraction(for value: Double) -> Double {
+        guard value.isFinite else { return 0.0 }
+        return min(1.0, max(0.0, value / 100.0))
+    }
+}
+
+enum MetricChangeDirection: String, Equatable {
+    case none
+    case positive
+    case negative
+}
+
+struct DashboardActionSnapshot: Equatable {
+    let cashGrosz: Int
+    let rating: Double
+    let dailySummaryCount: Int
+    let latestDailyRides: Int
+    let latestDailyNetGrosz: Int
+
+    init(
+        cashGrosz: Int,
+        rating: Double,
+        dailySummaryCount: Int,
+        latestDailyRides: Int,
+        latestDailyNetGrosz: Int
+    ) {
+        self.cashGrosz = cashGrosz
+        self.rating = rating
+        self.dailySummaryCount = dailySummaryCount
+        self.latestDailyRides = latestDailyRides
+        self.latestDailyNetGrosz = latestDailyNetGrosz
+    }
+
+    init(game: Game) {
+        let summaries = game.dailySummaries
+        let latest = summaries.last
+        self.cashGrosz = game.disposableBalanceGrosz
+        self.rating = game.rating
+        self.dailySummaryCount = summaries.count
+        self.latestDailyRides = latest?.rides ?? 0
+        self.latestDailyNetGrosz = latest?.netGrosz ?? 0
+    }
+}
+
+struct DashboardChangeFeedback: Equatable {
+    private(set) var cashPulseCount: Int = 0
+    private(set) var cashDirection: MetricChangeDirection = .none
+    private(set) var ratingPulseCount: Int = 0
+    private(set) var ratingDirection: MetricChangeDirection = .none
+    private(set) var dailySummaryPulseCount: Int = 0
+    private(set) var dailySummaryActive: Bool = false
+
+    mutating func recordCommittedChange(
+        from before: DashboardActionSnapshot,
+        to after: DashboardActionSnapshot,
+        allowsMotion: Bool
+    ) {
+        guard allowsMotion else {
+            clearDirections()
+            return
+        }
+
+        if after.cashGrosz != before.cashGrosz {
+            cashDirection = after.cashGrosz > before.cashGrosz ? .positive : .negative
+            cashPulseCount += 1
+        }
+
+        if abs(after.rating - before.rating) > 1e-9 {
+            ratingDirection = after.rating > before.rating ? .positive : .negative
+            ratingPulseCount += 1
+        }
+
+        let summaryChanged =
+            after.dailySummaryCount != before.dailySummaryCount ||
+            after.latestDailyRides != before.latestDailyRides ||
+            after.latestDailyNetGrosz != before.latestDailyNetGrosz
+        if summaryChanged {
+            dailySummaryActive = true
+            dailySummaryPulseCount += 1
+        }
+    }
+
+    mutating func clearDirections() {
+        cashDirection = .none
+        ratingDirection = .none
+        dailySummaryActive = false
     }
 }
 
@@ -208,6 +340,14 @@ enum DashboardProjection {
         return alerts
     }
 
+    static func ridesVisualPhase(for game: Game) -> String {
+        if game.done { return "done" }
+        if let s = game.shift { return "shift-\(s.name)-\(game.week)-\(game.day)" }
+        if game.isServiceToday { return "service-\(game.week)-\(game.day)" }
+        if let s = game.plan[game.day].shift { return "ready-\(s.name)-\(game.week)-\(game.day)" }
+        return "off-\(game.week)-\(game.day)"
+    }
+
     static func carBlockMessage(_ block: CarUpgradeBlock) -> String {
         switch block {
         case .notAnnual:
@@ -217,13 +357,13 @@ enum DashboardProjection {
         case .loanLocked:
             return "Active vehicle loan must be paid off first. Once loan balance reaches 0.00 PLN, active financing becomes Owned and standard owned-car rules apply."
         case .alreadyTopClass:
-            return "You already own the top class (Toyota Camry · Premium 110%). Downgrades and re-buying are disabled in 0.37."
+            return "You already own the top class (Toyota Camry · Premium 110%). Downgrades and re-buying are disabled in 0.38."
         case .servicePending:
             return "Mandatory Service Day is pending. Complete the service first — buying or selling a car cannot skip a pending service."
         case .notMonthStart:
             return "Car market actions are only available on the first day of a game month before starting a shift or closing the day."
         case .invalidTarget:
-            return "Only upgrades to a strictly higher owned car class are allowed in 0.37."
+            return "Only upgrades to a strictly higher owned car class are allowed in 0.38."
         case .insufficientFunds(let shortfall):
             return String(format: "Insufficient cash — need %.2f PLN more (no debt allowed).", Double(shortfall) / 100.0)
         }

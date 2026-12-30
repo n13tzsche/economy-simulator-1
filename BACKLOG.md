@@ -1,5 +1,5 @@
 # Economy Simulator #1 — backlog
-Stan: 30.12.2026 — etap **v0.37 PREVIEW** (chillowa animacja 2D mapy w panelu Map) wdrożony lokalnie do odbioru L0 (poprzedni etap **v0.36 PREVIEW** zaakceptowany przez L0 po niezależnym odbiorze). Pozostałe iteracje pozostają otwarte. Szczegóły kolejnych parametrów wymagają decyzji L0 przed wdrożeniem.
+Stan: 30.12.2026 — etap **v0.38 PREVIEW** (spokojne, dopracowane mikroanimacje interfejsu) zaakceptowany przez L0 po niezależnym odbiorze (pełny zestaw testów, 36 sparowanych lat, 432 wznowienia starszych zapisów, zero różnic ekonomicznych, poprawne uruchomienia GUI). Pozostałe iteracje pozostają otwarte. Szczegóły kolejnych parametrów wymagają decyzji L0 przed wdrożeniem.
 
 ## Zasada architektoniczna L0 (utrwalona od v0.34)
 - Poziom trudności (`Easy` / `Medium` / `Hard`) określa **wyłącznie start** (auto początkowe, formę finansowania początkowego oraz historyczną, niezmienną etykietę kategorii rankingu).
@@ -43,13 +43,17 @@ Stan: 30.12.2026 — etap **v0.37 PREVIEW** (chillowa animacja 2D mapy w panelu 
 - [x] Krytyczne ostrzeżenia, obowiązkowy Service Day, `servicePending`, wysokie zużycie oraz gotowość akcji na 1. dniu miesiąca (`Buy car · Ready`, `Change car · Ready`, `Repay loan · Ready`) zawsze widoczne na głównym ekranie nawet przy zwiniętych szczegółach.
 - [x] Pełny parytet ekonomiczny, walidacyjny, RNG i zapisu z 0.34–0.35 (bez zmian w `Weather.swift` i `Model.swift`, bez nowych parametrów ekonomicznych i bez animacji), bezstratny odczyt aktywnych zapisów `0.35` w `0.36` bez migracji schematu (`schemaVersion = 1`), wspólny ranking `0.34–0.36` przy zachowaniu archiwalnych tablic i wcześniejszych paczek oraz osobna podpisana paczka `Taxi 0.36 PREVIEW.app`.
 
-## v0.37 — chillowa animacja 2D mapy (WDROŻONY w 0.37 PREVIEW do odbioru L0)
+## v0.37 — chillowa animacja 2D mapy (ZAAKCEPTOWANY przez L0)
 - [x] Zastąpienie pustego schematu w istniejącym dużym panelu **Map** własną, stylizowaną mapą miasta 2D w czystym SwiftUI (`Canvas` / `Path`, bez zewnętrznych API/map/GPS, sieci, dźwięku i zależności): czytelne ulice, małe bryły budynków, zieleń, spokojna paleta z cieplejszymi akcentami światła oraz subtelnie poruszający się samochodzik po fikcyjnej zamkniętej pętli podczas istniejącej 15-sekundowej prezentacji **Simulate week**, z atrakcyjnym statycznym tłem w stanie idle (zaparkowane auto) oraz czytelnym licznikiem 15 s i przyciskiem **Skip** bez zasłaniania Rides, kalendarza i ostrzeżeń.
 - [x] Czysta warstwa projekcji czasu prezentacji (`MapAnimationProjection`, `MapAnimationClock`, `MapCityLayout` w `Presentation.swift`, `StylizedCityMapCanvas` w `Taxi.swift`) sprzężona z monotonicznym tokenem `WeekSimulation` i ograniczoną częstotliwością `TimelineView` wyłącznie w aktywnym widocznym panelu; pełna obsługa Reduce Motion (statyczna scena i żywy licznik), resize, zamknięcia okna, Skip/cancel/restartu, cooldownu, końca roku i trybu testowego 0 s przy zerowej mutacji `Game`, zerowym poborze RNG i zerowych zapisach w trakcie ticków animacji.
 - [x] Zerowe zmiany w `Model.swift` i `Weather.swift`, minimalne zmiany wersji w `Results.swift`, zgodność aktywnych zapisów `0.35`/`0.36`/`0.37` bez migracji (`schemaVersion = 1`), wspólny ranking ekonomiczny `0.34–0.37` z nietkniętymi tablicami archiwalnymi oraz osobna podpisana paczka `Taxi 0.37 PREVIEW.app` (`local.tomasz.taxi.preview.v037`).
 
+## v0.38 — spokojne, dopracowane mikroanimacje interfejsu (ZAAKCEPTOWANY przez L0)
+- [x] Trzecia mała iteracja wyłącznie UX (bez przeprojektowania układu, nowych paneli i mechanik): wyraźna, stonowana reakcja na wciśnięcie głównych przycisków i kart ofert bez zmiany obszaru kliknięcia i dostępności, płynne rozwinięcie/zwinięcie sekcji **Living** z obrotem strzałki, łagodne lokalne przejścia stanu **Rides**/ofert i wyboru w **Weekly Calendar**, płynne przejście pasków **Energy** i **Long-term fatigue** (`CalmMeterBar`) oraz krótkie, dyskretne podkreślenie zmiany gotówki, reputacji i dziennego podsumowania wyłącznie po realnej zatwierdzonej mutacji (`MetricPulseHighlight` z beztimerową obwiednią `UIMotionPolicy.pulseEnvelope`).
+- [x] Wszystkie liczby, statusy, stany przycisków i ostrzeżenia pozostają natychmiast prawdziwe (zero animowania wartości liczbowych); czasy krótkie i stonowane (`0.15–0.28 s`), wyłącznie lokalne animacje bez globalnego `withAnimation`, bez nowych `Task`/timerów, bez efektów ciągłych w idle i bez blokowania klawiatury/wejścia. Przy Reduce Motion i `--test-mode` brak dodatkowego ruchu i opóźnień; istniejąca mapa v0.37 oraz 15 s **Simulate week**, **Skip**, cancel, cooldown i 0 s test-mode pozostają bez zmian.
+- [x] Pełny parytet ekonomiczny z 0.37 (`Model.swift` i `Weather.swift` bez zmian, `79` parametrów ekonomicznych nietkniętych), zgodność aktywnych zapisów `0.35`/`0.36`/`0.37`/`0.38` bez migracji (`schemaVersion = 1`), wspólny ranking `0.34–0.38` z nietkniętymi tablicami archiwalnymi oraz osobna podpisana paczka `Taxi 0.38 PREVIEW.app` (`local.tomasz.taxi.preview.v038`).
+
 ## Późniejsze kroki
-- [ ] Ewentualne kolejne animacje interfejsu (poza zakresem 0.37, do odrębnej decyzji L0).
 - [ ] Rozwój floty i korporacji (wynajem + prowizja docelowo ok. 110–120% raty kredytu przy reprezentatywnej liczbie dni pracy).
 - [ ] Wieloletnia kariera i inwestycje; wiele sensownych ścieżek rozwoju.
 

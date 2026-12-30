@@ -1,4 +1,4 @@
-# Rejestr zmiennych • Taxi 0.37
+# Rejestr zmiennych • Taxi 0.38
 
 Jeden wiersz oznacza pole, profil albo regułę, także wpisaną wprost w funkcję. Typ przy funkcji oznacza wynik lub typ zmienianego stanu. Nazwy argumentów po init wskazują wejścia. Parametry obejmują fikcyjne ustawienia gry i syntetyczne rozkłady. Jedynymi pomiarami są wagi IMGW. RNG opisuje mechanizm losowania. Wartości po ukośniku dla Shift oznaczają rano / wieczór. Zakresy obustronnie domknięte poza zapisem ..<. Div oznacza dzielenie całkowite. Punkty energii i zmęczenia mają zakres 0…100.
 
@@ -224,7 +224,7 @@ Parametry fikcyjne. Rozliczenie przy zamknięciu każdego dnia, także wolnego. 
 | Results.swift | `Summary.endEnergyPercent` | POCHODNA | `Double` | pkt | bieżąca energia na moment zestawienia |
 | Results.swift | `Summary.minimumEnergyPercent` | POCHODNA | `Double` | pkt | minimum z bieżącej energii i endEnergy zmian okresu |
 | Results.swift | `Summary.endFatigue` | POCHODNA | `Double` | pkt | bieżące zmęczenie na moment zestawienia |
-| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.37 dla roku (parytet modelu 0.34–0.37), 0.24 w kontroli 28 dni |
+| Results.swift | `Result.version` | SYSTEMOWE | `String` | wersja | 0.38 dla roku (parytet modelu 0.34–0.38), 0.24 w kontroli 28 dni |
 | Results.swift | `Result.weeklyLifestyles` | STAN | `[Lifestyle]?` | tygodnie | kopia Game.lifestyles po zakończeniu roku, nil dla starszych zapisów |
 | Results.swift | `Result.shifts` | STAN | `[ShiftTrace]` | zmiany | Game.traces |
 | Results.swift | `Result.forecast` | STAN | `[Weather]` | dni | Game.forecast |
@@ -310,19 +310,19 @@ Zakresy są fikcyjne. Wspólny algorytm SplitMix64 korzysta z osobnego stanu dla
 
 | Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
 |---|---|---|---|---|---|
-| Results.swift | `ScoreBoard` | SYSTEMOWE | `String` | tablica | `current` (`"0.34–0.37"`), `v033` (`"0.33"`), `v032` (`"0.32"`), `v031` (`"0.31"`), `v030` (`"0.30"`), `v029` (`"0.29"`), `v028` (`"0.28"`) i `legacy` (`"0.25–0.26"`), rozdziela rankingi po zmianach zasad bez mieszania wyników |
-| Results.swift | `ScoreBoard.versions` | SYSTEMOWE | `Set<String>` | wersje | `current`: `{"0.34", "0.35", "0.36", "0.37"}`, `v033`: `{"0.33"}`, `v032`: `{"0.32"}`, `v031`: `{"0.31"}`, `v030`: `{"0.30"}`, `v029`: `{"0.29"}`, `v028`: `{"0.28"}`, `legacy`: `{"0.25", "0.26"}` |
+| Results.swift | `ScoreBoard` | SYSTEMOWE | `String` | tablica | `current` (`"0.34–0.38"`), `v033` (`"0.33"`), `v032` (`"0.32"`), `v031` (`"0.31"`), `v030` (`"0.30"`), `v029` (`"0.29"`), `v028` (`"0.28"`) i `legacy` (`"0.25–0.26"`), rozdziela rankingi po zmianach zasad bez mieszania wyników |
+| Results.swift | `ScoreBoard.versions` | SYSTEMOWE | `Set<String>` | wersje | `current`: `{"0.34", "0.35", "0.36", "0.37", "0.38"}`, `v033`: `{"0.33"}`, `v032`: `{"0.32"}`, `v031`: `{"0.31"}`, `v030`: `{"0.30"}`, `v029`: `{"0.29"}`, `v028`: `{"0.28"}`, `legacy`: `{"0.25", "0.26"}` |
 | Results.swift | `Score.id` | SYSTEMOWE | `UUID` | klucz | Result.id, jeden wpis na grę, przy remisie rosnący tekst UUID |
 | Results.swift | `Score.level` | STAN | `Vehicle` | klasa | Startowy poziom trudności `Result.vehicle`, oddzielne listy Easy, Medium, Hard (niezmienny po zakupie auta ani spłacie kredytu) |
-| Results.swift | `Score.board` | STAN | `ScoreBoard` | tablica | tablica rankingu przypisana do wersji wyniku (`current` dla 0.34–0.37, `v033` dla 0.33, `v032` dla 0.32, `v031` dla 0.31, `v030` dla 0.30, `v029` dla 0.29, `v028` dla 0.28, `legacy` dla 0.25–0.26) |
+| Results.swift | `Score.board` | STAN | `ScoreBoard` | tablica | tablica rankingu przypisana do wersji wyniku (`current` dla 0.34–0.38, `v033` dla 0.33, `v032` dla 0.32, `v031` dla 0.31, `v030` dla 0.30, `v029` dla 0.29, `v028` dla 0.28, `legacy` dla 0.25–0.26) |
 | Results.swift | `Score.date` | STAN | `Date` | czas | Result.completedAt, w interfejsie data lokalna |
 | Results.swift | `Score.balance` | POCHODNA | `Int` | gr | `Result.year.living.disposableBalanceGrosz` po wszystkich przepływach gotówkowych (bez wartości auta i bez salda długu), również ujemne |
-| Results.swift | `Score.ownedCarValueGrosz` | STAN | `Int?` | gr | Oddzielna wycena posiadanego auta bez długu: w 0.33–0.37 dla `activeFinancing == .owned` (dynamiczna), w 0.32 dla Easy (dynamiczna), w 0.31 dla Easy (stałe 80%), 0 dla najmu/kredytu, `nil` dla 0.30 i starszych; nie wpływa na sortowanie rankingu |
-| Results.swift | `Score.activeCarModel` | STAN | `CarModel?` | model | Końcowy aktywny model auta w 0.37, 0.36, 0.35, 0.34, 0.33, 0.32 i 0.31 (`nil` dla tablic 0.30 i starszych) |
-| Results.swift | `Score.activeFinancing` | STAN | `VehicleFinancing?` | forma | Końcowa forma finansowania/posiadania w 0.37, 0.36, 0.35, 0.34 i 0.33 (`Owned`/`Rental`/`Loan`); `nil` dla tablic 0.32 i starszych |
-| Results.swift | `Score.loanBalanceGrosz` | STAN | `Int?` | gr | Końcowe saldo zadłużenia kredytu w 0.34–0.37 (`≥ 0`; `nil` dla tablic 0.33 i starszych); nie wpływa na sortowanie rankingu |
-| Results.swift | `Score.netCarValueGrosz` | STAN | `Int?` | gr | Końcowa wartość auta netto (`carMarketValueGrosz − loanBalanceGrosz`, może być ujemna) w 0.34–0.37 (`nil` dla tablic 0.33 i starszych); nie wpływa na sortowanie rankingu |
-| Results.swift | `Score.currentVersions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.34", "0.35", "0.36", "0.37"}`, zestaw wersji bieżącego rankingu z pełnym parytetem modelu 0.34–0.37 |
+| Results.swift | `Score.ownedCarValueGrosz` | STAN | `Int?` | gr | Oddzielna wycena posiadanego auta bez długu: w 0.33–0.38 dla `activeFinancing == .owned` (dynamiczna), w 0.32 dla Easy (dynamiczna), w 0.31 dla Easy (stałe 80%), 0 dla najmu/kredytu, `nil` dla 0.30 i starszych; nie wpływa na sortowanie rankingu |
+| Results.swift | `Score.activeCarModel` | STAN | `CarModel?` | model | Końcowy aktywny model auta w 0.38, 0.37, 0.36, 0.35, 0.34, 0.33, 0.32 i 0.31 (`nil` dla tablic 0.30 i starszych) |
+| Results.swift | `Score.activeFinancing` | STAN | `VehicleFinancing?` | forma | Końcowa forma finansowania/posiadania w 0.38, 0.37, 0.36, 0.35, 0.34 i 0.33 (`Owned`/`Rental`/`Loan`); `nil` dla tablic 0.32 i starszych |
+| Results.swift | `Score.loanBalanceGrosz` | STAN | `Int?` | gr | Końcowe saldo zadłużenia kredytu w 0.34–0.38 (`≥ 0`; `nil` dla tablic 0.33 i starszych); nie wpływa na sortowanie rankingu |
+| Results.swift | `Score.netCarValueGrosz` | STAN | `Int?` | gr | Końcowa wartość auta netto (`carMarketValueGrosz − loanBalanceGrosz`, może być ujemna) w 0.34–0.38 (`nil` dla tablic 0.33 i starszych); nie wpływa na sortowanie rankingu |
+| Results.swift | `Score.currentVersions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.34", "0.35", "0.36", "0.37", "0.38"}`, zestaw wersji bieżącego rankingu z pełnym parytetem modelu 0.34–0.38 |
 | Results.swift | `Score.v033Versions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.33"}`, zestaw wersji rankingu 0.33 z wykupem najmu Medium (bez spłaty kredytu) |
 | Results.swift | `Score.v032Versions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.32"}`, zestaw wersji rankingu 0.32 z dynamiczną wyceną pojazdu (bez przejścia najem→własność) |
 | Results.swift | `Score.v031Versions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.31"}`, zestaw wersji rankingu 0.31 ze stałą wyceną odsprzedaży 80% |
@@ -330,7 +330,7 @@ Zakresy są fikcyjne. Wspólny algorytm SplitMix64 korzysta z osobnego stanu dla
 | Results.swift | `Score.v029Versions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.29"}`, zestaw wersji rankingu 0.29 z przebiegiem, zużyciem i obowiązkowym serwisem bez reputacji |
 | Results.swift | `Score.v028Versions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.28"}`, zestaw wersji rankingu 0.28 z ubezpieczeniem i 12% podatkiem bez serwisu i reputacji |
 | Results.swift | `Score.legacyVersions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.25", "0.26"}`, zestaw wersji archiwalnego rankingu bez ubezpieczenia, serwisu, podatku i reputacji |
-| Results.swift | `Score.init(_:)` | POCHODNA | `Score?` | wpis | Pełny rok `0.34`/`0.35`/`0.36`/`0.37` (chronologiczny replay salda kredytu, nadpłat, rat z limitem `min(saldo, rata)`, przejścia `.loan→.owned` i `.rental→.owned`, rynku aut per `activeFinancing`, wartości auta netto, odometrów, serwisów, oceny, podatków i salda), `0.33`, `0.32`, `0.31`, `0.30`, `0.29`, `0.28` albo archiwalny `0.25`/`0.26`. Inaczej nil |
+| Results.swift | `Score.init(_:)` | POCHODNA | `Score?` | wpis | Pełny rok `0.34`/`0.35`/`0.36`/`0.37`/`0.38` (chronologiczny replay salda kredytu, nadpłat, rat z limitem `min(saldo, rata)`, przejścia `.loan→.owned` i `.rental→.owned`, rynku aut per `activeFinancing`, wartości auta netto, odometrów, serwisów, oceny, podatków i salda), `0.33`, `0.32`, `0.31`, `0.30`, `0.29`, `0.28` albo archiwalny `0.25`/`0.26`. Inaczej nil |
 | Results.swift | `Score.load(in:board:)` | POCHODNA | `[Score]` | wpisy | Po zapisie odczyt lokalnych JSON wg nazwy pliku (opcjonalny filtr tablicy), pierwszy poprawny wpis UUID, saldo malejąco, remis wg id |
 | Results.swift | `Score.top(_:for:board:)` | PARAMETR | `[Score]` | wpisy | Pierwsze 10 wyników wybranej klasy i tablicy (`current` domyślnie, `v033`, `v032`, `v031`, `v030`, `v029`, `v028` lub `legacy`) po sortowaniu |
 
@@ -634,8 +634,8 @@ Realizacja odłożonego v0.27 w wersji **0.35 PREVIEW** przy zachowaniu 100% par
 | Results.swift | `GameSnapshot.activeShift` | STAN | `Choice?` | zmiana | identyfikator otwartej zmiany (`Morning` / `Evening` / `nil`), walidowany względem `plan[day]` |
 | Results.swift | `GameSnapshot.seed` | ROZKŁAD / RNG | `String` | ziarno | dokładny zapis dziesiętny ASCII 64-bitowego `Game.seed: UInt64` bez ryzyka utraty precyzji liczb > 2⁵³ w JSON |
 | Results.swift | `ActiveGameSave.currentSchemaVersion` | PARAMETR | `Int` | wersja | `1` → bieżąca obsługiwana wersja schematu aktywnego zapisu |
-| Results.swift | `ActiveGameSave.currentAppVersion` | SYSTEMOWE | `String` | wersja | `"0.37"` → znacznik wersji aplikacji zapisującej aktywną rozgrywkę |
-| Results.swift | `ActiveGameSave.supportedAppVersions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.35", "0.36", "0.37"}` → zbiór akceptowanych wersji aplikacji w aktywnym zapisie (bez migracji schematu `schemaVersion = 1`) |
+| Results.swift | `ActiveGameSave.currentAppVersion` | SYSTEMOWE | `String` | wersja | `"0.38"` → znacznik wersji aplikacji zapisującej aktywną rozgrywkę |
+| Results.swift | `ActiveGameSave.supportedAppVersions` | SYSTEMOWE | `Set<String>` | wersje | `{"0.35", "0.36", "0.37", "0.38"}` → zbiór akceptowanych wersji aplikacji w aktywnym zapisie (bez migracji schematu `schemaVersion = 1`) |
 | Results.swift | `ActiveGameSave.schemaVersion` | STAN | `Int` | wersja | zapisany numer wersji schematu aktywnego zapisu |
 | Results.swift | `ActiveGameSave.appVersion` | STAN | `String` | wersja | zapisany numer wersji aplikacji aktywnego zapisu |
 | Results.swift | `ActiveGameSave.savedAt` | STAN | `Date` | czas | lokalny znacznik czasu ostatniego atomowego autozapisu |
@@ -691,7 +691,7 @@ Realizacja odłożonego v0.27 w wersji **0.35 PREVIEW** przy zachowaniu 100% par
 
 ## Prezentacja UI
 
-Czysto prezentacyjna warstwa interfejsu wydzielona w **v0.36 PREVIEW** i rozszerzona o stylizowaną animację 2D mapy w **v0.37 PREVIEW** (`Presentation.swift` i stan/widok w `Taxi.swift`). Żadna z pozycji tej sekcji **nie jest parametrem ani stanem ekonomicznym**: przełączanie sekcji, zmiana zakładek, otwieranie/zamykanie arkuszy ani projekcja i renderowanie klatek mapy 2D nigdy nie mutuje `Game`, nie pobiera RNG, nie zmienia walidacji akcji, nie uruchamia symulacji i nie wyzwala zapisu na dysk.
+Czysto prezentacyjna warstwa interfejsu wydzielona w **v0.36 PREVIEW**, rozszerzona o stylizowaną animację 2D mapy w **v0.37 PREVIEW** oraz o spokojne, lokalne mikroanimacje interfejsu w **v0.38 PREVIEW** (`Presentation.swift` i stan/widok w `Taxi.swift`). Żadna z pozycji tej sekcji **nie jest parametrem ani stanem ekonomicznym**: przełączanie sekcji, zmiana zakładek, otwieranie/zamykanie arkuszy, projekcja klatek mapy 2D ani polityka i obwiednie mikroanimacji nigdy nie mutują `Game`, nie pobierają RNG, nie zmieniają walidacji akcji, nie uruchamiają symulacji i nie wyzwalają zapisu na dysk.
 
 | Plik | Nazwa | Rodzaj | Typ | Jednostka | Wartość, moment i wpływ |
 |---|---|---|---|---|---|
@@ -706,7 +706,8 @@ Czysto prezentacyjna warstwa interfejsu wydzielona w **v0.36 PREVIEW** i rozszer
 | Presentation.swift | `DashboardPresentation.loanPrepayInput` | PREZENTACJA | `String` | UI | tekst kwoty wpisany w polu arkusza `Loan prepayment` przed jawnym potwierdzeniem |
 | Presentation.swift | `DashboardPresentation.showNewGameConfirm` | PREZENTACJA | `Bool` | UI | stan okna jawnego potwierdzenia nadpisania aktywnej rozgrywki przed rozpoczęciem nowej gry |
 | Presentation.swift | `DashboardPresentation.rankingLevel` | PREZENTACJA | `Vehicle` | UI | filtr klasy trudności w widoku `Local top 10` po zakończeniu roku |
-| Presentation.swift | `DashboardPresentation.rankingBoard` | PREZENTACJA | `ScoreBoard` | UI | filtr tablicy zasad (`0.34–0.37` i historyczne) w widoku `Local top 10` |
+| Presentation.swift | `DashboardPresentation.rankingBoard` | PREZENTACJA | `ScoreBoard` | UI | filtr tablicy zasad (`0.34–0.38` i historyczne) w widoku `Local top 10` |
+| Presentation.swift | `DashboardPresentation.feedback` | PREZENTACJA | `DashboardChangeFeedback` | UI | nietrwały stan krótkich podświetleń zmian gotówki, reputacji i dziennego podsumowania po zatwierdzonej mutacji |
 | Presentation.swift | `DashboardProjection.rideEnergyCost(ride:shift:)` | PREZENTACJA | `Double` | pkt | odczytowy szacunek zużycia energii dla pojedynczej oferty kursu z istniejących reguł zmiany (`Shift.fatigue × ride.time / Rules.limit`) |
 | Presentation.swift | `DashboardProjection.rideDirectCostGrosz(ride:)` | PREZENTACJA | `Int` | gr | odczytowa suma kosztów bezpośrednich oferty (`ride.fuel + ride.fee`) do wyświetlenia na karcie kursu |
 | Presentation.swift | `DashboardProjection.rideNetGrosz(ride:)` | PREZENTACJA | `Int` | gr | odczytowy wynik netto oferty (`ride.fare − ride.fuel − ride.fee`) do podpowiedzi kursu |
@@ -746,11 +747,45 @@ Czysto prezentacyjna warstwa interfejsu wydzielona w **v0.36 PREVIEW** i rozszer
 | Taxi.swift | `Dashboard.mapClock` | PREZENTACJA | `MapAnimationClock` | zegar | nietrwały zegar prezentacji animacji mapy w `Dashboard`, zawsze zerowany przy zakończeniu/anulowaniu/restarcie/zamknięciu |
 | Taxi.swift | `Dashboard.reduceMotion` | PREZENTACJA | `Bool` | dostępność | połączenie systemowego `@Environment(\.accessibilityReduceMotion)` z `AppConfig.reduceMotionOverride` wyłączające `TimelineView` i ruch auta |
 | Taxi.swift | `StylizedCityMapCanvas` | PREZENTACJA | `View` | mapa 2D | czysto prezentacyjny widok SwiftUI `Canvas` renderujący stylizowaną mapę 2D wyłącznie z `MapSceneFrame` w granicach panelu `Map` |
+| Presentation.swift | `UIMotionPolicy` | PREZENTACJA | `struct` | polityka | czysta polityka mikroanimacji UI (`0,15–0,28 s`) wyłączająca ruch i opóźnienia przy Reduce Motion oraz `--test-mode` |
+| Presentation.swift | `UIMotionPolicy.pressDurationSeconds` | PREZENTACJA | `Double` | s | `0,15` → czas reakcji na wciśnięcie głównych przycisków i kart ofert (0 przy Reduce Motion / test-mode) |
+| Presentation.swift | `UIMotionPolicy.selectionDurationSeconds` | PREZENTACJA | `Double` | s | `0,18` → czas przejścia stanu wyboru w kalendarzu, kartach ofert i selektorach klas/poziomów |
+| Presentation.swift | `UIMotionPolicy.disclosureDurationSeconds` | PREZENTACJA | `Double` | s | `0,22` → czas płynnego rozwinięcia/zwinięcia sekcji `Living` oraz obrotu strzałki |
+| Presentation.swift | `UIMotionPolicy.stateTransitionDurationSeconds` | PREZENTACJA | `Double` | s | `0,22` → czas lokalnego przejścia faz panelu `Rides` (przed zmianą / aktywna zmiana / Service Day / Day off) |
+| Presentation.swift | `UIMotionPolicy.meterDurationSeconds` | PREZENTACJA | `Double` | s | `0,26` → czas łagodnego przejścia wypełnienia pasków energii, zmęczenia i zużycia (liczby zawsze natychmiast prawdziwe) |
+| Presentation.swift | `UIMotionPolicy.highlightDurationSeconds` | PREZENTACJA | `Double` | s | `0,28` → czas dyskretnego podkreślenia zmiany gotówki, reputacji i dziennego podsumowania po zatwierdzonej mutacji |
+| Presentation.swift | `UIMotionPolicy.pressScaleDown` | PREZENTACJA | `Double` | skala | `0,975` → subtelne wciśnięcie wizualne przycisków bez zmiany obszaru kliknięcia (`1,0` przy Reduce Motion / test-mode) |
+| Presentation.swift | `UIMotionPolicy.highlightMaxFillOpacity` | PREZENTACJA | `Double` | krycie | `0,13` → maksymalne dyskretne podświetlenie tła karty gotówki i odznaki reputacji w szczycie obwiedni |
+| Presentation.swift | `UIMotionPolicy.highlightMaxStrokeOpacity` | PREZENTACJA | `Double` | krycie | `0,56` → maksymalne krycie obramowania podkreślenia zmiany gotówki i reputacji w szczycie obwiedni |
+| Presentation.swift | `UIMotionPolicy.summaryHighlightMaxFillOpacity` | PREZENTACJA | `Double` | krycie | `0,08` → maksymalne dyskretne podświetlenie tła panelu `Daily Summary` po zatwierdzonej aktualizacji |
+| Presentation.swift | `UIMotionPolicy.summaryHighlightMaxStrokeOpacity` | PREZENTACJA | `Double` | krycie | `0,36` → maksymalne krycie obramowania panelu `Daily Summary` po zatwierdzonej aktualizacji |
+| Presentation.swift | `UIMotionPolicy.pulseEpsilon` | PREZENTACJA | `Double` | próg | `0,001` → próg wyzerowania obwiedni `pulseEnvelope` gwarantujący dokładne `0,0` w stanie spoczynku |
+| Presentation.swift | `UIMotionPolicy.allowsMotion` | PREZENTACJA | `Bool` | dostępność | `!reduceMotion && !testMode` → jedyna bramka zezwalająca na mikroanimacje interfejsu |
+| Presentation.swift | `UIMotionPolicy.effectivePressScale(isPressed:)` | PREZENTACJA | `Double` | skala | zwraca `0,975` wyłącznie gdy `allowsMotion && isPressed`, inaczej `1,0` |
+| Presentation.swift | `UIMotionPolicy.pulseEnvelope(at:)` | PREZENTACJA | `Double` | obwiednia | deterministyczna, beztimerowa obwiednia `abs(sin(π × progress))` w zakresie `0…1` (`0,0` dla każdej liczby całkowitej i `NaN`/`±Inf`, szczyt `1,0` w połowie kroku) |
+| Presentation.swift | `UIMotionPolicy.normalizedMeterFraction(for:)` | PREZENTACJA | `Double` | ułamek | bezpieczne rzutowanie wartości `0…100` paska na `0…1` z obsługą `NaN`/`±Inf` i wartości poza zakresem |
+| Presentation.swift | `MetricChangeDirection` | PREZENTACJA | `enum` | kierunek | kierunek zmiany metryki dla dyskretnego akcentu: `none`, `positive`, `negative` |
+| Presentation.swift | `DashboardActionSnapshot` | PREZENTACJA | `struct` | zrzut | odczytowy zrzut gotówki, reputacji i dziennego podsumowania przed i po zatwierdzonej mutacji sesji (bez mutacji `Game`, bez RNG) |
+| Presentation.swift | `DashboardChangeFeedback` | PREZENTACJA | `struct` | stan UI | nietrwały licznik monotonicznych impulsów zmian po zatwierdzonych mutacjach (zero `Task`/timerów, zero impulsów przy klikach zablokowanych i czystym UI) |
+| Presentation.swift | `DashboardChangeFeedback.cashPulseCount` | PREZENTACJA | `Int` | token | monotoniczny licznik realnych zatwierdzonych zmian gotówki napędzający lokalny `MetricPulseHighlight` |
+| Presentation.swift | `DashboardChangeFeedback.cashDirection` | PREZENTACJA | `MetricChangeDirection` | kierunek | kierunek ostatniej zatwierdzonej zmiany gotówki (`positive` / `negative` / `none`) |
+| Presentation.swift | `DashboardChangeFeedback.ratingPulseCount` | PREZENTACJA | `Int` | token | monotoniczny licznik realnych zatwierdzonych zmian reputacji kierowcy |
+| Presentation.swift | `DashboardChangeFeedback.ratingDirection` | PREZENTACJA | `MetricChangeDirection` | kierunek | kierunek ostatniej zatwierdzonej zmiany reputacji (`positive` / `negative` / `none`) |
+| Presentation.swift | `DashboardChangeFeedback.dailySummaryPulseCount` | PREZENTACJA | `Int` | token | monotoniczny licznik realnych zatwierdzonych aktualizacji `dailySummaries` |
+| Presentation.swift | `DashboardChangeFeedback.dailySummaryActive` | PREZENTACJA | `Bool` | flaga | aktywność dyskretnego obramowania aktualizacji `Daily Summary` (zerowana przy nowej grze bez cofania licznika) |
+| Presentation.swift | `DashboardChangeFeedback.recordCommittedChange(from:to:allowsMotion:)` | PREZENTACJA | `Void` | aktualizacja | synchronicznie rejestruje realną zmianę gotówki/reputacji/podsumowania wyłącznie gdy `allowsMotion == true` i mutacja została zatwierdzona |
+| Presentation.swift | `DashboardChangeFeedback.clearDirections()` | PREZENTACJA | `Void` | reset | zeruje kierunki i flagę podświetlenia przy nowej grze bez generowania fałszywej animacji cofania liczników |
+| Presentation.swift | `DashboardProjection.ridesVisualPhase(for:)` | PREZENTACJA | `String` | faza UI | stabilny odczytowy identyfikator fazy panelu `Rides` (`done` / `shift-*` / `service-*` / `ready-*` / `off-*`) dla lokalnego przejścia stanu |
+| Taxi.swift | `Dashboard.motionPolicy` | PREZENTACJA | `UIMotionPolicy` | dostępność | bieżąca polityka mikroanimacji w `Dashboard` łącząca `reduceMotion` oraz tryb testowy `0 s` |
+| Taxi.swift | `MetricPulseHighlight` | PREZENTACJA | `ViewModifier` | efekt | lokalny beztimerowy modyfikator `Animatable` rysujący nieblokujące (`allowsHitTesting(false)`) podkreślenie zmiany metryki wg `UIMotionPolicy.pulseEnvelope` |
+| Taxi.swift | `CalmMeterBar` | PREZENTACJA | `View` | pasek | lekki pasek postępu z lokalnym płynnym wypełnieniem (bez animowania etykiety liczbowej i bez animacji przy Reduce Motion / test-mode) |
+| Taxi.swift | `RideOfferAction` | PREZENTACJA | `ButtonStyle` | przycisk | styl kart 3 ofert w `Rides` z subtelną reakcją na wciśnięcie i łagodnym przejściem stanu dostępności bez zmiany obszaru kliknięcia |
+| Taxi.swift | `TactilePlainAction` | PREZENTACJA | `ButtonStyle` | przycisk | styl przycisków wyboru (kalendarz, `Living`, wybór startu, gotowe akcje miesiąca) z subtelną reakcją na wciśnięcie bez zmiany obszaru kliknięcia |
 
 ## Podsumowanie
 
-Liczba unikalnych pozycji — 598. Liczba kategorii — 20.
+Liczba unikalnych pozycji — 633. Liczba kategorii — 20.
 
-Ekonomia — 11, Koszty życia — 21, Czas i kalendarz — 13, Pogoda i prognoza — 16, Losowość i RNG — 6, Gracz i regeneracja — 9, Plan pracy — 15, Kursy i księgowość — 27, Wyniki i zapis — 64, Popyt i dopłata — 13, Rok gry i rozliczenia — 23, Ranking lokalny — 23, Podsumowanie dzienne — 13, Symulacja tygodnia (UI) — 17, Przebieg, zużycie i serwis — 34, Jakość i reputacja — 18, Rynek samochodów — 111, Kredyt i wcześniejsza spłata — 45, Autozapis i wznawianie gry — 68, Prezentacja UI — 51.
+Ekonomia — 11, Koszty życia — 21, Czas i kalendarz — 13, Pogoda i prognoza — 16, Losowość i RNG — 6, Gracz i regeneracja — 9, Plan pracy — 15, Kursy i księgowość — 27, Wyniki i zapis — 64, Popyt i dopłata — 13, Rok gry i rozliczenia — 23, Ranking lokalny — 23, Podsumowanie dzienne — 13, Symulacja tygodnia (UI) — 17, Przebieg, zużycie i serwis — 34, Jakość i reputacja — 18, Rynek samochodów — 111, Kredyt i wcześniejsza spłata — 45, Autozapis i wznawianie gry — 68, Prezentacja UI — 86.
 
-PARAMETR — 79, POCHODNA — 208, STAN — 185, SYSTEMOWE — 60, DANE ZEWNĘTRZNE — 1, ROZKŁAD / RNG — 14, PREZENTACJA — 51.
+PARAMETR — 79, POCHODNA — 208, STAN — 185, SYSTEMOWE — 60, DANE ZEWNĘTRZNE — 1, ROZKŁAD / RNG — 14, PREZENTACJA — 86.
