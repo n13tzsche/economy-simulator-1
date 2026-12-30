@@ -13,7 +13,7 @@ enum AppConfig {
 
 @main struct Taxi:App {
     var body: some Scene {
-        Window("Taxi Simulator • 0.32 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }
+        Window("Taxi Simulator • 0.33 PREVIEW",id:"taxi"){ Dashboard().preferredColorScheme(.dark) }
             .defaultSize(width:1180,height:780)
     }
 }
@@ -514,7 +514,7 @@ struct Dashboard:View {
                     Spacer(minLength:2)
                     Text(carAssetSummaryText)
                         .font(.caption2.bold())
-                        .foregroundStyle(g.vehicle == .easy ? Color.mint : Color.secondary)
+                        .foregroundStyle(g.activeFinancing == .owned ? Color.mint : Color.secondary)
                         .minimumScaleFactor(0.82)
                 }.lineLimit(1)
                  .help("Dynamic mileage-based resale valuation of an owned debt-free car (80% at 0 km, −2 pp per 10,000 km, 40% floor at 200,000+ km; exact integer grosz). Shown separately and never added to disposable cash. Service does not reset car odometer or value. Rental cars are not player assets; simplified loans are not settled equity.")
@@ -634,10 +634,10 @@ struct Dashboard:View {
     }
 
     var carAssetSummaryText:String {
-        switch g.vehicle {
-        case .easy: return "\(money(g.ownedCarValueGrosz)) (\(number(g.activeCarResaleRatePercent,1))% · \(number(g.activeCarOdometerKm,1)) km)"
-        case .medium: return "0.00 PLN (rental)"
-        case .hard: return "0.00 PLN (loan)"
+        switch g.activeFinancing {
+        case .owned: return "\(money(g.ownedCarValueGrosz)) (\(number(g.activeCarResaleRatePercent,1))% · \(number(g.activeCarOdometerKm,1)) km)"
+        case .rental: return "0.00 PLN (rental)"
+        case .loan: return "0.00 PLN (loan)"
         }
     }
 
@@ -647,18 +647,16 @@ struct Dashboard:View {
             return "Car market is available in annual career mode only."
         case .gameDone:
             return "Year complete — car market is closed."
-        case .rentalNotOwned:
-            return "Medium uses a rental Corolla Comfort (70 PLN/shift). You do not own this car and cannot sell or upgrade it."
         case .loanLocked:
             return "Hard uses a financed Camry Premium (2,000 PLN/mo loan). Car market is locked until loan payoff is added."
         case .alreadyTopClass:
-            return "You already own the top class (Toyota Camry · Premium 110%). Downgrades and re-buying are disabled in 0.32."
+            return "You already own the top class (Toyota Camry · Premium 110%). Downgrades and re-buying are disabled in 0.33."
         case .servicePending:
-            return "Mandatory Service Day is pending. Complete the service first — selling a car cannot skip a pending service."
+            return "Mandatory Service Day is pending. Complete the service first — buying or selling a car cannot skip a pending service."
         case .notMonthStart:
-            return "Car upgrades are only available on the first day of a game month before starting a shift or closing the day."
+            return "Car market actions are only available on the first day of a game month before starting a shift or closing the day."
         case .invalidTarget:
-            return "Only upgrades to a strictly higher car class are allowed in 0.32."
+            return "Only upgrades to a strictly higher owned car class are allowed in 0.33."
         case .insufficientFunds(let shortfall):
             return "Insufficient cash — need \(money(shortfall)) more (no debt allowed)."
         }
@@ -666,43 +664,50 @@ struct Dashboard:View {
 
     func openCarMarket(){
         guard !busy, !g.done else { return }
-        selectedUpgradeCar = g.activeCar.upgradeOptions.first(where: { g.canUpgradeCar(to: $0) })
-            ?? g.activeCar.upgradeOptions.first
+        selectedUpgradeCar = g.carMarketOptions.first(where: { g.canUpgradeCar(to: $0) })
+            ?? g.carMarketOptions.first
         showCarMarket = true
     }
 
     func confirmCarUpgrade(){
-        guard !busy, let target = selectedUpgradeCar else { return }
+        guard showCarMarket, !busy, let target = selectedUpgradeCar else { return }
+        let wasRental = (g.activeFinancing == .rental)
         if g.upgradeCar(to: target) {
             selectedUpgradeCar = nil
             showCarMarket = false
-            notice = "Car upgraded to \(target.rawValue) (\(target.tariff) \(target.farePercent)%) · Active odometer reset to 0.0 km."
+            if wasRental {
+                notice = "Rental ended · Bought \(target.rawValue) (\(target.tariff) \(target.farePercent)%) for cash · Own car active (odometer 0.0 km)."
+            } else {
+                notice = "Car upgraded to \(target.rawValue) (\(target.tariff) \(target.farePercent)%) · Active odometer reset to 0.0 km."
+            }
         }
     }
 
     var carMarketSheet:some View {
         let cash = g.disposableBalanceGrosz
         let current = g.activeCar
+        let isRental = g.activeFinancing == .rental
+        let isOwned = g.activeFinancing == .owned
         let activeOdo = g.activeCarOdometerTenthsKm
-        let saleProceeds = g.vehicle == .easy ? current.resaleValueGrosz(atOdometerTenthsKm: activeOdo) : 0
+        let saleProceeds = isOwned ? current.resaleValueGrosz(atOdometerTenthsKm: activeOdo) : 0
         let saleRateText = number(g.activeCarResaleRatePercent, 1)
         let globalBlock = g.carMarketBlock
-        let upgrades = current.upgradeOptions
-        let selected = selectedUpgradeCar.flatMap { upgrades.contains($0) ? $0 : nil }
+        let options = g.carMarketOptions
+        let selected = selectedUpgradeCar.flatMap { options.contains($0) ? $0 : nil }
         let selectedBlock = selected.flatMap { g.carUpgradeBlock(to: $0) }
         let canConfirm = !busy && selected != nil && selectedBlock == nil
 
-        return VStack(alignment:.leading,spacing:10) {
+        return VStack(alignment:.leading,spacing:8) {
             HStack {
-                Label("Car market · Upgrade (0.32 PREVIEW)",systemImage:"car.2.fill").font(.headline)
+                Label(isRental ? "Car market · End rental & buy (0.33 PREVIEW)" : "Car market · Upgrade (0.33 PREVIEW)", systemImage:"car.2.fill").font(.headline)
                 Spacer()
-                Text("\(g.vehicle.rawValue) · \(Season.monthName(g.monthIndex+1)) W\(g.week) \(Game.days[g.day].prefix(3))")
+                Text("\(g.vehicle.rawValue) (\(g.activeFinancing.rawValue)) · \(Season.monthName(g.monthIndex+1)) W\(g.week) \(Game.days[g.day].prefix(3))")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Divider()
             HStack(spacing:12) {
                 VStack(alignment:.leading,spacing:2) {
-                    Text("Current car").font(.caption2).foregroundStyle(.secondary)
+                    Text("Current car (\(g.activeFinancing.rawValue))").font(.caption2).foregroundStyle(.secondary)
                     Text("\(current.rawValue) · \(current.tariff) (\(current.farePercent)%)").font(.callout.bold())
                     Text("Car odo \(number(g.activeCarOdometerKm,1)) km · Career \(number(g.odometerKm,1)) km")
                         .font(.caption2).foregroundStyle(.secondary)
@@ -711,10 +716,10 @@ struct Dashboard:View {
                 VStack(alignment:.trailing,spacing:2) {
                     Text("Available cash").font(.caption2).foregroundStyle(.secondary)
                     Text(money(cash)).font(.callout.bold()).foregroundStyle(gold)
-                    Text(g.vehicle == .easy
+                    Text(isOwned
                          ? "Trade-in (\(saleRateText)% · \(number(g.activeCarOdometerKm,1)) km): \(money(saleProceeds))"
-                         : (g.vehicle == .medium ? "Rental · Not owned (0.00 PLN)" : "Loan active · Locked (0.00 PLN)"))
-                        .font(.caption2).foregroundStyle(g.vehicle == .easy ? Color.mint : Color.orange)
+                         : (isRental ? "Rental return · No trade-in (0.00 PLN)" : "Loan active · Locked (0.00 PLN)"))
+                        .font(.caption2).foregroundStyle(isOwned ? Color.mint : Color.orange)
                 }
             }
             .padding(8).background(.white.opacity(0.06),in:RoundedRectangle(cornerRadius:8))
@@ -724,30 +729,36 @@ struct Dashboard:View {
                     Image(systemName:"lock.fill").foregroundStyle(.orange)
                     Text(blockMessage(block)).font(.caption).foregroundStyle(.orange)
                 }
-                .padding(8).frame(maxWidth:.infinity,alignment:.leading)
+                .padding(7).frame(maxWidth:.infinity,alignment:.leading)
                 .background(Color.orange.opacity(0.12),in:RoundedRectangle(cornerRadius:7))
                 .overlay(RoundedRectangle(cornerRadius:7).stroke(Color.orange.opacity(0.35),lineWidth:1))
             }
 
-            VStack(alignment:.leading,spacing:6) {
-                Text("Available higher classes (atomic trade-in: sell current → buy new, cash only)")
+            VStack(alignment:.leading,spacing:5) {
+                Text(isRental
+                     ? "End rental & buy a new car at full catalog price (cash only, no trade-in, permanent ownership)"
+                     : (isOwned
+                        ? "Available higher classes (atomic trade-in: sell current → buy new, cash only)"
+                        : "Car market locked while loan is active"))
                     .font(.caption.bold()).foregroundStyle(.secondary)
-                if upgrades.isEmpty {
-                    Text("No higher class available above Toyota Camry (Premium 110%).")
+                if options.isEmpty {
+                    Text(isOwned
+                         ? "No higher class available above Toyota Camry (Premium 110%)."
+                         : "No car market actions available while loan is active.")
                         .font(.caption).foregroundStyle(.secondary).padding(.vertical,4)
                 } else {
-                    ForEach(upgrades, id:\.self) { option in
+                    ForEach(options, id:\.self) { option in
                         let catalog = option.catalogPriceGrosz
-                        let netRequired = option.netUpgradeCostGrosz(from: current, atOdometerTenthsKm: activeOdo)
+                        let netRequired = g.carMarketRequiredCashGrosz(for: option)
                         let cashAfter = cash + saleProceeds - catalog
                         let block = g.carUpgradeBlock(to: option)
                         let isSelected = selected == option
-                        let affordable = g.vehicle == .easy && cash + saleProceeds >= catalog
+                        let affordable = cashAfter >= 0
 
                         Button {
                             selectedUpgradeCar = option
                         } label: {
-                            VStack(alignment:.leading,spacing:4) {
+                            VStack(alignment:.leading,spacing:3) {
                                 HStack {
                                     Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                                         .foregroundStyle(isSelected ? gold : .secondary)
@@ -757,7 +768,7 @@ struct Dashboard:View {
                                     Text("Price \(money(catalog))").font(.callout.bold())
                                 }
                                 HStack(spacing:8) {
-                                    if g.vehicle == .easy {
+                                    if isOwned {
                                         Text("Trade-in (\(saleRateText)%): +\(money(saleProceeds))")
                                             .foregroundStyle(.mint)
                                         Text("Net cash: \(money(netRequired))")
@@ -768,15 +779,19 @@ struct Dashboard:View {
                                              : "Short by \(money(-cashAfter))")
                                             .foregroundStyle(cashAfter >= 0 ? Color.secondary : Color.orange)
                                     } else {
-                                        Text(g.vehicle == .medium
-                                             ? "Trade-in unavailable (rental — no ownership)"
-                                             : "Trade-in unavailable (loan locked)")
-                                            .foregroundStyle(.orange)
-                                        Spacer()
+                                        Text("No trade-in (rental return: 0.00 PLN)")
+                                            .foregroundStyle(.secondary)
+                                        Text("Full price: \(money(catalog))")
+                                            .bold().foregroundStyle(affordable ? gold : .orange)
+                                        Spacer(minLength:4)
+                                        Text(cashAfter >= 0
+                                             ? "Cash after: \(money(cashAfter))"
+                                             : "Short by \(money(-cashAfter))")
+                                            .foregroundStyle(cashAfter >= 0 ? Color.secondary : Color.orange)
                                     }
                                 }.font(.caption).lineLimit(1)
                                 HStack(spacing:10) {
-                                    Text("Financing: 0 PLN (cash owned)")
+                                    Text(isRental ? "Financing: 0 PLN (no 70/shift)" : "Financing: 0 PLN (cash owned)")
                                     Text("Ins: \(option.ownedMonthlyInsuranceGrosz/100) PLN/mo")
                                     Text("Svc: \(option.ownedServiceCostGrosz/100) PLN / 15k km")
                                     Text("New car odo: 0.0 km")
@@ -785,7 +800,7 @@ struct Dashboard:View {
                                     Text(blockMessage(b)).font(.caption2.bold()).foregroundStyle(.orange)
                                 }
                             }
-                            .padding(9)
+                            .padding(8)
                             .frame(maxWidth:.infinity,alignment:.leading)
                             .background(isSelected ? gold.opacity(0.14) : Color.white.opacity(0.05),in:RoundedRectangle(cornerRadius:8))
                             .overlay(RoundedRectangle(cornerRadius:8).stroke(isSelected ? gold.opacity(0.7) : Color.white.opacity(0.12),lineWidth:1))
@@ -796,15 +811,22 @@ struct Dashboard:View {
             }
 
             VStack(alignment:.leading,spacing:2) {
-                Text("Rules: Resale value depends continuously on active car odometer (80% at 0 km, −2 pp per 10,000 km, 40% floor; service does not restore value). Sell and buy are booked atomically (no standalone sale, no downgrade, no re-buy, no debt). Capital flows stay outside the 12% monthly income tax base. Previous car history, career odometer, rating, energy, fatigue and RNG remain unchanged.")
+                Text(isRental
+                     ? "Rules: Ending rental returns the rented Corolla with 0.00 PLN proceeds (no sale, deposit or penalty) and buys the chosen new car at 100% catalog price in cash (no debt). Ownership is permanent (no return to rental), starting difficulty Medium stays unchanged for rankings, and future upgrades to higher classes follow dynamic mileage trade-in rules (80%→40%). Capital flows stay outside the 12% monthly income tax base; active odometer and service counter reset to 0 while career odometer, rental history, rating, energy, fatigue and RNG remain unchanged."
+                     : "Rules: Resale value depends continuously on active car odometer (80% at 0 km, −2 pp per 10,000 km, 40% floor; service does not restore value). Sell and buy are booked atomically (no standalone sale, no downgrade, no re-buy, no debt). Capital flows stay outside the 12% monthly income tax base. Previous car history, career odometer, rating, energy, fatigue and RNG remain unchanged.")
                     .font(.caption2).foregroundStyle(.secondary)
             }
 
             if let target = selected, globalBlock == nil, selectedBlock == nil {
                 let cashAfter = cash + saleProceeds - target.catalogPriceGrosz
-                let netRequired = target.netUpgradeCostGrosz(from: current, atOdometerTenthsKm: activeOdo)
-                Text("Confirm atomic trade: sell \(current.rawValue) (\(saleRateText)% at \(number(g.activeCarOdometerKm,1)) km, +\(money(saleProceeds))) and buy \(target.rawValue) (−\(money(target.catalogPriceGrosz))) · Net −\(money(netRequired)) · Cash after: \(money(cashAfter))")
-                    .font(.caption.bold()).foregroundStyle(gold)
+                let netRequired = g.carMarketRequiredCashGrosz(for: target)
+                if isRental {
+                    Text("Confirm purchase: return rental \(current.rawValue) (0.00 PLN) and buy \(target.rawValue) (−\(money(target.catalogPriceGrosz))) · Cash after: \(money(cashAfter)) · Permanent ownership (\(g.vehicle.rawValue) ranking kept)")
+                        .font(.caption.bold()).foregroundStyle(gold)
+                } else {
+                    Text("Confirm atomic trade: sell \(current.rawValue) (\(saleRateText)% at \(number(g.activeCarOdometerKm,1)) km, +\(money(saleProceeds))) and buy \(target.rawValue) (−\(money(target.catalogPriceGrosz))) · Net −\(money(netRequired)) · Cash after: \(money(cashAfter))")
+                        .font(.caption.bold()).foregroundStyle(gold)
+                }
             }
 
             HStack {
@@ -814,15 +836,15 @@ struct Dashboard:View {
                 }
                 .keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("Confirm trade") {
+                Button(isRental ? "Confirm purchase" : "Confirm trade") {
                     confirmCarUpgrade()
                 }
                 .buttonStyle(PrimaryAction())
                 .disabled(!canConfirm)
             }
         }
-        .padding(16)
-        .frame(width:590)
+        .padding(14)
+        .frame(width:610)
         .background(Color(red:0.09,green:0.11,blue:0.15))
         .preferredColorScheme(.dark)
         .monospacedDigit()
@@ -840,11 +862,25 @@ struct Dashboard:View {
     }
 
     var rides:some View {
-        VStack(spacing:5) {
+        let isRental = g.activeFinancing == .rental
+        let buttonTitle: String = isRental
+            ? (g.hasAffordableUpgradeNow ? "Buy car · Ready" : "Buy car")
+            : (g.hasAffordableUpgradeNow ? "Change car · Ready" : "Change car")
+        let buttonIcon: String = isRental
+            ? (g.hasAffordableUpgradeNow ? "cart.fill" : (g.carMarketBlock == nil ? "car.2" : "lock.fill"))
+            : (g.hasAffordableUpgradeNow ? "arrow.up.circle.fill" : (g.carMarketBlock == nil ? "car.2" : "lock.fill"))
+        let buttonHelp: String = g.carMarketBlock.map(blockMessage) ?? (isRental
+            ? "Open car market to end rental and buy a new Yaris, Corolla or Camry for cash on month day 1 (no trade-in)."
+            : "Open car market to upgrade to a higher class (cash trade-in on month day 1).")
+
+        return VStack(spacing:5) {
             HStack {
                 Label("Rides",systemImage:"car.fill").font(.headline)
                 Spacer()
-                Text(g.vehicle.rawValue).font(.caption.bold()).foregroundStyle(.secondary)
+                Text("\(g.vehicle.rawValue) · \(g.activeFinancing.rawValue)")
+                    .font(.caption.bold())
+                    .foregroundStyle(g.vehicle == .medium && g.activeFinancing == .owned ? Color.mint : Color.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.85)
             }
             VStack(spacing:3) {
                 HStack(spacing:4) {
@@ -881,15 +917,14 @@ struct Dashboard:View {
                 }.lineLimit(1)
                  .help("Mandatory service every 15,000 km since previous service. Cost charged once on Service Day.")
                 Button { openCarMarket() } label: {
-                    Label(g.hasAffordableUpgradeNow ? "Change car · Ready" : "Change car",
-                          systemImage: g.hasAffordableUpgradeNow ? "arrow.up.circle.fill" : (g.carMarketBlock == nil ? "car.2" : "lock.fill"))
+                    Label(buttonTitle, systemImage: buttonIcon)
                         .font(.caption2.weight(g.hasAffordableUpgradeNow ? .semibold : .regular))
                         .foregroundStyle(g.hasAffordableUpgradeNow ? gold : .primary)
                         .frame(maxWidth:.infinity)
                 }
                 .buttonStyle(.bordered).controlSize(.mini).disabled(busy || g.done)
-                .accessibilityLabel("Change car")
-                .help(g.carMarketBlock.map(blockMessage) ?? "Open car market to upgrade to a higher class (cash trade-in on month day 1).")
+                .accessibilityLabel(isRental ? "Buy car" : "Change car")
+                .help(buttonHelp)
             }
             .padding(.horizontal,8).padding(.vertical,5)
             .background(.white.opacity(0.05),in:RoundedRectangle(cornerRadius:7))
@@ -963,19 +998,34 @@ struct Dashboard:View {
          .background((g.isServiceToday ? Color.orange : gold).opacity(0.065),in:RoundedRectangle(cornerRadius:12))
     }
 
-    func vehicleTerms(_ option:Vehicle) -> String {
-        switch option {
-        case .easy: return "Own car"
-        case .medium: return "Rent \(Vehicle.rentalGrosz/100)/shift"
-        case .hard: return "Loan \(Vehicle.installmentGrosz/100)/mo"
+    func financingTerms(_ financing:VehicleFinancing) -> String {
+        switch financing {
+        case .owned: return "Own car"
+        case .rental: return "Rent \(Vehicle.rentalGrosz/100)/shift"
+        case .loan: return "Loan \(Vehicle.installmentGrosz/100)/mo"
         }
+    }
+
+    func vehicleTerms(_ option:Vehicle) -> String {
+        financingTerms(option.startingFinancing)
     }
 
     func vehicleHelp(_ option:Vehicle) -> String {
         switch option {
         case .easy: return "Own car (Yaris Basic 100%) · No financing · Insurance 200 PLN/mo (Corolla 250, Camry 300) · Service 600 PLN (900/1200) · Can upgrade cash-only at month start"
-        case .medium: return "Rental Corolla Comfort (105%) · \(Vehicle.rentalGrosz/100) PLN/shift · Insurance & service included (0 separate) · No ownership, cannot trade"
+        case .medium: return "Rental Corolla Comfort (105%) · \(Vehicle.rentalGrosz/100) PLN/shift · Insurance & service included (0 separate) · Can end rental and buy Yaris/Corolla/Camry for cash at month start"
         case .hard: return "Loan Camry Premium (110%) · \(Vehicle.installmentGrosz/100) PLN/mo · Insurance \(Vehicle.hardInsuranceGrosz/100) PLN/mo · Service \(Vehicle.hardServiceGrosz/100) PLN · Market locked"
+        }
+    }
+
+    var activeVehicleHelp:String {
+        switch g.activeFinancing {
+        case .owned:
+            return "Starting level: \(g.vehicle.rawValue) (ranking) · Active financing: Own car (0 PLN/shift) · \(g.activeCar.rawValue) (\(g.activeCar.tariff) \(g.activeCar.farePercent)%) · Insurance \(g.activeMonthlyInsuranceGrosz/100) PLN/mo · Service \(g.activeServiceCostGrosz/100) PLN"
+        case .rental:
+            return vehicleHelp(.medium)
+        case .loan:
+            return vehicleHelp(.hard)
         }
     }
 
@@ -1007,11 +1057,11 @@ struct Dashboard:View {
                         }
                     }
                 } else {
-                    Label(g.activeCar != g.vehicle.startingCar
-                          ? "\(g.vehicle.rawValue) · \(vehicleTerms(g.vehicle)) · \(g.activeCar.rawValue)"
-                          : "\(g.vehicle.rawValue) · \(vehicleTerms(g.vehicle))",
+                    Label(g.activeCar != g.vehicle.startingCar || g.activeFinancing != g.vehicle.startingFinancing
+                          ? "\(g.vehicle.rawValue) · \(financingTerms(g.activeFinancing)) · \(g.activeCar.rawValue)"
+                          : "\(g.vehicle.rawValue) · \(financingTerms(g.activeFinancing))",
                           systemImage:"lock.fill").bold().lineLimit(1)
-                        .help(vehicleHelp(g.vehicle))
+                        .help(activeVehicleHelp)
                 }
                 if g.done {
                     Text("Year · Car \(money(g.year.vehicleCostGrosz ?? 0)) · Ins \(money(g.year.insuranceGrosz ?? 0)) · Svc \(money(g.year.serviceGrosz ?? 0)) (\(g.year.serviceDays ?? 0)d) · Tax \(money(g.year.taxGrosz ?? 0))")
@@ -1101,7 +1151,7 @@ struct Dashboard:View {
                             .help("Finish waiting and run the weekly simulation now")
                     } else {
                         Text("Map area reserved").font(.callout.bold())
-                        Text("Static placeholder · No live map in 0.32 PREVIEW")
+                        Text("Static placeholder · No live map in 0.33 PREVIEW")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -1199,10 +1249,10 @@ struct Dashboard:View {
             if let result=finalResult {
                 let saleTotal = g.year.carSaleRevenueGrosz ?? 0
                 let buyTotal = g.year.carPurchaseExpenseGrosz ?? 0
-                Text("Cash \(money(g.disposableBalanceGrosz)) · Owned car value: \(carAssetSummaryText) · Active car: \(g.activeCar.rawValue) (\(g.activeCar.tariff))")
+                Text("\(g.vehicle.rawValue) (\(g.activeFinancing.rawValue)) · Cash \(money(g.disposableBalanceGrosz)) · Owned car value: \(carAssetSummaryText) · \(g.activeCar.rawValue) (\(g.activeCar.tariff))")
                     .font(.caption.bold()).foregroundStyle(gold)
                 if saleTotal > 0 || buyTotal > 0 {
-                    Text("Car trades (\(g.carTransactions.count/2)): Sale +\(money(saleTotal)) · Buy −\(money(buyTotal)) · Car odo \(number(g.activeCarOdometerKm,1)) km · Career odo \(number(g.odometerKm,1)) km")
+                    Text("Car transactions (\(g.carTransactions.count/2)): Sale +\(money(saleTotal)) · Buy −\(money(buyTotal)) · Car odo \(number(g.activeCarOdometerKm,1)) km · Career odo \(number(g.odometerKm,1)) km")
                         .font(.caption).foregroundStyle(.mint)
                 }
                 Text("Odometer \(number(g.odometerKm,1)) km · Services \(g.serviceRecords.count) (\(money(g.year.serviceGrosz ?? 0))) · Rating \(number(g.rating,2)) / 5" + (g.servicePending ? " · Service pending" : ""))
@@ -1282,7 +1332,7 @@ struct Dashboard:View {
                 }
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
                 HStack {
-                    Text("8 L/100 km · 6.50 PLN/L · Fee 10% · Tax 12%/mo (ex. car trade) · Ins 200/250/300 · Svc 15k · Market Easy 80→40% · Fictional")
+                    Text("8 L/100 km · 6.50 PLN/L · Fee 10% · Tax 12%/mo (ex. car trade) · Ins 200/250/300 · Svc 15k · Market Easy/Med 80→40% · Fictional")
                         .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.82)
                     Spacer()
                     Button("Weather info"){showSource.toggle()}

@@ -86,7 +86,7 @@ struct ServiceRecord: Codable, Equatable {
 }
 
 struct CarTransaction: Codable, Equatable {
-    enum Kind: String, Codable { case sale, purchase }
+    enum Kind: String, Codable { case sale, purchase, rentalReturn }
     let transactionId: Int
     let sequence: Int
     let kind: Kind
@@ -106,12 +106,14 @@ struct CarHistoryEntry: Codable, Equatable {
     let carModel: CarModel
     let tariff: String
     let farePercent: Int
-    let financing: Vehicle
+    let financing: VehicleFinancing
     let acquisitionKind: AcquisitionKind
     let startWeek: Int
     let startMonth: Int
     var soldAtWeek: Int?
     var soldAtMonth: Int?
+    var returnedAtWeek: Int?
+    var returnedAtMonth: Int?
     var odometerTenthsKm: Int
     var serviceCount: Int
     var serviceCostGrosz: Int
@@ -119,6 +121,7 @@ struct CarHistoryEntry: Codable, Equatable {
     var salePriceGrosz: Int?
     let purchaseTransactionId: Int?
     var saleTransactionId: Int?
+    var returnTransactionId: Int?
 
     static func starting(vehicle: Vehicle) -> CarHistoryEntry {
         let car = vehicle.startingCar
@@ -127,19 +130,22 @@ struct CarHistoryEntry: Codable, Equatable {
             carModel: car,
             tariff: car.tariff,
             farePercent: car.farePercent,
-            financing: vehicle,
+            financing: vehicle.startingFinancing,
             acquisitionKind: .starting,
             startWeek: 1,
             startMonth: 1,
             soldAtWeek: nil,
             soldAtMonth: nil,
+            returnedAtWeek: nil,
+            returnedAtMonth: nil,
             odometerTenthsKm: 0,
             serviceCount: 0,
             serviceCostGrosz: 0,
             purchasePriceGrosz: nil,
             salePriceGrosz: nil,
             purchaseTransactionId: nil,
-            saleTransactionId: nil
+            saleTransactionId: nil,
+            returnTransactionId: nil
         )
     }
 }
@@ -152,7 +158,7 @@ struct Summary: Codable, Equatable {
     let endRating: Double? // Absent before 0.30
     let carSaleRevenueGrosz, carPurchaseExpenseGrosz: Int? // Absent before 0.31
     let carModel: CarModel? // Absent before 0.31
-    let financing: Vehicle? // Absent before 0.31
+    let financing: VehicleFinancing? // Absent before 0.31
     let living: LivingCosts? // Absent in pre-0.18 reports.
     let rides, minutes, distanceTenthsKm: Int
     let revenueGrosz, fuelGrosz, feesGrosz, netGrosz: Int
@@ -186,7 +192,7 @@ struct Summary: Codable, Equatable {
         living=LivingCosts(parts:parts.compactMap(\.living))
     }
 
-    init(_ entries: [Entry], minutes: Int, energy: Double, fatigue: Double, traces: [ShiftTrace], closedDays: Int, plans: [Lifestyle], housing: Tier = .premium, vehicle: Vehicle = .easy, carModel: CarModel? = nil, financing: Vehicle? = nil, period:Int = Rules.billingPeriodDays, offset:Int = 0, includeInsurance:Bool = false, taxGrosz:Int? = nil, serviceRecords:[ServiceRecord]? = nil, endRating:Double? = nil, carSaleRevenueGrosz:Int? = nil, carPurchaseExpenseGrosz:Int? = nil) {
+    init(_ entries: [Entry], minutes: Int, energy: Double, fatigue: Double, traces: [ShiftTrace], closedDays: Int, plans: [Lifestyle], housing: Tier = .premium, vehicle: Vehicle = .easy, carModel: CarModel? = nil, financing: VehicleFinancing? = nil, period:Int = Rules.billingPeriodDays, offset:Int = 0, includeInsurance:Bool = false, taxGrosz:Int? = nil, serviceRecords:[ServiceRecord]? = nil, endRating:Double? = nil, carSaleRevenueGrosz:Int? = nil, carPurchaseExpenseGrosz:Int? = nil) {
         endFatigue = fatigue
         self.endRating = endRating
         self.carModel = carModel
@@ -201,12 +207,13 @@ struct Summary: Codable, Equatable {
         fuelGrosz = entries.reduce(0) { $0 + $1.ride.fuel }
         feesGrosz = entries.reduce(0) { $0 + $1.ride.fee }
         netGrosz = revenueGrosz - fuelGrosz - feesGrosz
-        let cost = vehicle.cost(days: closedDays, shifts: traces.count, period:period, offset:offset)
+        let effectiveFinancing = financing ?? vehicle.startingFinancing
+        let cost = effectiveFinancing.cost(days: closedDays, shifts: traces.count, period:period, offset:offset)
         vehicleCostGrosz = cost
         let afterCar = netGrosz - cost
         afterVehicleGrosz = afterCar
         let effectiveCar = carModel ?? vehicle.startingCar
-        let insurance = includeInsurance ? vehicle.insuranceCost(for: effectiveCar, days: closedDays, period:period, offset:offset) : nil
+        let insurance = includeInsurance ? effectiveFinancing.insuranceCost(for: effectiveCar, days: closedDays, period:period, offset:offset) : nil
         insuranceGrosz = insurance
         self.taxGrosz = taxGrosz
         self.serviceRecords = serviceRecords
@@ -233,9 +240,10 @@ struct Result: Codable, Equatable {
     let finalRating: Double? // Absent before 0.30
     let startingVehicleModel, startingTariff: String? // Absent before 0.31
     let activeCarModel: CarModel? // Absent before 0.31
+    let activeFinancing: VehicleFinancing? // Absent before 0.33
     let ownedCarValueGrosz: Int? // Absent before 0.31
     let monthlyCars: [CarModel]? // Absent before 0.31
-    let monthlyFinancing: [Vehicle]? // Absent before 0.31
+    let monthlyFinancing: [VehicleFinancing]? // Absent before 0.31
     let carHistory: [CarHistoryEntry]? // Absent before 0.31
     let carTransactions: [CarTransaction]? // Absent before 0.31
     let dailyDemandPercent: [Int]? // Absent through 0.23
@@ -253,7 +261,7 @@ struct Result: Codable, Equatable {
 
     init?(_ game: Game, date:Date = Date()) {
         guard game.done else { return nil }
-        version = game.annual ? "0.32" : "0.24"
+        version = game.annual ? "0.33" : "0.24"
         completedAt = game.annual ? date : nil
         monthlyHousing = game.annual ? game.housingHistory : nil
         months = game.annual ? game.months : nil
@@ -267,9 +275,10 @@ struct Result: Codable, Equatable {
         startingVehicleModel = game.annual ? game.vehicle.startingCar.rawValue : nil
         startingTariff = game.annual ? game.vehicle.startingCar.tariff : nil
         activeCarModel = game.annual ? game.activeCar : nil
+        activeFinancing = game.annual ? game.activeFinancing : nil
         ownedCarValueGrosz = game.annual ? game.ownedCarValueGrosz : nil
         monthlyCars = game.annual ? game.monthlyCars : nil
-        monthlyFinancing = game.annual ? Array(repeating: game.vehicle, count: 12) : nil
+        monthlyFinancing = game.annual ? game.monthlyFinancing : nil
         carHistory = game.annual ? game.carHistory : nil
         carTransactions = game.annual ? game.carTransactions : nil
         dailyDemandPercent = game.demand.days
@@ -312,7 +321,8 @@ struct Result: Codable, Equatable {
 }
 
 enum ScoreBoard: String, CaseIterable, Equatable {
-    case current = "0.32"
+    case current = "0.33"
+    case v032 = "0.32"
     case v031 = "0.31"
     case v030 = "0.30"
     case v029 = "0.29"
@@ -321,7 +331,8 @@ enum ScoreBoard: String, CaseIterable, Equatable {
 
     var versions: Set<String> {
         switch self {
-        case .current: return ["0.32"]
+        case .current: return ["0.33"]
+        case .v032: return ["0.32"]
         case .v031: return ["0.31"]
         case .v030: return ["0.30"]
         case .v029: return ["0.29"]
@@ -333,6 +344,7 @@ enum ScoreBoard: String, CaseIterable, Equatable {
 
 struct Score: Identifiable, Equatable {
     static let currentVersions: Set<String> = ScoreBoard.current.versions
+    static let v032Versions: Set<String> = ScoreBoard.v032.versions
     static let v031Versions: Set<String> = ScoreBoard.v031.versions
     static let v030Versions: Set<String> = ScoreBoard.v030.versions
     static let v029Versions: Set<String> = ScoreBoard.v029.versions
@@ -345,11 +357,14 @@ struct Score: Identifiable, Equatable {
     let balance: Int
     let ownedCarValueGrosz: Int?
     let activeCarModel: CarModel?
+    let activeFinancing: VehicleFinancing?
 
     init?(_ result:Result) {
         let resolvedBoard: ScoreBoard
         if Self.currentVersions.contains(result.version) {
             resolvedBoard = .current
+        } else if Self.v032Versions.contains(result.version) {
+            resolvedBoard = .v032
         } else if Self.v031Versions.contains(result.version) {
             resolvedBoard = .v031
         } else if Self.v030Versions.contains(result.version) {
@@ -383,6 +398,7 @@ struct Score: Identifiable, Equatable {
         let hasNoCarMarketFields = result.startingVehicleModel == nil &&
             result.startingTariff == nil &&
             result.activeCarModel == nil &&
+            result.activeFinancing == nil &&
             result.activeCarOdometerTenthsKm == nil &&
             result.ownedCarValueGrosz == nil &&
             result.monthlyCars == nil &&
@@ -589,8 +605,17 @@ struct Score: Identifiable, Equatable {
             }
             guard costs.disposableBalanceGrosz == year.netGrosz - (year.vehicleCostGrosz ?? 0) - yearIns - yearSvc - yearTax - costs.totalLivingCostsGrosz
             else { return nil }
-        case .current, .v031:
-            let useDynamicValuation = (resolvedBoard == .current)
+        case .current, .v032, .v031:
+            let allowRentalBuyout = (resolvedBoard == .current)
+            let useDynamicValuation = (resolvedBoard == .current || resolvedBoard == .v032)
+            let expectedFinalFinancing: VehicleFinancing
+            if allowRentalBuyout {
+                guard let af = result.activeFinancing else { return nil }
+                expectedFinalFinancing = af
+            } else {
+                guard result.activeFinancing == nil else { return nil }
+                expectedFinalFinancing = level.startingFinancing
+            }
             guard let odometer=result.odometerTenthsKm,
                   let activeOdo=result.activeCarOdometerTenthsKm,
                   let sinceService=result.distanceSinceServiceTenthsKm,
@@ -615,8 +640,7 @@ struct Score: Identifiable, Equatable {
                   result.vehicleModel == activeCar.rawValue,
                   result.tariff == activeCar.tariff,
                   year.carModel == activeCar,
-                  year.financing == level,
-                  mFin.allSatisfy({ $0 == level }),
+                  year.financing == expectedFinalFinancing,
                   odometer >= 0, activeOdo >= 0, sinceService >= 0,
                   activeOdo <= odometer,
                   odometer == year.distanceTenthsKm,
@@ -628,19 +652,20 @@ struct Score: Identifiable, Equatable {
                   validateRatingReplay()
             else { return nil }
 
-            let expectedOwnedVal: Int
-            if level == .easy {
-                expectedOwnedVal = useDynamicValuation
-                    ? activeCar.resaleValueGrosz(atOdometerTenthsKm: activeOdo)
-                    : activeCar.resaleValueGrosz
+            if !allowRentalBuyout {
+                // 0.31–0.32: Medium and Hard cannot execute car market transactions and financing cannot change.
+                guard mFin.allSatisfy({ $0 == level.startingFinancing }),
+                      cTx.allSatisfy({ $0.kind == .sale || $0.kind == .purchase }),
+                      cHistory.allSatisfy({ $0.returnedAtWeek == nil && $0.returnedAtMonth == nil && $0.returnTransactionId == nil })
+                else { return nil }
+                if level != .easy {
+                    guard cTx.isEmpty else { return nil }
+                }
             } else {
-                expectedOwnedVal = 0
-            }
-            guard ownedVal == expectedOwnedVal else { return nil }
-
-            // Medium and Hard cannot execute car market transactions in 0.31–0.32.
-            if level != .easy {
-                guard cTx.isEmpty else { return nil }
+                // 0.33: Hard remains locked from car market transactions.
+                if level == .hard {
+                    guard cTx.isEmpty else { return nil }
+                }
             }
 
             // Precompute cumulative weekly distance and disposable cash before each week.
@@ -660,68 +685,112 @@ struct Score: Identifiable, Equatable {
                 }
             }
 
-            // Validate paired atomic car transactions and replay car ownership timeline.
+            // Validate paired atomic car transactions and replay car ownership & financing timeline.
             let txPairCount = cTx.count / 2
             guard cHistory.count == txPairCount + 1 else { return nil }
             var runningCar = level.startingCar
+            var runningFin = level.startingFinancing
             var prevTxWeek = 0
             var prevCarStartTotalOdo = 0
             var expectedMonthlyCars = Array(repeating: level.startingCar, count: 12)
+            var expectedMonthlyFin = Array(repeating: level.startingFinancing, count: 12)
             var intraWeekCashDelta = [Int: Int]()
             var carStartTotalOdos = [0]
+            var carFinancings = [level.startingFinancing]
 
             for pairIdx in 0..<txPairCount {
-                let sale = cTx[pairIdx * 2]
+                let first = cTx[pairIdx * 2]
                 let buy = cTx[pairIdx * 2 + 1]
                 let expectedTxId = pairIdx + 1
-                guard sale.transactionId == expectedTxId, buy.transactionId == expectedTxId,
-                      sale.sequence == pairIdx * 2 + 1, buy.sequence == pairIdx * 2 + 2,
-                      sale.kind == .sale, buy.kind == .purchase,
-                      (1...12).contains(sale.month),
-                      sale.month == buy.month, sale.week == buy.week,
-                      sale.day == 0, buy.day == 0,
-                      sale.week == monthStartWeeks[sale.month - 1],
-                      sale.week >= prevTxWeek,
-                      result.completedSchedule[(sale.week - 1) * 7] != .service,
-                      sale.carModel == runningCar,
-                      buy.carModel.tierRank > sale.carModel.tierRank,
+                guard first.transactionId == expectedTxId, buy.transactionId == expectedTxId,
+                      first.sequence == pairIdx * 2 + 1, buy.sequence == pairIdx * 2 + 2,
+                      buy.kind == .purchase,
+                      (1...12).contains(first.month),
+                      first.month == buy.month, first.week == buy.week,
+                      first.day == 0, buy.day == 0,
+                      first.week == monthStartWeeks[first.month - 1],
+                      first.week >= prevTxWeek,
+                      result.completedSchedule[(first.week - 1) * 7] != .service,
+                      first.carModel == runningCar,
                       buy.carOdometerTenthsKm == 0
                 else { return nil }
 
-                let expectedTotalOdo = cumDistBeforeWeek[sale.week - 1]
+                let expectedTotalOdo = cumDistBeforeWeek[first.week - 1]
                 let expectedCarOdo = expectedTotalOdo - prevCarStartTotalOdo
-                let expectedSaleAmount = useDynamicValuation
-                    ? sale.carModel.resaleValueGrosz(atOdometerTenthsKm: expectedCarOdo)
-                    : sale.carModel.resaleValueGrosz
-                guard sale.totalOdometerTenthsKm == expectedTotalOdo,
+                guard first.totalOdometerTenthsKm == expectedTotalOdo,
                       buy.totalOdometerTenthsKm == expectedTotalOdo,
-                      sale.carOdometerTenthsKm == expectedCarOdo,
+                      first.carOdometerTenthsKm == expectedCarOdo,
                       expectedCarOdo >= 0,
-                      sale.amountGrosz == expectedSaleAmount,
-                      sale.signedCashFlowGrosz == sale.amountGrosz,
                       buy.amountGrosz == buy.carModel.catalogPriceGrosz,
                       buy.signedCashFlowGrosz == -buy.amountGrosz
                 else { return nil }
 
-                let expectedCashBefore = cumCashBeforeWeek[sale.week - 1] + (intraWeekCashDelta[sale.week] ?? 0)
-                let expectedCashAfterSale = expectedCashBefore + sale.amountGrosz
-                let expectedCashAfterBuy = expectedCashAfterSale - buy.amountGrosz
-                guard sale.cashBeforeTransactionGrosz == expectedCashBefore,
-                      buy.cashBeforeTransactionGrosz == expectedCashBefore,
-                      sale.cashAfterEntryGrosz == expectedCashAfterSale,
-                      buy.cashAfterEntryGrosz == expectedCashAfterBuy,
-                      expectedCashAfterBuy >= 0
+                let expectedCashBefore = cumCashBeforeWeek[first.week - 1] + (intraWeekCashDelta[first.week] ?? 0)
+                guard first.cashBeforeTransactionGrosz == expectedCashBefore,
+                      buy.cashBeforeTransactionGrosz == expectedCashBefore
                 else { return nil }
 
-                intraWeekCashDelta[sale.week, default: 0] += sale.amountGrosz - buy.amountGrosz
-                runningCar = buy.carModel
-                prevTxWeek = sale.week
+                switch runningFin {
+                case .rental:
+                    guard allowRentalBuyout,
+                          first.kind == .rentalReturn,
+                          first.amountGrosz == 0,
+                          first.signedCashFlowGrosz == 0,
+                          first.cashAfterEntryGrosz == expectedCashBefore
+                    else { return nil }
+                    let expectedCashAfterBuy = expectedCashBefore - buy.amountGrosz
+                    guard buy.cashAfterEntryGrosz == expectedCashAfterBuy,
+                          expectedCashAfterBuy >= 0
+                    else { return nil }
+                    intraWeekCashDelta[first.week, default: 0] += -buy.amountGrosz
+                    runningFin = .owned
+                    runningCar = buy.carModel
+
+                case .owned:
+                    guard first.kind == .sale,
+                          buy.carModel.tierRank > first.carModel.tierRank
+                    else { return nil }
+                    let expectedSaleAmount = useDynamicValuation
+                        ? first.carModel.resaleValueGrosz(atOdometerTenthsKm: expectedCarOdo)
+                        : first.carModel.resaleValueGrosz
+                    let expectedCashAfterSale = expectedCashBefore + expectedSaleAmount
+                    let expectedCashAfterBuy = expectedCashAfterSale - buy.amountGrosz
+                    guard first.amountGrosz == expectedSaleAmount,
+                          first.signedCashFlowGrosz == expectedSaleAmount,
+                          first.cashAfterEntryGrosz == expectedCashAfterSale,
+                          buy.cashAfterEntryGrosz == expectedCashAfterBuy,
+                          expectedCashAfterBuy >= 0
+                    else { return nil }
+                    intraWeekCashDelta[first.week, default: 0] += expectedSaleAmount - buy.amountGrosz
+                    runningCar = buy.carModel
+
+                case .loan:
+                    return nil
+                }
+
+                prevTxWeek = first.week
                 prevCarStartTotalOdo = expectedTotalOdo
                 carStartTotalOdos.append(expectedTotalOdo)
-                for m in (sale.month - 1)..<12 { expectedMonthlyCars[m] = runningCar }
+                carFinancings.append(runningFin)
+                for m in (first.month - 1)..<12 {
+                    expectedMonthlyCars[m] = runningCar
+                    expectedMonthlyFin[m] = runningFin
+                }
             }
-            guard runningCar == activeCar, mCars == expectedMonthlyCars else { return nil }
+            guard runningCar == activeCar, runningFin == expectedFinalFinancing,
+                  mCars == expectedMonthlyCars, mFin == expectedMonthlyFin
+            else { return nil }
             guard activeOdo == odometer - prevCarStartTotalOdo else { return nil }
+
+            let expectedOwnedVal: Int
+            if runningFin == .owned {
+                expectedOwnedVal = useDynamicValuation
+                    ? activeCar.resaleValueGrosz(atOdometerTenthsKm: activeOdo)
+                    : activeCar.resaleValueGrosz
+            } else {
+                expectedOwnedVal = 0
+            }
+            guard ownedVal == expectedOwnedVal else { return nil }
 
             // Validate car history entries against transactions and odometers.
             var carServiceCounts = Array(repeating: 0, count: cHistory.count)
@@ -734,7 +803,7 @@ struct Score: Identifiable, Equatable {
                 return idx
             }
 
-            // Validate service records chronology, per-car model/cost, and both active & total odometer continuity.
+            // Validate service records chronology, per-car model/financing/cost, and both active & total odometer continuity.
             var prevDayIdx = -1
             var prevActiveOdoByCar = Array(repeating: 0, count: cHistory.count)
             var recordDays = Set<Int>()
@@ -744,10 +813,11 @@ struct Score: Identifiable, Equatable {
                 guard idx > prevDayIdx, idx > 0 else { return nil }
                 let recMonthIdx = GameCalendar.monthsByWeek[rec.week - 1]
                 let expectedCar = mCars[recMonthIdx]
+                let expectedFin = mFin[recMonthIdx]
                 let hIdx = carHistoryIndex(forWeek: rec.week)
                 guard let recCar = rec.carModel, recCar == expectedCar,
                       let recActiveOdo = rec.activeCarOdometerTenthsKm,
-                      rec.costGrosz == level.serviceCostGrosz(for: expectedCar),
+                      rec.costGrosz == expectedFin.serviceCostGrosz(for: expectedCar),
                       rec.distanceSincePreviousServiceTenthsKm >= Rules.serviceIntervalTenthsKm,
                       recActiveOdo == prevActiveOdoByCar[hIdx] + rec.distanceSincePreviousServiceTenthsKm,
                       rec.odometerTenthsKm == carStartTotalOdos[hIdx] + recActiveOdo,
@@ -774,7 +844,7 @@ struct Score: Identifiable, Equatable {
                 guard h.index == idx + 1,
                       h.tariff == h.carModel.tariff,
                       h.farePercent == h.carModel.farePercent,
-                      h.financing == level,
+                      h.financing == carFinancings[idx],
                       h.serviceCount == carServiceCounts[idx],
                       h.serviceCostGrosz == carServiceCosts[idx]
                 else { return nil }
@@ -787,6 +857,7 @@ struct Score: Identifiable, Equatable {
                 } else {
                     let buy = cTx[(idx - 1) * 2 + 1]
                     guard h.acquisitionKind == .cashPurchase,
+                          h.financing == .owned,
                           h.carModel == buy.carModel,
                           h.startWeek == buy.week, h.startMonth == buy.month,
                           h.purchasePriceGrosz == buy.amountGrosz,
@@ -794,18 +865,33 @@ struct Score: Identifiable, Equatable {
                     else { return nil }
                 }
                 if idx < cHistory.count - 1 {
-                    let sale = cTx[idx * 2]
-                    guard h.carModel == sale.carModel,
-                          h.soldAtWeek == sale.week, h.soldAtMonth == sale.month,
-                          h.salePriceGrosz == sale.amountGrosz,
-                          h.saleTransactionId == sale.transactionId,
-                          h.odometerTenthsKm == sale.carOdometerTenthsKm,
-                          h.odometerTenthsKm - prevActiveOdoByCar[idx] < Rules.serviceIntervalTenthsKm
-                    else { return nil }
+                    let first = cTx[idx * 2]
+                    if first.kind == .rentalReturn {
+                        guard h.carModel == first.carModel,
+                              h.soldAtWeek == nil, h.soldAtMonth == nil,
+                              h.salePriceGrosz == nil, h.saleTransactionId == nil,
+                              h.returnedAtWeek == first.week, h.returnedAtMonth == first.month,
+                              h.returnTransactionId == first.transactionId,
+                              h.odometerTenthsKm == first.carOdometerTenthsKm,
+                              h.odometerTenthsKm - prevActiveOdoByCar[idx] < Rules.serviceIntervalTenthsKm
+                        else { return nil }
+                    } else {
+                        guard h.carModel == first.carModel,
+                              h.soldAtWeek == first.week, h.soldAtMonth == first.month,
+                              h.salePriceGrosz == first.amountGrosz,
+                              h.saleTransactionId == first.transactionId,
+                              h.returnedAtWeek == nil, h.returnedAtMonth == nil,
+                              h.returnTransactionId == nil,
+                              h.odometerTenthsKm == first.carOdometerTenthsKm,
+                              h.odometerTenthsKm - prevActiveOdoByCar[idx] < Rules.serviceIntervalTenthsKm
+                        else { return nil }
+                    }
                 } else {
                     guard h.carModel == activeCar,
                           h.soldAtWeek == nil, h.soldAtMonth == nil,
                           h.salePriceGrosz == nil, h.saleTransactionId == nil,
+                          h.returnedAtWeek == nil, h.returnedAtMonth == nil,
+                          h.returnTransactionId == nil,
                           h.odometerTenthsKm == activeOdo
                     else { return nil }
                 }
@@ -813,16 +899,17 @@ struct Score: Identifiable, Equatable {
             }
             guard totalHistoryOdo == odometer else { return nil }
 
-            // Validate monthly and weekly ledgers with historical car/insurance/service/capital separation.
+            // Validate monthly and weekly ledgers with historical car/financing/insurance/service/capital separation.
             let totalSaleRev = cTx.filter { $0.kind == .sale }.reduce(0) { $0 + $1.amountGrosz }
             let totalBuyExp = cTx.filter { $0.kind == .purchase }.reduce(0) { $0 + $1.amountGrosz }
-            let expectedYearIns = mCars.reduce(0) { $0 + level.monthlyInsuranceGrosz(for: $1) }
+            let expectedYearIns = zip(mFin, mCars).reduce(0) { $0 + $1.0.monthlyInsuranceGrosz(for: $1.1) }
             guard yearSaleRev == totalSaleRev, yearBuyExp == totalBuyExp, yearIns == expectedYearIns else { return nil }
 
             var start = 0
             for (mIndex, length) in GameCalendar.lengths.enumerated() {
                 let month = months[mIndex]
                 let mCar = mCars[mIndex]
+                let mFinMonth = mFin[mIndex]
                 let monthWeeks = result.weeks[start..<(start + length)]
                 let expectedMSale = cTx.filter { $0.month == mIndex + 1 && $0.kind == .sale }.reduce(0) { $0 + $1.amountGrosz }
                 let expectedMBuy = cTx.filter { $0.month == mIndex + 1 && $0.kind == .purchase }.reduce(0) { $0 + $1.amountGrosz }
@@ -830,8 +917,8 @@ struct Score: Identifiable, Equatable {
                       let mSvc = month.serviceGrosz, let mSvcDays = month.serviceDays,
                       let mSvcRecs = month.serviceRecords, let mLiving = month.living,
                       let mSale = month.carSaleRevenueGrosz, let mBuy = month.carPurchaseExpenseGrosz,
-                      month.carModel == mCar, month.financing == level,
-                      mIns == level.monthlyInsuranceGrosz(for: mCar),
+                      month.carModel == mCar, month.financing == mFinMonth,
+                      mIns == mFinMonth.monthlyInsuranceGrosz(for: mCar),
                       mSale == expectedMSale, mBuy == expectedMBuy,
                       mSvcDays == mSvcRecs.count,
                       mSvc == mSvcRecs.reduce(0, { $0 + $1.costGrosz }),
@@ -847,8 +934,8 @@ struct Score: Identifiable, Equatable {
                     let weekSched = result.completedSchedule[((weekNumber - 1) * 7)..<(weekNumber * 7)]
                     let weekWorked = weekSched.filter { $0.shift != nil }.count
                     guard weekWorked <= 5 else { return nil }
-                    let expectedWeekCar = level.cost(days: 7, shifts: weekWorked, period: length * 7, offset: offset * 7)
-                    let expectedWeekIns = level.insuranceCost(for: mCar, days: 7, period: length * 7, offset: offset * 7)
+                    let expectedWeekCar = mFinMonth.cost(days: 7, shifts: weekWorked, period: length * 7, offset: offset * 7)
+                    let expectedWeekIns = mFinMonth.insuranceCost(for: mCar, days: 7, period: length * 7, offset: offset * 7)
                     let expectedWSale = cTx.filter { $0.week == weekNumber && $0.kind == .sale }.reduce(0) { $0 + $1.amountGrosz }
                     let expectedWBuy = cTx.filter { $0.week == weekNumber && $0.kind == .purchase }.reduce(0) { $0 + $1.amountGrosz }
                     guard let wCar = w.vehicleCostGrosz, wCar == expectedWeekCar,
@@ -857,7 +944,7 @@ struct Score: Identifiable, Equatable {
                           let wSvc = w.serviceGrosz, let wSvcDays = w.serviceDays,
                           let wSvcRecs = w.serviceRecords, let wLiving = w.living,
                           let wSale = w.carSaleRevenueGrosz, let wBuy = w.carPurchaseExpenseGrosz,
-                          w.carModel == mCar, w.financing == level,
+                          w.carModel == mCar, w.financing == mFinMonth,
                           wSale == expectedWSale, wBuy == expectedWBuy,
                           wSvcDays == wSvcRecs.count,
                           wSvc == wSvcRecs.reduce(0, { $0 + $1.costGrosz }),
@@ -879,8 +966,9 @@ struct Score: Identifiable, Equatable {
         board=resolvedBoard
         self.date=date
         balance=costs.disposableBalanceGrosz
-        ownedCarValueGrosz = (resolvedBoard == .current || resolvedBoard == .v031) ? result.ownedCarValueGrosz : nil
-        activeCarModel = (resolvedBoard == .current || resolvedBoard == .v031) ? result.activeCarModel : nil
+        ownedCarValueGrosz = (resolvedBoard == .current || resolvedBoard == .v032 || resolvedBoard == .v031) ? result.ownedCarValueGrosz : nil
+        activeCarModel = (resolvedBoard == .current || resolvedBoard == .v032 || resolvedBoard == .v031) ? result.activeCarModel : nil
+        activeFinancing = (resolvedBoard == .current) ? result.activeFinancing : nil
     }
 
     static func load(in folder:URL, board:ScoreBoard? = nil) throws -> [Score] {
